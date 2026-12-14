@@ -45,8 +45,8 @@ public final class MCServer extends Command {
         for (String name : controls.required) {
             var plugin = server.getPluginManager().getPlugin(name);
             if (plugin == null || !plugin.isEnabled())
-                throw new IllegalStateException("MCServer required plugin unavailable: " + name);
-            server.getLogger().info("MCServer enabled: " + plugin.getDescription().getFullName());
+                throw new IllegalStateException("ArmoraMC required plugin unavailable: " + name);
+            server.getLogger().info("ArmoraMC enabled: " + plugin.getDescription().getFullName());
         }
         String raw = config.getString("native.mode", "OFF").toUpperCase(Locale.ROOT);
         // SnakeYAML may interpret unquoted OFF as boolean false.
@@ -54,7 +54,7 @@ public final class MCServer extends Command {
         if (Boolean.getBoolean("mcserver.forceJava") || !config.getBoolean("native.acceleration.palette-packing", true))
             mode = NativeEngine.Mode.OFF;
         if (mode == NativeEngine.Mode.NATIVE && !Boolean.getBoolean("mcserver.approved")) {
-            server.getLogger().warning("No validated release approval, using Java");
+            server.getLogger().warning("ArmoraMC has no validated release approval, using Java");
             mode = NativeEngine.Mode.OFF;
         }
         String preferred = config.getString("native.simd.preferred", "neon");
@@ -62,8 +62,9 @@ public final class MCServer extends Command {
             && config.getBoolean("native.simd.scalar-fallback", true)) preferred = "scalar";
         Path library = Path.of(config.getString("native.library", "libmc_native.so"));
         NativeEngine.INSTANCE.start(mode, library, preferred, config.getInt("native.abi-version", 1));
+        controls.setAliases(List.of("armoramc"));
         server.getCommandMap().register("mcserver", controls);
-        server.getLogger().info("MCServer ready " + NativeEngine.INSTANCE.status());
+        server.getLogger().info("ArmoraMC ready " + NativeEngine.INSTANCE.status());
     }
 
     @Override

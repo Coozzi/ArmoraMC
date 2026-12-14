@@ -15,7 +15,7 @@ def benchmark(root):
     jars = sorted((root / 'versions').rglob('*.jar')) + sorted((root / 'libraries').rglob('*.jar'))
     tools = root / 'jdk/bin'
     if not jars or not lib.is_file():
-        raise ValueError('stage an extracted MCServer with its native library first')
+        raise ValueError('stage an extracted ArmoraMC with its native library first')
     with tempfile.TemporaryDirectory() as work:
         cp = ':'.join([work, *map(str, jars)])
         subprocess.run([tools / 'javac', '-proc:none', '-cp', cp, '-d', work,

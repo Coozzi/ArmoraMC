@@ -1,5 +1,5 @@
 [Unit]
-Description=MCServer Purpur
+Description=ArmoraMC Purpur
 After=network-online.target
 StartLimitIntervalSec=300
 StartLimitBurst=3

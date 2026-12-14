@@ -39,7 +39,7 @@ if args.luckperms:
 else:
     request = urllib.request.Request(
         lock['luckPerms']['url'],
-        headers={'User-Agent': 'MCServer/26.3 (LuckPerms deployment)'})
+        headers={'User-Agent': 'ArmoraMC/26.3 (LuckPerms deployment)'})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = response.read()
 if args.luckperms:

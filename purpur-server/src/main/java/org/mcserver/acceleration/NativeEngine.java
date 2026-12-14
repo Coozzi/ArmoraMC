@@ -9,7 +9,7 @@ import java.util.logging.Logger;
 
 public final class NativeEngine {
     public enum Mode { OFF, SHADOW, NATIVE }
-    private static final Logger LOG = Logger.getLogger("MCServer");
+    private static final Logger LOG = Logger.getLogger("ArmoraMC");
     public static final NativeEngine INSTANCE = new NativeEngine();
     private final AtomicReference<Mode> mode = new AtomicReference<>(Mode.OFF);
     private final LongAdder eligible = new LongAdder(), calls = new LongAdder(), nanos = new LongAdder();
@@ -73,7 +73,7 @@ public final class NativeEngine {
 
     private void disable(String reason) {
         if (mode.getAndSet(Mode.OFF) != Mode.OFF)
-            LOG.severe("MCServer native disabled for this run: " + reason);
+            LOG.severe("ArmoraMC native disabled for this run: " + reason);
     }
 
     public String status() {

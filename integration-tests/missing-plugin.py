@@ -44,7 +44,7 @@ def main():
         deadline = time.monotonic() + 120
         try:
             while time.monotonic() < deadline:
-                if any('MCServer required plugin unavailable: LuckPerms' in line
+                if any('ArmoraMC required plugin unavailable: LuckPerms' in line
                        for line in lines):
                     break
                 if proc.poll() is not None:
@@ -63,7 +63,7 @@ def main():
             reader.join(timeout=5)
 
         output = ''.join(lines)
-        if 'MCServer required plugin unavailable: LuckPerms' not in output:
+        if 'ArmoraMC required plugin unavailable: LuckPerms' not in output:
             raise RuntimeError('missing LuckPerms diagnostic not found:\n' + output)
         if 'Done (' in output:
             raise RuntimeError('server reached Done despite missing LuckPerms:\n' + output)

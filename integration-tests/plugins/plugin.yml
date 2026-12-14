@@ -5,7 +5,7 @@ main: org.mcserver.test.Probe
 depend: [LuckPerms]
 commands:
   mcprobe:
-    description: MCServer integration test only
+    description: ArmoraMC integration test only
 permissions:
   mcserver.test.use:
     default: false

@@ -9,7 +9,7 @@ spec = json.loads((Path(__file__).resolve().parents[1] / 'manifests/upstream.jso
 parent = Path(sys.argv[1]) / 'plugins'
 parent.mkdir(parents=True, exist_ok=True)
 request = urllib.request.Request(
-    spec['url'], headers={'User-Agent': 'MCServer/26.3 (LuckPerms deployment)'})
+    spec['url'], headers={'User-Agent': 'ArmoraMC/26.3 (LuckPerms deployment)'})
 with urllib.request.urlopen(request, timeout=60) as response:
     data = response.read()
 if hashlib.sha256(data).hexdigest() != spec['sha256']:
