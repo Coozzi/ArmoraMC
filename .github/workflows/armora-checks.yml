@@ -1,0 +1,49 @@
+name: Armora Checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Python environment
+        run: |
+          python3 -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m pip install -r tools/requirements.txt
+
+      - name: Run Python regression tests
+        run: |
+          .venv/bin/python -m unittest discover -s tools/benchmark -p 'test_*.py'
+          .venv/bin/python tools/test_ops.py
+
+      - name: Install Zig 0.15.2
+        run: python3 -m pip install ziglang==0.15.2
+
+      - name: Test native code
+        working-directory: native
+        run: python3 -m ziglang build test -Doptimize=ReleaseFast
+
+      - name: Build release libraries
+        working-directory: native
+        run: |
+          python3 -m ziglang build -Doptimize=ReleaseFast
+          python3 -m ziglang build -Dtarget=aarch64-linux-gnu -Doptimize=ReleaseFast --prefix zig-out/linux
+
+      - name: Run standalone batch benchmark checks
+        run: |
+          mkdir -p .armora-bench-classes
+          javac -d .armora-bench-classes tools/benchmark/BatchBench.java
+          java --enable-native-access=ALL-UNNAMED -cp .armora-bench-classes \
+            org.mcserver.acceleration.BatchBench "$PWD/native/zig-out/lib/libmc_native.so" --quick

@@ -10,14 +10,19 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import java.util.Arrays;
+import java.lang.management.ManagementFactory;
+import java.lang.management.GarbageCollectorMXBean;
+import com.sun.management.OperatingSystemMXBean;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 
 public final class Probe extends JavaPlugin implements Listener {
     private int hits;
     private final long[] sample = new long[120];
     private int sampleIndex = sample.length;
+    private ProfileRun profile;
     @EventHandler public void tick(ServerTickEndEvent event) {
-        if (sampleIndex < sample.length) sample[sampleIndex++] = Math.round(event.getTickDuration() * 1e6);
+        if (profile != null) profile.collectTick(event);
+        else if (sampleIndex < sample.length) sample[sampleIndex++] = Math.round(event.getTickDuration() * 1e6);
     }
     @Override public void onEnable() {
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -38,6 +43,12 @@ public final class Probe extends JavaPlugin implements Listener {
         } else if (sender == Bukkit.getConsoleSender()) {
             var world = Bukkit.getWorlds().getFirst();
             var marker = world.getBlockAt(2, 100, 2);
+            if (args.length == 1 && args[0].equals("profile")) {
+                if (profile != null) throw new IllegalStateException("Profile already running");
+                profile = new ProfileRun(world);
+                profile.start();
+                return true;
+            }
             if (args.length == 1 && args[0].equals("replay")) {
                 new BukkitRunnable() {
                     int step;
@@ -82,5 +93,158 @@ public final class Probe extends JavaPlugin implements Listener {
             getLogger().info("PROBE marker=" + marker.getType() + " hits=" + hits);
         }
         return true;
+    }
+
+    private final class ProfileRun {
+        private static final int WARMUP_TICKS = 100;
+        private static final int MEASURED_TICKS = 120;
+        private static final int CHUNK_MIN = 1600;
+        private static final int CHUNK_SIDE = 4;
+        private final org.bukkit.World world;
+        private final long[] tickNs = new long[MEASURED_TICKS];
+        private final GarbageCollectorMXBean[] collectors = ManagementFactory.getGarbageCollectorMXBeans().toArray(GarbageCollectorMXBean[]::new);
+        private final long[] gcCounts = new long[collectors.length];
+        private final long[] gcTimes = new long[collectors.length];
+        private final BukkitRunnable runner;
+        private int step;
+        private int collectedTicks;
+        private int chunks;
+        private boolean measuring;
+        private long genNs;
+        private long editNs;
+        private long saveNs;
+        private long elapsedStart;
+        private long cpuStart;
+        private long heapUsed;
+        private long gcCount;
+        private long gcMs;
+
+        private ProfileRun(org.bukkit.World world) {
+            this.world = world;
+            this.runner = new BukkitRunnable() {
+                private int warmup;
+                @Override public void run() {
+                    if (warmup < WARMUP_TICKS) {
+                        warmup++;
+                        return;
+                    }
+                    if (step == MEASURED_TICKS) {
+                        if (collectedTicks != MEASURED_TICKS) {
+                            finishWithError("Expected 120 tick samples, got " + collectedTicks);
+                        } else {
+                            finish();
+                        }
+                        cancel();
+                        return;
+                    }
+                    if (step == 0) beginMeasurement();
+                    performStep();
+                    step++;
+                }
+            };
+        }
+
+        private void start() { runner.runTaskTimer(Probe.this, 1L, 1L); }
+
+        private void collectTick(ServerTickEndEvent event) {
+            if (!measuring) return;
+            if (collectedTicks >= MEASURED_TICKS) {
+                finishWithError("Received more than 120 tick samples");
+                runner.cancel();
+                return;
+            }
+            tickNs[collectedTicks++] = Math.round(event.getTickDuration() * 1e6);
+        }
+
+        private void beginMeasurement() {
+            elapsedStart = System.nanoTime();
+            cpuStart = processCpuTime();
+            snapshotGc();
+            measuring = true;
+        }
+
+        private void performStep() {
+            if (step == 0) {
+                long start = System.nanoTime();
+                for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
+                    for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
+                        if (world.isChunkGenerated(cx, cz)) {
+                            finishWithError("Profile chunk already generated: " + cx + "," + cz);
+                            runner.cancel();
+                            return;
+                        }
+                    }
+                }
+                for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
+                    for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
+                        world.getChunkAt(cx, cz);
+                        chunks++;
+                    }
+                }
+                genNs = System.nanoTime() - start;
+            }
+            if (step % 10 == 0) {
+                long editStart = System.nanoTime();
+                int y = 112 + 16 * (step / 10);
+                for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
+                    for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
+                        int x = cx * 16;
+                        int z = cz * 16;
+                        world.getBlockAt(x, y, z).setType(Material.GOLD_BLOCK, false);
+                        world.getBlockAt(x, y, z).setType(Material.AIR, false);
+                        world.getBlockAt(x, y, z + 1).setType(Material.STONE, false);
+                    }
+                }
+                editNs += System.nanoTime() - editStart;
+                long saveStart = System.nanoTime();
+                if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush")) {
+                    finishWithError("save-all failed");
+                    runner.cancel();
+                    return;
+                }
+                saveNs += System.nanoTime() - saveStart;
+            }
+        }
+
+        private long processCpuTime() {
+            java.lang.management.OperatingSystemMXBean bean = ManagementFactory.getOperatingSystemMXBean();
+            return bean instanceof OperatingSystemMXBean os ? os.getProcessCpuTime() : -1L;
+        }
+
+        private void snapshotGc() {
+            for (int i = 0; i < collectors.length; i++) {
+                gcCounts[i] = collectors[i].getCollectionCount();
+                gcTimes[i] = collectors[i].getCollectionTime();
+            }
+        }
+
+        private void finishWithError(String message) {
+            measuring = false;
+            profile = null;
+            getLogger().severe("PROFILE failed: " + message);
+        }
+
+        private void finish() {
+            measuring = false;
+            long elapsed = System.nanoTime() - elapsedStart;
+            long cpuEnd = processCpuTime();
+            Runtime runtime = Runtime.getRuntime();
+            heapUsed = runtime.totalMemory() - runtime.freeMemory();
+            for (int i = 0; i < collectors.length; i++) {
+                long count = collectors[i].getCollectionCount();
+                long time = collectors[i].getCollectionTime();
+                if (count >= 0 && gcCounts[i] >= 0) gcCount += count - gcCounts[i];
+                if (time >= 0 && gcTimes[i] >= 0) gcMs += time - gcTimes[i];
+            }
+            Arrays.sort(tickNs);
+            long sum = 0;
+            for (long value : tickNs) sum += value;
+            long mean = sum / MEASURED_TICKS;
+            long cpu = cpuStart >= 0 && cpuEnd >= 0 ? cpuEnd - cpuStart : -1L;
+            getLogger().info("PROFILE ticks=120 saves=12 chunks=" + chunks + " genNs=" + genNs + " editNs=" + editNs + " saveNs=" + saveNs
+                    + " tickMeanNs=" + mean + " tickP95Ns=" + tickNs[113] + " tickP99Ns=" + tickNs[118] + " tickMaxNs=" + tickNs[119]
+                    + " elapsedNs=" + elapsed + " cpuNs=" + cpu + " heapUsedBytes=" + heapUsed + " gcCount=" + gcCount + " gcMs=" + gcMs);
+            profile = null;
+        }
     }
 }

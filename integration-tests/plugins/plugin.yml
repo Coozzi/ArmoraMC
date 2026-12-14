@@ -2,7 +2,7 @@ name: MCProbe
 version: '1.0'
 api-version: '26.3'
 main: org.mcserver.test.Probe
-depend: [LuckPerms]
+softdepend: [LuckPerms]
 commands:
   mcprobe:
     description: ArmoraMC integration test only
