@@ -8,6 +8,6 @@ native:
     preferred: neon
     scalar-fallback: true
 plugins:
-  required: [LuckPerms]
+  required: []
   diagnostics:
     enabled: true

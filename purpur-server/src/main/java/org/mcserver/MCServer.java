@@ -3,8 +3,9 @@ package org.mcserver;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import org.bukkit.Server;
 import org.bukkit.command.Command;
@@ -23,10 +24,20 @@ public final class MCServer extends Command {
         super("mcserver");
         setPermission("mcserver.admin");
         this.server = server;
-        this.required = config.contains("plugins.required")
-            ? List.copyOf(config.getStringList("plugins.required")) : List.of("LuckPerms");
-        if (required.isEmpty() || required.stream().anyMatch(String::isBlank))
-            throw new IllegalStateException("plugins.required must list required plugins");
+        Object configuredRequired = config.get("plugins.required");
+        if (configuredRequired == null && !config.contains("plugins.required")) {
+            this.required = List.of();
+        } else if (configuredRequired instanceof List<?> entries) {
+            var names = new ArrayList<String>(entries.size());
+            for (Object entry : entries) {
+                if (!(entry instanceof String name) || name.isBlank())
+                    throw new IllegalStateException("plugins.required must be a list of non-blank plugin names");
+                names.add(name);
+            }
+            this.required = List.copyOf(names);
+        } else {
+            throw new IllegalStateException("plugins.required must be a list of non-blank plugin names");
+        }
         diagnostics = config.getBoolean("plugins.diagnostics.enabled", true);
     }
 
@@ -84,8 +95,12 @@ public final class MCServer extends Command {
                     + " tickP99Ms=" + ticks[(ticks.length * 99 - 1) / 100] / 1e6);
             }
         } else if ("doctor".equals(action)) {
-            for (String name : required)
-                sender.sendMessage(name + " enabled=" + server.getPluginManager().isPluginEnabled(name));
+            if (required.isEmpty()) {
+                sender.sendMessage("No required plugins configured");
+            } else {
+                for (String name : required)
+                    sender.sendMessage(name + " enabled=" + server.getPluginManager().isPluginEnabled(name));
+            }
         } else if (diagnostics && args.length == 3 && action.startsWith("permission trace ")) {
             PermissionTrace.inspect(args[2]).forEach(sender::sendMessage);
         } else {
