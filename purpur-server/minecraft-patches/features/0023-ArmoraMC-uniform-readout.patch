@@ -5,7 +5,7 @@ Subject: [PATCH] Optimize uniform 4-bit palette readout
 
 
 diff --git a/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java b/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
-index 7d4a48a..11b9a01 100644
+index 7d4a48a..3b5f8b4 100644
 --- a/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
 +++ b/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
 @@ -13,6 +13,8 @@ public final class PaletteReadoutCache {
@@ -17,23 +17,48 @@ index 7d4a48a..11b9a01 100644
      static {
          if ((1 << MAX_BIT_STORAGE_BITS) != MAX_BIT_STORAGE_SIZE) {
              throw new IllegalStateException();
-@@ -77,6 +79,19 @@ public final class PaletteReadoutCache {
-             long value = srcRaw[i];
-             cpy[i] = value;
+@@ -70,6 +72,10 @@ public final class PaletteReadoutCache {
+         final Object[] newPalette = this.newPalette;
+         Objects.checkFromToIndex(0, srcSize, newPalette.length);
  
-+            if (!DISABLE_UNIFORM_READOUT && srcBits == 4 && srcSize == MAX_BIT_STORAGE_SIZE && rem >= 16) {
-+                final int nibble = (int)(value & srcMask);
-+                if (value == (long)nibble * 0x1111111111111111L) {
-+                    final int mapped = newPaletteMapping[nibble];
-+                    if (mapped != -1) {
-+                        Arrays.fill(reEncoded, reEncodeIndex, reEncodeIndex + 16, mapped);
-+                        rem -= 16;
-+                        reEncodeIndex += 16;
-+                        continue;
-+                    }
-+                }
-+            }
++        if (!DISABLE_UNIFORM_READOUT && srcBits == 4 && srcSize == MAX_BIT_STORAGE_SIZE && srcRaw.length == 256) {
++            return this.readout4(srcRaw, srcPalette);
++        }
 +
-             for (int k = 0, len2 = Math.min(rem, srcValuesPerElement); k < len2; ++k, --rem) {
-                 final int decoded = (int)(value & srcMask);
-                 value >>>= srcBits;
+         int rem = srcCount;
+         int reEncodeIndex = 0;
+         int nextPaletteId = 0;
+@@ -108,4 +114,33 @@ public final class PaletteReadoutCache {
+ 
+         return true;
+     }
++
++    // Exactly 256 words of 16 values each. The caller has reset mapping[0..15] to -1.
++    private boolean readout4(final long[] raw, final Palette<?> palette) {
++        final int[] mapping = this.newPaletteMapping;
++        final int[] output = this.reEncoded;
++        int count = 0;
++        for (int i = 0; i < 256; ++i) {
++            long word = raw[i];
++            this.copyCache[i] = word;
++            final int base = i << 4;
++            final int first = (int)word & 15;
++            if (word == first * 0x1111111111111111L && mapping[first] != -1) {
++                Arrays.fill(output, base, base + 16, mapping[first]);
++                continue;
++            }
++            for (int j = 0; j < 16; ++j) {
++                final int id = (int)word & 15;
++                word >>>= 4;
++                int mapped = mapping[id];
++                if (mapped == -1) {
++                    mapping[id] = mapped = count++;
++                    this.newPalette[mapped] = palette.valueFor(id);
++                }
++                output[base + j] = mapped;
++            }
++        }
++        this.newPaletteCount = count;
++        return true;
++    }
+ }
