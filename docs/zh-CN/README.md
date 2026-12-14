@@ -6,17 +6,19 @@
 
 Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 Foreign Function & Memory API，测试以 Zig 实现的 4 位区块调色板打包，并利用 ARM NEON。原生加速默认设为 **OFF**。
 
-[下载 v0.2.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.2.0-alpha) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../benchmark-v02.md)
+[下载 v0.3.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../benchmark-v03.md)
+
+**v0.3.0-alpha** · Java 现在使用专用循环读取 4 位区块段。[ARM64 虚拟机上的 9 次测试](../benchmark-v03.md)显示，启用 NEON 时，12 次强制保存的总耗时中位数比 OFF 低 7.9%。但三轮中有两轮 NEON 更慢，因此原生加速默认仍为 **OFF**。
 
 [v0.2.0-alpha 测试结果](../benchmark-v02.md) · 在 ARM64 上共进行了 9 次测试。NATIVE 的保存耗时中位数比 ArmoraMC OFF 短 1.4%，比原版 Purpur 长 3.4%。在生成区块和强制保存的压力测试中，两种 ArmoraMC 模式的实际 TPS 中位数均为 12.31。新的批处理 API 仅用于单独的实验，加速默认保持 **OFF**。
 
 ## 试用 alpha 版本
 
-请在 Linux ARM64 上使用 Java 25 和新的测试世界。标准启动仅需 Java 25。请从发布页面下载 `ArmoraMC-v0.2.0-alpha-linux-arm64.zip` 和 `SHA256SUMS`，并在下载目录中运行以下命令。
+请在 Linux ARM64 上使用 Java 25 和新的测试世界。标准启动仅需 Java 25。请从发布页面下载 `ArmoraMC-v0.3.0-alpha-linux-arm64.zip` 和 `SHA256SUMS`，并在下载目录中运行以下命令。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.2.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

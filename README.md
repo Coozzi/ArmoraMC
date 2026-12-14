@@ -6,17 +6,19 @@
 
 Purpur handles the world, tick loop, and plugins. ArmoraMC uses Java 25's Foreign Function & Memory API to test a Zig implementation of 4-bit chunk palette packing on ARM NEON. Native acceleration defaults to **OFF**.
 
-[Download v0.2.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.2.0-alpha) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/benchmark-v02.md)
+[Download v0.3.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/benchmark-v03.md)
 
-[v0.2.0-alpha results](docs/benchmark-v02.md) · In a nine-run ARM64 test, median save time in NATIVE was 1.4% shorter than ArmoraMC OFF and 3.4% longer than Purpur. Median effective TPS was 12.31 in both ArmoraMC modes. The new batch API is experimental and is only used in a separate benchmark. Acceleration remains **OFF**.
+**v0.3.0-alpha** · Java now uses a dedicated loop to read full four-bit sections. In [nine ARM64 VM trials](docs/benchmark-v03.md), median time for 12 forced saves was 7.9% lower with NEON than with OFF. NEON took longer in two of three rounds. Native acceleration stays **OFF** by default.
+
+[v0.2.0-alpha results](docs/benchmark-v02.md) · In a nine-run ARM64 test, median save time in NATIVE was 1.4% shorter than ArmoraMC OFF and 3.4% longer than Purpur. Median effective TPS was 12.31 in both ArmoraMC modes. The batch API is experimental and is only used in a separate benchmark. Acceleration remains **OFF**.
 
 ## Try the alpha
 
-Use a new test world on Linux ARM64 with Java 25. No plugins are required. Download `ArmoraMC-v0.2.0-alpha-linux-arm64.zip` and `SHA256SUMS` from the release page. Run these commands in the download directory.
+Use a new test world on Linux ARM64 with Java 25. No plugins are required. Download `ArmoraMC-v0.3.0-alpha-linux-arm64.zip` and `SHA256SUMS` from the release page. Run these commands in the download directory.
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.2.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```
@@ -44,7 +46,7 @@ In the VM's forced-save test, total save time rose 7.4% and p99 tick time rose 7
 | [Native ABI](docs/native-abi.md) | Memory ownership, validation, benchmarks |
 | [Compatibility](docs/compatibility.md) | LuckPerms, login, permissions, saves, restarts |
 | [Operations and recovery](docs/recovery.md) | Diagnostics, version locks, rollback |
-| [Validation history](docs/validation.md) | Test results and limits of the first alpha |
+| [Validation history](docs/validation.md) | Builds, test results and limitations |
 
 ## Upstream and license
 

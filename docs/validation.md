@@ -1,5 +1,14 @@
 # ArmoraMC validation record
 
+## v0.3.0-alpha
+
+The tested Paperclip JAR was built from runtime commit `04940e8` with JDK 25 and Zig 0.15.2. Reapplying feature patch 0023 to its parent produced the same Java source. The follow-up patch formatting and benchmark changes leave the runtime unchanged.
+
+- Windows x64 passed startup without plugins and rejection of a missing required plugin. The three-stage LuckPerms 5.5.96 test covered login, permission changes, explicit denial, reconnect, restarts and world persistence. The first SHADOW save reported 161 scalar comparisons, zero mismatches and zero fallbacks.
+- Windows x64 passed the scalar FFM tests and 10,412 readout checks per setting. Linux ARM64 passed scalar and NEON FFM checks with 10,000 seeded inputs each, edge cases, concurrent calls and intentional failure tests. The [split report](benchmark-v03.md) covers the server and Java readout measurements.
+- Linux passed 18 benchmark-tool tests and nine operations tests. These include rejection of missing setup saves, stalled native counters and invalid workloads.
+- Paperclip SHA-256 `1210cf9f660b613cb03a0c67c0971329a163a10a2ded1dc78ee91ac362c48912`. Stripped ARM64 library SHA-256 `fc210b0fd945b5b66cd03e0ec08933e11fbee354a3b431b0cc3a8e5d7d069966`.
+
 ## v0.2.0-alpha
 
 The runtime was built at `f53e86e`. Gradle assembled the Paperclip JAR, built the host and Linux ARM64 libraries, and ran the Zig tests. The [GitHub Actions run](https://github.com/Coozzi/ArmoraMC/actions/runs/49314699247) also exercised the benchmark and operations tests, host FFM validation, and ARM64 cross-compilation.

@@ -40,10 +40,16 @@ client -> Purpur network -> Bukkit/Paper plugins -> tick and world
 
 Existing Paper and Purpur event ordering, permission checks, scheduler, and world format are retained. After Purpur enables plugins, the server checks required plugins before accepting connections. There is no standalone engine or separate JVM-compatible server.
 
+## Four-bit readout
+
+Patch 0023 runs before the packing decision. For a full 4,096-entry section stored in 256 64-bit words of 16 entries each, Java copies every source word and assigns palette entries in first-seen order. If all 16 indices in a word match a known entry, it fills the corresponding range at once. Partial sections and other bit widths keep the general loop. Neither the on-disk layout nor the plugin API changes.
+
+The specialized loop runs in all three native modes. To compare it with the general Java loop, add `-Darmoramc.disableUniformReadout=true` **before** `-jar` and restart. The switch is read once when the class loads. See the [test procedure](benchmarking.md).
+
 ## Updating Upstream
 
 1. Merge upstream changes in a separate branch and review `paperCommit` in `gradle.properties` alongside the baseline version.
-2. Confirm that `purpur-server/minecraft-patches/features/0022` and `paper-patches/features/0005` apply at the actual receiving points. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
+2. Check Minecraft patches 0022 and 0023 in `purpur-server/minecraft-patches/features` and Paper patch 0005 in `purpur-server/paper-patches/features` at their call sites. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
 3. Run `applyAllPatches` again. Changes made only in generated paths such as `paper-server` and `purpur-server/src/minecraft` will not be retained.
 4. Repeat validation starting with Java-only checks. Do not reuse native-enablement approval from a previous release.
 

@@ -1,6 +1,6 @@
-# Run ArmoraMC v0.2.0-alpha
+# Run ArmoraMC v0.3.0-alpha
 
-The GitHub archive `ArmoraMC-v0.2.0-alpha-linux-arm64.zip` includes a server based on Purpur #2662 and the ARM64 Linux library. The [installation guide](../INSTALL.md) covers archive verification and optional LuckPerms setup.
+The GitHub archive `ArmoraMC-v0.3.0-alpha-linux-arm64.zip` includes a server based on Purpur #2662 and the ARM64 Linux library. The [installation guide](../INSTALL.md) covers archive verification and optional LuckPerms setup.
 
 1. Prepare Java 25 on a Linux ARM64 server and extract the ZIP into an empty, dedicated directory. Run it under a dedicated unprivileged account.
 2. Use an isolated test directory. The first launch downloads Minecraft dependencies. The server starts without plugins.

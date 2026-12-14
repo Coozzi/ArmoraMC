@@ -6,17 +6,19 @@
 
 Purpur がワールド、ティックループ、プラグインを処理します。ArmoraMC は Java 25 の Foreign Function & Memory API を使い、ARM NEON 上で Zig による 4 ビットチャンクパレットのパッキングを検証します。ネイティブ高速化はデフォルトで **OFF** です。
 
-[バージョン v0.2.0-alpha をダウンロード](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.2.0-alpha) · [インストール](INSTALL.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [ARM64 の結果](../benchmark-v02.md)
+[バージョン v0.3.0-alpha をダウンロード](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha) · [インストール](INSTALL.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [ARM64 の結果](../benchmark-v03.md)
+
+**v0.3.0-alpha** · Java で 4 ビットのチャンクセクションを専用ループで読み取ります。[ARM64 仮想マシンでの計 9 回の測定](../benchmark-v03.md)では、NEON 使用時の強制保存 12 回の合計時間の中央値は OFF より 7.9% 短くなりました。3 ラウンド中 2 回は NEON の方が遅かったため、初期設定は **OFF** のままです。
 
 [v0.2.0-alpha の測定結果](../benchmark-v02.md) · ARM64 で計 9 回測定しました。NATIVE の保存時間の中央値は ArmoraMC OFF より 1.4% 短く、元の Purpur より 3.4% 長くなりました。チャンク生成と強制保存を行う負荷試験では、ArmoraMC の両モードとも実効 TPS の中央値は 12.31 でした。新しいバッチ API は別の実験でのみ使用し、高速化の既定値は **OFF** です。
 
 ## アルファ版を試す
 
-新しいテストワールドを使用してください。このリリースの対象は Java 25 を使用する Linux ARM64 です。リリースページから `ArmoraMC-v0.2.0-alpha-linux-arm64.zip` と `SHA256SUMS` をダウンロードし、ダウンロード先のディレクトリで次のコマンドを実行します。
+新しいテストワールドを使用してください。このリリースの対象は Java 25 を使用する Linux ARM64 です。リリースページから `ArmoraMC-v0.3.0-alpha-linux-arm64.zip` と `SHA256SUMS` をダウンロードし、ダウンロード先のディレクトリで次のコマンドを実行します。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.2.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

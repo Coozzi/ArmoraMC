@@ -39,7 +39,7 @@ python3 tools/mcserver --instance /srv/mcserver/releases/candidate native benchm
 python3 tools/benchmark/replay.py /srv/mcserver-tests/shadow
 ```
 
-The first benchmarks covered MCServer v0.1.0-alpha. The [v0.2.0-alpha comparison](benchmark-v02.md) adds original Purpur as a control and measures generation, block edits, and saves in the same run.
+The first benchmarks covered MCServer v0.1.0-alpha. The [v0.2.0-alpha comparison](benchmark-v02.md) adds original Purpur as a control and measures generation, block edits, and saves in the same run. The [v0.3.0-alpha comparison](benchmark-v03.md) separates chunk generation from storage. Its Java readout optimization works independently of the FFM packing mode.
 
 1. Inspect the generated assembly and confirm vector instructions in the NEON path. Use QEMU only for feature checks.
 2. Validate boundary values, 10,000 fixed-seed cases, round-trip conversion, and concurrent execution against Java's actual `SimpleBitStorage`.

@@ -1,0 +1,182 @@
+{
+  "schema": "armoramc.readout.v0.3.0-alpha",
+  "jarSha256": "1210cf9f660b613cb03a0c67c0971329a163a10a2ded1dc78ee91ac362c48912",
+  "warmupPerCorpus": 6000,
+  "timedPerCorpus": 20000,
+  "mediansNs": {
+    "mixedWidths": {
+      "sparse": {
+        "general": 12725.3405,
+        "specialized": 4193.6874
+      },
+      "uniformRuns": {
+        "general": 11948.0621,
+        "specialized": 2373.73555
+      },
+      "denseRandom": {
+        "general": 12171.86885,
+        "specialized": 6604.8191
+      }
+    },
+    "only4": {
+      "sparse": {
+        "general": 8676.5475,
+        "specialized": 3172.56205
+      },
+      "uniformRuns": {
+        "general": 7903.90915,
+        "specialized": 3234.6203
+      },
+      "denseRandom": {
+        "general": 8033.7415,
+        "specialized": 7008.7023
+      }
+    }
+  },
+  "samples": [
+    {
+      "seed": 1592639710,
+      "checks": 25412,
+      "fourBitOnly": false,
+      "uniformReadoutEnabled": false,
+      "nsPerReadout": {
+        "sparse": 12127.92275,
+        "uniformRuns": 11477.5847,
+        "denseRandom": 11784.60965
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25412,
+      "fourBitOnly": false,
+      "uniformReadoutEnabled": true,
+      "nsPerReadout": {
+        "sparse": 4193.6874,
+        "uniformRuns": 2405.6617,
+        "denseRandom": 6647.19725
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25412,
+      "fourBitOnly": false,
+      "uniformReadoutEnabled": true,
+      "nsPerReadout": {
+        "sparse": 4790.9593,
+        "uniformRuns": 2373.2916,
+        "denseRandom": 6604.8191
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25412,
+      "fourBitOnly": false,
+      "uniformReadoutEnabled": false,
+      "nsPerReadout": {
+        "sparse": 12797.3848,
+        "uniformRuns": 11948.0621,
+        "denseRandom": 12171.86885
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25412,
+      "fourBitOnly": false,
+      "uniformReadoutEnabled": false,
+      "nsPerReadout": {
+        "sparse": 12725.3405,
+        "uniformRuns": 12035.7643,
+        "denseRandom": 12213.3309
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25412,
+      "fourBitOnly": false,
+      "uniformReadoutEnabled": true,
+      "nsPerReadout": {
+        "sparse": 4037.94085,
+        "uniformRuns": 2373.73555,
+        "denseRandom": 6300.88205
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25000,
+      "fourBitOnly": true,
+      "uniformReadoutEnabled": false,
+      "nsPerReadout": {
+        "sparse": 8615.6514,
+        "uniformRuns": 7903.90915,
+        "denseRandom": 8104.8178
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25000,
+      "fourBitOnly": true,
+      "uniformReadoutEnabled": true,
+      "nsPerReadout": {
+        "sparse": 2907.18525,
+        "uniformRuns": 3325.4866,
+        "denseRandom": 7008.7023
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25000,
+      "fourBitOnly": true,
+      "uniformReadoutEnabled": true,
+      "nsPerReadout": {
+        "sparse": 3866.3043,
+        "uniformRuns": 2282.05925,
+        "denseRandom": 7110.8626
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25000,
+      "fourBitOnly": true,
+      "uniformReadoutEnabled": false,
+      "nsPerReadout": {
+        "sparse": 8810.228,
+        "uniformRuns": 7857.73495,
+        "denseRandom": 7943.25725
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25000,
+      "fourBitOnly": true,
+      "uniformReadoutEnabled": false,
+      "nsPerReadout": {
+        "sparse": 8676.5475,
+        "uniformRuns": 7932.4332,
+        "denseRandom": 8033.7415
+      },
+      "sink": "460816296961222322"
+    },
+    {
+      "seed": 1592639710,
+      "checks": 25000,
+      "fourBitOnly": true,
+      "uniformReadoutEnabled": true,
+      "nsPerReadout": {
+        "sparse": 3172.56205,
+        "uniformRuns": 3234.6203,
+        "denseRandom": 6910.65595
+      },
+      "sink": "460816296961222322"
+    }
+  ]
+}

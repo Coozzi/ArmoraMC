@@ -1,6 +1,6 @@
 # Reproducing the ArmoraMC comparison
 
-The [v0.2.0-alpha report](benchmark-v02.md) compares an unmodified Purpur server with the same ArmoraMC build in two configurations. The test measures a short, deliberately heavy workload. Never point the runner at a production directory.
+The [split comparison](benchmark-v03.md) measures generation and storage in separate windows. The [earlier combined comparison](benchmark-v02.md) uses a single window. Both compare upstream Purpur with ArmoraMC OFF and NATIVE. Never point the runner at a production directory.
 
 ## Build a disposable seed
 
@@ -22,12 +22,39 @@ Use a private test environment with loopback only, no published ports, a separat
 ```sh
 python3 tools/benchmark/compare.py /srv/mcserver-tests/comparison \
   /srv/mcserver-tests/purpur.jar build/mcserver/server.jar \
-  --rounds 3 --output comparison.json
+  --rounds 3 --split --output comparison.json
 ```
 
 The runner starts one JVM at a time. It uses fresh copies of the template for every trial and rotates the order across three rounds. Only the temporary NATIVE copy receives the test approval flag. The runner checks bootstrap identity, save count, mode, native calls, fallbacks, and mismatches. It refuses to overwrite a report.
 
-After 100 warm-up ticks, the test generates 16 chunks in a 4 × 4 area starting at chunk (1600, 1600). Each of 12 saves modifies a different layer in those chunks. The test runs for 120 ticks and records process CPU time, heap use, GC counts and time, and tick durations. Reported RSS is the Linux process high-water mark before shutdown. All world copies are disposable.
+Use the MCProbe built from this checkout. With `--split`, each phase has 100 warm-up ticks and 120 measured ticks in the same JVM.
+
+1. `mcprobe generate` checks that the 4 × 4 target area starting at chunk (1600, 1600) is untouched. It requests one chunk every seven ticks until all 16 are pinned by plugin tickets. It issues no save commands.
+2. `mcprobe storage` runs one unmeasured flush. After the warm-up it checks that all 16 chunks are still loaded. It edits a different layer every ten ticks and runs 12 measured `save-all flush` commands.
+
+Use `phaseMetrics` and `phaseMedians` for separate timings. In split reports, `metrics`, `medians`, effective TPS, CPU percentage and the native review decision refer to storage. Subtract `statusBeforeStorage` from the final counters to exclude generation and the setup flush. RSS is the process high-water mark before shutdown. Without `--split`, the original test generates all 16 chunks on the first measured tick and includes generation in the save workload.
+
+## Java readout comparison
+
+Run in a fresh disposable directory on Linux with the tested JAR and its Minecraft cache. Set `REPO` to the absolute source checkout. Paperclip extracts the runtime classpath with the following commands.
+
+```sh
+java -Dpaperclip.patchonly=true -jar server.jar
+mkdir -p classes
+cp="classes:$(find versions libraries -name '*.jar' | tr '\n' :)"
+javac -proc:none -cp "$cp" -d classes "$REPO/integration-tests/native/ReadoutChecks.java"
+for mode in "" "--four-bit-only"
+do
+  for flag in true false false true true false
+  do
+    java -Darmoramc.disableUniformReadout="$flag" -cp "$cp" org.mcserver.acceleration.ReadoutChecks $mode
+  done
+done
+```
+
+Each JVM checks first-seen palette order, object identity, re-encoded indices and copied words against a reference implementation before timing. By default it covers full and partial sections and widths from 1 to 13 bits. The second set of JVMs uses `--four-bit-only` to check how earlier execution of other widths affects JIT compilation. Both sets time the same four-bit data.
+
+Each input type uses eight sections, 6,000 warm-up calls and 20,000 timed calls. Compare medians across three JVMs per setting. The optional `--quick` argument runs shorter checks. This experiment excludes FFM, disk I/O and the rest of the tick.
 
 ## Isolated batch experiment
 

@@ -10,11 +10,11 @@ Linux ARM64에서 Java 25, `unzip`, `sha256sum`을 갖춘 별도의 테스트 �
 
 ## 확인 및 압축 해제
 
-[동일한 릴리스](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.2.0-alpha)에서 **ArmoraMC-v0.2.0-alpha-linux-arm64.zip**과 **SHA256SUMS**를 다운로드하세요. 자동 생성된 소스 아카이브에는 실행 가능한 JAR이 없습니다. 다운로드한 디렉터리에서 다음 명령을 실행하세요. 검증에 실패하면 중단하세요.
+[동일한 릴리스](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha)에서 **ArmoraMC-v0.3.0-alpha-linux-arm64.zip**과 **SHA256SUMS**를 다운로드하세요. 자동 생성된 소스 아카이브에는 실행 가능한 JAR이 없습니다. 다운로드한 디렉터리에서 다음 명령을 실행하세요. 검증에 실패하면 중단하세요.
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.2.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```
