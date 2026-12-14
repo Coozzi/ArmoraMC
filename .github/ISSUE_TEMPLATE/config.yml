@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: MCServer Alpha
-    url: https://github.com/Coozzi/MCServer/releases/tag/v0.1.0-alpha
-    about: Download the ARM64 test build and review known limitations.
+  - name: Report a vulnerability privately
+    url: https://github.com/Coozzi/ArmoraMC/security/advisories/new
+    about: Use this private form for security concerns. Do not disclose sensitive details in public issues.
+  - name: ArmoraMC alpha releases
+    url: https://github.com/Coozzi/ArmoraMC/releases
+    about: Download the Linux ARM64 build and review known limitations.

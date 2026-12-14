@@ -1,43 +1,45 @@
-# Galaxy A23에서 측정한 MCServer 26.3
+# ArmoraMC 26.3 measured on a Galaxy A23
 
-2026-12-14 · Samsung SM-A235N · Android 14 ARM64 · Termux OpenJDK 25.0.5.1 · Purpur #2662 기반 개발 빌드 · Zig 0.15.2
+2026-12-14 · Samsung SM-A235N · Android 14 ARM64 · Termux OpenJDK 25.0.5.1 · Purpur #2662-based development build · Zig 0.15.2
 
-**기본값은 OFF를 유지합니다.** 이 기기의 Java 호출 경로에서 Zig NEON으로 팔레트 한 개를 처리하는 데 Java보다 25.3% 더 걸렸습니다. Java 대비 10% 단축 목표를 충족하지 못했습니다. 이 수치로 전체 서버의 TPS나 물리 Linux ARM64 서버 성능을 추정할 수 없습니다.
+**Keep the default OFF.** On this device's Java call path, Zig NEON took 25.3% longer than Java to process one palette. It missed the target of a 10% reduction versus Java. These figures do not estimate overall server TPS or performance on physical Linux ARM64 servers.
 
-## Java에서 4비트 인덱스 4,096개를 재포장한 시간
+## Java time to repack 4,096 4-bit indices
 
-단위는 µs/배치입니다. 각 열은 독립된 JVM에서 측정한 중앙값입니다. 마지막 열은 세 번의 중앙값입니다.
+Units are µs/batch. Each run column is the median measured in an independent JVM. The final column is the median of the three runs.
 
-| 구현 | 1차 | 2차 | 3차 | 중앙값 |
+| Implementation | Run 1 | Run 2 | Run 3 | Median |
 |---|---:|---:|---:|---:|
 | Java SimpleBitStorage | 5.473 | 5.470 | 5.554 | 5.473 |
 | Zig scalar + FFM | 9.041 | 9.031 | 9.075 | 9.041 |
 | Zig NEON + FFM | 6.871 | 6.790 | 6.856 | 6.856 |
 
-[PaletteBench](../tools/benchmark/PaletteBench.java)는 시드 2662로 생성한 128개 배치를 순환하며 실제 디스패처를 호출합니다. 네이티브 경로는 FFM 호출과 버퍼 복사, 출력 배열 생성까지 포함합니다. 파일 I/O는 포함하지 않습니다. JVM마다 1초씩 5회 준비하고 10회 측정했습니다. 실행 순서는 Java → scalar → NEON에서 시작해 회차마다 첫 구현을 맨 뒤로 옮겼습니다. JVM은 Serial GC, 힙 64–768 MiB, 활성 프로세서 수 3으로 설정했습니다.
+[PaletteBench](../tools/benchmark/PaletteBench.java) cycles through 128 batches generated with seed 2662 and calls the actual dispatcher. The native path includes the FFM call, buffer copy, and output-array creation. File I/O is excluded. Each JVM had five 1-second warmups and 10 measurements. Run order started as Java → scalar → NEON, with the first implementation moved to the end on each subsequent run. JVM settings were Serial GC, 64–768 MiB heap, and 3 active processors.
 
-## 네이티브 함수와 정확성
+These benchmarks were performed on the MCServer v0.1.0-alpha codebase before the ArmoraMC rebrand.
 
-[Android NDK 검사기](../integration-tests/native/android_probe.c)로 배포용 `libmc_native.so`를 직접 호출했습니다. 3회 실행마다 3라운드씩 두 구현의 순서를 바꿔가며 측정했습니다. 체크섬 계산을 포함한 9개 값의 중앙값은 scalar 5.058µs, NEON 3.065µs였습니다. **39.4% 단축은 Zig scalar와 비교한 수치**입니다. Java 측 시험과 입력 묶음과 측정 범위가 달라 두 표본의 차이를 FFM 자체의 비용으로 해석할 수 없습니다.
+## Native functions and correctness
 
-- ABI 1 및 공개 심벌 4개 확인. 순차 입력의 첫 워드는 `0xfedcba9876543210`입니다.
-- C 참조 구현과 10,000개 배치 대조 통과. Java FFM으로도 10,000개 배치와 경계값, 동시 실행, 장애 시 Java 복귀를 검증했습니다.
-- 공유 라이브러리 SHA-256은 `f04bb96caa9962775aa716d3cab6c07880af6e4243b13418a7d03474e9ef59b7`입니다.
+The [Android NDK probe](../integration-tests/native/android_probe.c) called the release `libmc_native.so` directly. Across three runs, each with three rounds and alternating implementation order, the median of nine values including checksum calculation was 5.058µs for scalar and 3.065µs for NEON. **The 39.4% reduction is relative to Zig scalar.** The Java-side test used a different input batch and measurement scope, so the difference between the two samples cannot be interpreted as FFM overhead.
 
-## 실제 월드 저장과 LuckPerms 5.5.96
+- Confirmed ABI 1 and four public symbols. The first word for sequential input is `0xfedcba9876543210`.
+- Passed comparison against the C reference implementation for 10,000 batches. Java FFM was also verified for 10,000 batches, boundary values, concurrent execution, and Java fallback on failure.
+- Shared library SHA-256 is `f04bb96caa9962775aa716d3cab6c07880af6e4243b13418a7d03474e9ef59b7`.
 
-휴대폰에서 배포용 서버 JAR을 실행하고 PC의 [테스트 클라이언트](../integration-tests/client.py)가 USB ADB 포워딩으로 접속했습니다. 서버는 127.0.0.1에만 바인딩했습니다. 사전 준비한 의존성, 평지 월드, 허용 목록에 등록한 비관리자 한 명, 시야 및 시뮬레이션 거리 3을 사용했습니다. [통합 시험](../integration-tests/android/smoke_phone.py)은 같은 월드에서 다음 세 단계를 통과했습니다.
+## Real-world save and LuckPerms 5.5.96
 
-| 단계 | 서버 기동 로그의 시간 | 확인한 동작 |
+The release server JAR ran on the phone, and the PC [test client](../integration-tests/client.py) connected through USB ADB forwarding. The server was bound only to 127.0.0.1. The test used preloaded dependencies, a flat world, one non-admin on the allowlist, and view and simulation distances of 3. The [integration test](../integration-tests/android/smoke_phone.py) passed these three stages in the same world.
+
+| Stage | Startup time in server log | Verified behavior |
 |---|---:|---|
-| 새 월드 | 38.211초 | 기본 거부, 그룹 상속, 명시적 거부와 해제, 이벤트 취소, 재접속, 에메랄드 블록 기록과 강제 저장 |
-| 첫 재시작 | 32.828초 | 저장한 블록과 권한 유지, 그룹 제거 직후 명령 차단 |
-| 두 번째 재시작 | 31.547초 | 저장한 블록과 권한 회수 상태 유지 |
+| New world | 38.211 seconds | Default denial, group inheritance, explicit denial and removal, event cancellation, reconnect, emerald block write, and forced save |
+| First restart | 32.828 seconds | Saved block and permissions persisted; command blocked immediately after group removal |
+| Second restart | 31.547 seconds | Saved block and permission-revocation state persisted |
 
-세 번 모두 SHADOW 모드에서 저장에는 Java 결과를 사용했습니다. 첫 강제 저장 직후 상태 명령에 표시된 누적 대상은 171건이었고 NEON 호출 171건, 불일치 0건, 예외 복귀 0건이었습니다. 두 재시작 후 상태 확인 시점에는 재포장 대상이 0건이었습니다.
+All three runs used SHADOW mode, with Java results used for saving. Immediately after the first forced save, the status command showed 171 cumulative targets, 171 NEON calls, 0 mismatches, and 0 exception fallbacks. No repack targets remained at the state checks after either restart.
 
-## 적용 범위
+## Scope
 
-임시 Android JDK의 신뢰 저장소 문제로 인증 공개 키를 가져오지 못했습니다. 격리된 오프라인 시험으로 진행했으며 외부 계정 인증은 미검증입니다. Android에서 OSHI의 JNA 하드웨어 정보 조회와 spark의 async-profiler 초기화도 실패했습니다. MCServer의 FFM 호출은 정상 동작했습니다.
+The temporary Android JDK trust store issue prevented importing the authentication public key. Testing was conducted in an isolated offline environment, and external account authentication remains unverified. OSHI's JNA hardware information lookup and spark's async-profiler initialization also failed on Android. MCServer's FFM calls worked as expected.
 
-이 시험은 Android 지원이나 운영 성능을 보장하지 않습니다. 목표 서버에서 [실제 저장 시간과 틱 p99 검증](native-abi.md)이 남아 있습니다.
+This test does not guarantee Android support or production performance. Validation of [actual save time and tick p99](native-abi.md) on the target server remains outstanding.

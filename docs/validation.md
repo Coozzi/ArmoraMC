@@ -1,38 +1,50 @@
-# MCServer 26.3 개발 빌드 검증 기록
+# ArmoraMC validation record
 
-GitHub `v0.1.0-alpha`의 실행 ZIP은 아래 로컬 시험 묶음과 구성이 다릅니다. 공개본은 LuckPerms 설치 스크립트를 제공하며 네이티브 라이브러리에서 디버그 경로를 제거했습니다. 로드되는 ELF 섹션 10개와 공개 심벌 4개가 원본과 일치함을 확인했습니다. 공개 라이브러리의 SHA-256은 `ed79b7bf6546e7ff2e3236e1281e7fa111ac20836e29f15705437f2325bf9d2e`입니다. ZIP 확인에는 릴리스의 `SHA256SUMS`를 사용하세요.
+## v0.1.1-alpha
 
-2026-12-14 · Purpur #2662 기반 · LuckPerms Bukkit 5.5.96 · JDK 25.0.3 · Zig 0.15.2
+On Windows x64 with JDK 25.0.3 and Zig 0.15.2, the patch application, native tests, and ARM64 package build succeeded. A fresh local server started without any plugins, identified itself as ArmoraMC, and reported no required plugins with acceleration OFF. The Linux management tools passed nine tests in WSL.
 
-로컬 검증에 사용한 `build/MCServer-26.3-dev-linux-arm64.zip`의 SHA-256은 `72bf167f9207bb104f4a953049b32695960ef76e2cf745814053d46bd18652d3`입니다. ZIP에서 추출한 서버 JAR, 라이브러리, 설정, LuckPerms JAR의 해시가 빌드 디렉터리와 일치했습니다. ZIP에 EULA 동의 파일과 사용자 데이터는 없습니다.
+A separate compatibility fixture explicitly required LuckPerms 5.5.96. Both console command names worked, and the test client passed login, permission changes, event cancellation, reconnect, world save, and two restarts. Removing LuckPerms from a copy of that fixture blocked startup as configured.
 
-## 실제로 실행한 검증
+The Paperclip JAR reports the runtime source commit `3caf6b7`. Its SHA-256 is `e91e487cd4055792d63194ecf0ada6bdb0af0a263ead2a26ebba42b5ed4fc58c`. ARM64 hardware performance was not measured again for this release.
 
-| 항목 | 결과 |
+## v0.1.0-alpha
+
+The GitHub `v0.1.0-alpha` runnable ZIP differs in composition from the local test bundle below. The public release provides a LuckPerms installation script and removes the debug path from the native library. The 10 loaded ELF sections and four public symbols were confirmed to match the original. The public library SHA-256 is `ed79b7bf6546e7ff2e3236e1281e7fa111ac20836e29f15705437f2325bf9d2e`. Use the release's `SHA256SUMS` to verify the ZIP.
+
+2026-12-14 · Purpur #2662-based · LuckPerms Bukkit 5.5.96 · JDK 25.0.3 · Zig 0.15.2
+
+The SHA-256 of the local validation bundle, `build/MCServer-26.3-dev-linux-arm64.zip`, is `72bf167f9207bb104f4a953049b32695960ef76e2cf745814053d46bd18652d3`. Hashes of the server JAR, libraries, configuration, and LuckPerms JAR extracted from the ZIP matched the build directory. The ZIP contains no EULA acceptance file or user data.
+
+## Validation performed
+
+| Item | Result |
 |---|---|
-| Gradle 9.8.0 | applyAllPatches, applyPaperSingleFilePatches, assembleMcServer 성공 |
-| Zig | Windows x64 및 QEMU Linux AArch64에서 각 2개 테스트 통과. 팔레트 고정 시드 1만 건 및 경계값 포함 |
-| 바이너리 | AArch64 ELF, 공개 함수 네 개, NEON ushr 및 xtn 명령 확인 |
-| JDK FFM | 실제 포크의 SimpleBitStorage 및 Windows x64 DLL 대조. 무작위 1만 건, 잘못된 ABI 설정, 라이브러리 누락, 범위 오류, 비교 불일치, 동시 실행 통과 |
-| 원본 Purpur | 독립적인 로컬 로그인, 권한, 월드 저장과 두 번의 재시작 통과 |
-| 필수 플러그인 제거 | LuckPerms 누락 진단 확인. 접속 준비 단계 도달 전 차단 |
-| Linux 운영 도구 | WSL에서 테스트 7개 통과. 잠금, 변조, 경로, 롤백, JAR 및 모의 장애 처리. systemd 유닛 문법 확인 |
-| 운영 전 진단 | 실제 테스트 폴더에서 doctor 통과. LuckPerms의 선택 의존성과 동적 코드 경고 확인 |
+| Gradle 9.8.0 | applyAllPatches, applyPaperSingleFilePatches, assembleMcServer succeeded |
+| Zig | Two tests passed on Windows x64 and two on QEMU Linux AArch64. Palette tests included 10,000 fixed-seed cases and boundary values |
+| Binary | AArch64 ELF, four public functions, NEON ushr and xtn instructions confirmed |
+| JDK FFM | Compared with the actual fork's SimpleBitStorage and a Windows x64 DLL. Passed 10,000 random cases, invalid ABI configuration, missing library, range errors, comparison mismatches, and concurrent execution |
+| Original Purpur | Independent local login, permissions, world save, and two restarts passed |
+| Required plugin removal | Confirmed LuckPerms missing-plugin diagnostic. Blocked before reaching connection-ready stage |
+| Linux operations tools | Seven tests passed in WSL. Covered locking, tampering, paths, rollback, JAR and simulated failure handling. systemd unit syntax checked |
+| Pre-operation diagnostics | doctor passed in the actual test folder. Confirmed LuckPerms optional dependency and dynamic code warnings |
 
-## 포크 통합 결과
+## Fork integration results
 
-Windows 11 x64에서 모드별로 새 격리 월드를 준비했습니다. 127.0.0.1에서 프로토콜 777 테스트 클라이언트로 비관리자 접속, 그룹 상속, 명시적 거부, 해제, 이벤트 취소, 재접속, 저장 블록, 권한 회수와 재시작을 확인했습니다. 아래 수치는 첫 번째 실행에서 상태 명령으로 확인한 값입니다. 각 실행의 청크 수가 달라 시간을 직접 비교할 수 없습니다.
+On Windows 11 x64, a new isolated world was prepared for each mode. A non-admin connected on 127.0.0.1 using the protocol 777 test client. Group inheritance, explicit denial, removal, event cancellation, reconnect, saved blocks, permission revocation, and restart were verified. The figures below were read from the status command on the first run. Chunk counts differed between runs, so the times cannot be directly compared.
 
-| 모드 | 경로 | 대상 | 네이티브 호출 | 결과 |
+| Mode | Path | Targets | Native calls | Result |
 |---|---|---:|---:|---|
-| OFF | Java | 160 | 0 | 3단계 통과 |
-| SHADOW | Java + Zig scalar | 160 | 160 | 3단계 통과, 불일치 0 |
-| NATIVE | Zig scalar | 161 | 161 | 3단계 통과, 예외 복귀 0 |
+| OFF | Java | 160 | 0 | All 3 stages passed |
+| SHADOW | Java + Zig scalar | 160 | 160 | All 3 stages passed, 0 mismatches |
+| NATIVE | Zig scalar | 161 | 161 | All 3 stages passed, 0 exception fallbacks |
 
-별도 SHADOW 반복 시험에서 120틱 동안 12회 저장했습니다. 1,336회 비교, 불일치 0, 예외 복귀 0, 저장 명령 합산 687.55ms, 틱 p99 79.97ms입니다. 강제 저장 중 p99가 50ms를 넘었습니다. 이 단일 측정으로 목표 장비의 성능 개선이나 정상 부하 TPS를 판정하지 않습니다.
+A separate SHADOW repeat test ran 12 saves over 120 ticks. It recorded 1,336 comparisons, 0 mismatches, 0 exception fallbacks, 687.55ms total save-command time, and 79.97ms tick p99. During forced saves, p99 exceeded 50ms. This single measurement does not determine performance improvements on the target hardware or TPS under normal load.
 
-## 남은 검증
+These benchmarks were performed on the MCServer v0.1.0-alpha codebase before the ArmoraMC rebrand.
 
-[ARM64 Linux VM 시험](arm64-vm.md)과 [Android ARM64 실기 결과](android-a23.md)는 별도로 기록했습니다.
+## Remaining validation
 
-전용 물리 Linux ARM64 서버에서의 저장장치 성능, 운영 부하 및 장시간 안정성, 실제 systemd 장애와 외부 인증 접속은 미검증입니다. 가속 기본값은 OFF입니다. [측정 절차](native-abi.md)를 따르세요.
+The [ARM64 Linux VM test](arm64-vm.md) and [Android ARM64 device results](android-a23.md) are documented separately.
+
+Storage performance, operational load, and long-term stability on a dedicated physical Linux ARM64 server, actual systemd failure behavior, and external authenticated connections remain unverified. Acceleration defaults to OFF. Follow the [measurement procedure](native-abi.md).

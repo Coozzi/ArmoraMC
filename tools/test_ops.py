@@ -87,6 +87,23 @@ class Releases(unittest.TestCase):
         (self.root / 'current/plugins/Test.jar').unlink()
         self.assertIn('required plugin missing', self.invoke('doctor', ok=False))
 
+    def test_optional_required_plugins(self):
+        config = self.root / 'current/mcserver.yml'
+        config.write_text('plugins: {}')
+        self.assertIn('No required plugins configured', self.invoke('doctor'))
+        config.write_text('plugins: {required: []}')
+        self.assertIn('No required plugins configured', self.invoke('doctor'))
+        config.write_text('plugins: {required: [LuckPerms]}')
+        self.assertIn('required plugin missing: LuckPerms', self.invoke('doctor', ok=False))
+
+    def test_invalid_required_plugins(self):
+        config = self.root / 'current/mcserver.yml'
+        for value in ('required: LuckPerms', 'required: [1]', 'required: ["  "]'):
+            with self.subTest(value=value):
+                config.write_text('plugins: {' + value + '}')
+                self.assertIn('plugins.required must be a list of non-blank plugin names',
+                              self.invoke('doctor', ok=False))
+
     def test_crash(self):
         from unittest.mock import patch
         invocations = []

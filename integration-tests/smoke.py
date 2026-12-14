@@ -76,6 +76,11 @@ def run(stage):
     try:
         wait(r'Enabling LuckPerms v5\.5\.96\b', 300)
         wait(r'Done \(', 180)
+        if not baseline and '--replay' not in sys.argv:
+            console('armoramc native status')
+            alias_status = wait('mode=.*eligible=')
+            if ('mode=' + mode) not in alias_status:
+                raise AssertionError(alias_status)
         console('lp info')
         wait(r'\[LP\].*LuckPerms')
         if '--replay' in sys.argv:

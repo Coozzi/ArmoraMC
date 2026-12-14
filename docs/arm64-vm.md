@@ -1,45 +1,47 @@
-# ARM64 Linux VM에서 실행한 MCServer 26.3
+# ArmoraMC 26.3 on an ARM64 Linux VM
 
-2026-12-14 · Purpur #2662 기반 개발 빌드 · LuckPerms Bukkit 5.5.96 · OpenJDK 25.0.5 · Zig 0.15.2
+2026-12-14 · Purpur #2662-based development build · LuckPerms Bukkit 5.5.96 · OpenJDK 25.0.5 · Zig 0.15.2
 
-**판정은 OFF 유지입니다.** NEON의 팔레트 처리 시간은 14.6% 짧았지만, 강제 저장 시간과 틱 p99는 모두 활성화 기준을 통과하지 못했습니다.
+**The decision is to keep the default OFF.** NEON reduced palette processing time by 14.6%, but forced-save time and tick p99 both failed the activation criteria.
 
-## 시험 환경과 격리
+## Test environment and isolation
 
-- Ubuntu 24.04 LTS ARM64, KVM, 가상 CPU 4개, ASIMD 지원. 호스트의 기존 서비스와 CPU를 공유합니다.
-- 시험은 한 번에 컨테이너 한 개에서 실행했습니다. 총 메모리 한도는 6,000,000,000바이트이며 cgroup에서 읽은 실제 한도는 5,999,996,928바이트입니다. 스왑 한도는 0, JVM 최대 힙은 2,150MiB입니다.
-- CPU는 한 코어 분량으로 제한했습니다. CPU 가중치는 1, nice는 19, I/O 우선순위는 idle입니다. 외부 네트워크와 공개 포트가 없고 컨테이너 안에서만 루프백으로 접속했습니다.
-- 운영 월드와 플러그인 데이터는 사용하지 않았습니다. 로컬에서 준비한 [검증 빌드](validation.md)의 JAR, 공유 라이브러리와 LuckPerms 해시를 대조했습니다.
+- Ubuntu 24.04 LTS ARM64, KVM, 4 virtual CPUs, ASIMD support. The VM shares host CPUs with existing services.
+- The test ran one container at a time. The total memory limit was 6,000,000,000 bytes; the actual limit read from cgroup was 5,999,996,928 bytes. The swap limit was 0, and the JVM maximum heap was 2,150MiB.
+- CPU was limited to one core. CPU weight was 1, nice was 19, and I/O priority was idle. There was no external network or published port; connections used loopback inside the container.
+- No production world or plugin data was used. Hashes for the locally prepared JAR, shared library, and LuckPerms from the [validation build](validation.md) were checked.
 
-## 저장과 플러그인 검증
+## Save and plugin validation
 
-[통합 시험](../integration-tests/smoke.py)에서 시드 2662의 새 평지 월드와 비관리자 테스트 계정 하나를 사용했습니다. 시야 거리와 시뮬레이션 거리는 3입니다. 세 번 모두 SHADOW로 실행해 Java 결과를 저장했습니다.
+The [integration test](../integration-tests/smoke.py) used a new flat world with seed 2662 and one non-admin test account. View distance and simulation distance were 3. All three runs used SHADOW and saved the Java result.
 
-| 단계 | 서버가 기록한 시작 시간 | 결과 |
+| Stage | Server-reported startup time | Result |
 |---|---:|---|
-| 새 월드 | 35.717초 | 접속, 그룹 상속, 명시적 거부와 해제, 권한 추적, 이벤트 취소, 재접속, 저장 성공 |
-| 첫 재시작 | 30.974초 | 에메랄드 블록과 권한 유지, 그룹 제거 직후 명령 차단 |
-| 두 번째 재시작 | 31.097초 | 블록과 권한 회수 상태 유지 |
+| New world | 35.717 seconds | Connection, group inheritance, explicit denial and removal, permission tracking, event cancellation, reconnect, and successful save |
+| First restart | 30.974 seconds | Emerald block and permissions persisted; command blocked immediately after group removal |
+| Second restart | 31.097 seconds | Block and permission-revocation state persisted |
 
-첫 강제 저장 직후 누적 재포장 대상 163건을 모두 NEON으로 비교했습니다. 불일치와 예외 복귀는 각각 0건입니다. 재시작 두 번의 상태 확인 시점에는 재포장 대상이 없었습니다. 이 세 단계에서 컨테이너의 메모리 최고치는 858.4MiB였으며 메모리 부족으로 종료된 프로세스는 없었습니다. 접속자가 많은 월드의 메모리 소요량은 이 결과로 추정할 수 없습니다.
+Immediately after the first forced save, all 163 cumulative repack targets were compared with NEON. There were 0 mismatches and 0 exception fallbacks. No repack targets remained at the state checks after the two restarts. Peak container memory across these three stages was 858.4MiB; no process was terminated for memory exhaustion. These results do not estimate memory use in a world with many players.
 
-## 팔레트 처리 시간
+## Palette processing time
 
-[Java FFM 검사](../integration-tests/native/NativeChecks.java)는 scalar와 NEON 각각 고정 시드 10,000건, 경계값, 동시 실행, 장애 시 Java 복귀를 통과했습니다. [측정 도구](../tools/benchmark/run.py)로 각 구현을 독립 JVM 3개에서 비교했습니다. 매회 실행 순서를 순환하고 JVM마다 1초씩 5회 준비한 뒤 10회 측정했습니다. 단위는 인덱스 4,096개당 ns이며 각 회차와 최종 값은 중앙값입니다.
+The [Java FFM checks](../integration-tests/native/NativeChecks.java) passed for 10,000 fixed-seed cases each for scalar and NEON, boundary values, concurrent execution, and Java fallback on failure. The [benchmark tool](../tools/benchmark/run.py) compared each implementation in three independent JVMs. Run order was rotated each time; each JVM had five 1-second warmups followed by 10 measurements. Units are ns per 4,096 indices. Each run and the final value are medians.
 
-| 구현 | 1차 | 2차 | 3차 | 중앙값 |
+| Implementation | Run 1 | Run 2 | Run 3 | Median |
 |---|---:|---:|---:|---:|
 | Java SimpleBitStorage | 1,785.1 | 1,788.4 | 1,771.5 | 1,785.1 |
 | Zig scalar + FFM | 2,696.8 | 2,658.9 | 2,661.6 | 2,661.6 |
 | Zig NEON + FFM | 1,529.8 | 1,517.0 | 1,523.6 | 1,523.6 |
 
-버퍼 복사와 출력 배열 할당까지 포함해 NEON 경로의 처리 시간이 Java보다 14.6%, Zig scalar보다 42.8% 짧았습니다. 세 회차 모두 Java 대비 10% 단축 목표를 충족했습니다. [Android 실기](android-a23.md)에서는 같은 방식으로 Java보다 25.3% 더 걸렸으므로, 장비별 측정이 필요합니다.
+Including buffer copies and output-array allocation, the NEON path took 14.6% less time than Java and 42.8% less than Zig scalar. All three runs met the target of a 10% reduction versus Java. On the [Galaxy A23](android-a23.md), the same method took 25.3% longer than Java, so measurements are needed for each device.
 
-## 반복 저장과 틱 지연
+These benchmarks were performed on the MCServer v0.1.0-alpha codebase before the ArmoraMC rebrand.
 
-[저장 비교 도구](../tools/benchmark/replay.py)가 매번 정지된 시험 월드의 새 복사본을 열었습니다. 운영 디스크의 반복 쓰기를 피하기 위해 복사본을 컨테이너의 tmpfs에 두었습니다. 각 실행에서 접속자 없이 120틱 동안 10틱 간격으로 블록을 변경하고 `save-all flush`를 12번 실행했습니다. 저장 시간은 명령 12회의 합계입니다. 틱 p99는 [테스트 플러그인](../integration-tests/plugins/Probe.java)이 측정한 120개 틱 처리 시간 중 두 번째로 큰 값입니다.
+## Repeated saves and tick latency
 
-| 순서 | 모드 | 재포장 대상 | 12회 저장 합계 (ms) | 틱 p99 (ms) |
+The [save comparison tool](../tools/benchmark/replay.py) opened a fresh copy of the stopped test world for each run. Copies were kept in container tmpfs to avoid repeated writes to the operating disk. Each run changed blocks every 10 ticks for 120 ticks with no players connected, and ran `save-all flush` 12 times. Save time is the total for the 12 commands. Tick p99 is the second-largest of the 120 tick processing times measured by the [test plugin](../integration-tests/plugins/Probe.java).
+
+| Run | Mode | Repack targets | Total for 12 saves (ms) | Tick p99 (ms) |
 |---:|---|---:|---:|---:|
 | 1 | OFF | 1,336 | 902.31 | 388.23 |
 | 2 | NATIVE | 1,336 | 904.37 | 403.70 |
@@ -48,9 +50,9 @@
 | 5 | OFF | 1,354 | 786.75 | 311.06 |
 | 6 | NATIVE | 1,336 | 969.04 | 456.95 |
 
-- 저장 합계 중앙값은 OFF 902.31ms, NATIVE 969.04ms로 7.4% 늘었습니다. 목표는 단축입니다.
-- 틱 p99 중앙값은 OFF 388.23ms, NATIVE 416.61ms로 7.3% 늘었습니다. 허용 한도는 2%입니다.
-- NATIVE에서 총 4,008번 호출했고 예외 복귀는 없었습니다. 이 모드에서는 Java와 출력을 대조하지 않습니다. 정확성은 별도의 SHADOW와 FFM 시험에서 확인했습니다.
-- 세 시험 중 최대 메모리 사용량은 저장 비교의 1,109,254,144바이트(약 1.03GiB)였습니다. 메모리 부족으로 인한 강제 종료는 없었습니다.
+- Median total save time was 902.31ms for OFF and 969.04ms for NATIVE, an increase of 7.4%. The target is a reduction.
+- Median tick p99 was 388.23ms for OFF and 416.61ms for NATIVE, an increase of 7.3%. The allowed limit is 2%.
+- NATIVE made 4,008 calls with no exception fallback. This mode does not compare output with Java. Correctness was checked separately in SHADOW and FFM tests.
+- Maximum memory use across the three tests was 1,109,254,144 bytes (about 1.03GiB) during the save comparison. No process was terminated for memory exhaustion.
 
-실행별 편차가 크고 5번째 실행의 대상 수가 달랐습니다. 이 결과는 CPU를 제한한 공유 VM에서 가속 활성화를 보류할 근거입니다. NEON이 지연 증가의 원인인지는 확인되지 않았습니다. 실제 디스크 쓰기 성능과 정상 부하 TPS, 장시간 안정성은 별도로 측정해야 합니다.
+Run-to-run variation was high, and run 5 had a different target count. Leave acceleration off on this shared VM. Whether NEON caused the latency increase is unconfirmed. Actual disk-write performance, TPS under normal load, and long-term stability require separate measurement.

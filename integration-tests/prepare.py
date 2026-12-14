@@ -28,6 +28,8 @@ shutil.copyfile(args.jar, root / 'server.jar')
 (root / 'eula.txt').write_text('eula=true\n')
 shutil.copyfile(repo / 'integration-tests/server.properties', root / 'server.properties')
 config = (repo / 'deployment/mcserver.yml').read_text().replace('"OFF"', '"' + args.mode + '"')
+# Compatibility fixtures deliberately retain LuckPerms as an explicit requirement.
+config = config.replace('required: []', 'required: [LuckPerms]')
 if args.library:
     shutil.copyfile(args.library, root / args.library.name)
     config = config.replace('libmc_native.so', args.library.name)

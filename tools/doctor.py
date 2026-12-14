@@ -38,9 +38,17 @@ def api_index(root):
 
 def diagnose(root, digest):
     config = yaml.safe_load((root / 'mcserver.yml').read_text(encoding='utf8'))
-    required = config.get('plugins', {}).get('required', ['LuckPerms'])
-    if not isinstance(required, list) or not required:
-        raise ValueError('plugins.required must be a nonempty list')
+    if config is None:
+        config = {}
+    if not isinstance(config, dict):
+        raise ValueError('mcserver.yml must contain a mapping')
+    plugins = config.get('plugins', {})
+    if not isinstance(plugins, dict):
+        raise ValueError('plugins must be a mapping')
+    required = plugins.get('required', [])
+    if not isinstance(required, list) or any(
+            not isinstance(name, str) or not name.strip() for name in required):
+        raise ValueError('plugins.required must be a list of non-blank plugin names')
     if any((root / 'plugins/update').glob('*.jar')):
         raise ValueError('stage plugin upgrades in a new release')
     api = api_index(root)
@@ -84,4 +92,6 @@ def diagnose(root, digest):
     errors.extend('required plugin missing: ' + name for name in set(required) - names)
     if errors:
         raise ValueError(', '.join(errors))
+    if not required:
+        print('No required plugins configured')
     print('PASS metadata (activation and reflection still require a runtime test)')
