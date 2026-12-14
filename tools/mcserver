@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Linux offline operator CLI. One isolated instance per release, no automatic data restore."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import signal
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import BadZipFile
+import yaml
+from doctor import diagnose
+
+
+def digest(path):
+    sha = hashlib.sha256()
+    with path.open('rb') as fp:
+        for block in iter(lambda: fp.read(1024 * 1024), b''):
+            sha.update(block)
+    return sha.hexdigest()
+
+
+def inventory(path):
+    root = path.resolve()
+    files = {path / f for f in ('jdk/bin/java', 'jdk/lib/modules', 'server.jar', 'mcserver.yml')}
+    for folder in ('jdk', 'libraries', 'versions', 'cache'):
+        files.update(f for f in (path / folder).rglob('*') if f.is_file())
+    files.update((path / 'plugins').rglob('*.jar'))
+    files.update(path.glob('*.so'))
+    config = yaml.safe_load((path / 'mcserver.yml').read_text())
+    library = config.get('native', {}).get('library', 'libmc_native.so')
+    if Path(library).name != library or not library.endswith('.so'):
+        raise ValueError('expected a local .so filename')
+    if (path / library).is_symlink():
+        raise ValueError('library may not be a symlink')
+    for file in files:
+        # Resolve each candidate before hashing; internal JDK symlinks are
+        # fine, while plugins (or any other payload) cannot escape the release.
+        if root not in file.resolve(strict=True).parents:
+            raise ValueError('code outside release: ' + str(file))
+    return {str(f.relative_to(path)): digest(f) for f in sorted(files)}
+
+
+def verify(path):
+    expected = json.loads((path / 'release.lock').read_text())
+    got = inventory(path)
+    if expected != got:
+        changed = sorted(k for k in set(expected) | set(got) if expected.get(k) != got.get(k))
+        raise ValueError('release mismatch: ' + ', '.join(changed[:10]))
+    print('PASS verified', path.name, len(got), 'files', flush=True)
+
+
+def version(root, path, action):
+    if action == 'lock':
+        diagnose(path, digest)
+        contents = inventory(path)
+        with (path / 'release.lock').open('x') as out:
+            json.dump(contents, out, indent=2, sort_keys=True)
+    elif action == 'rollback':
+        previous = (root / 'previous').resolve(strict=True)
+        if previous.parent != (root / 'releases').resolve() or previous == path:
+            raise ValueError('invalid previous release')
+        verify(previous)
+        if (previous / 'verified.sha256').read_text().strip() != digest(previous / 'release.lock'):
+            raise ValueError('previous release has not passed staging')
+        link = root / '.next'
+        link.symlink_to(previous, target_is_directory=True)
+        os.replace(link, root / 'current')
+        print('Switched to', previous, 'server remains stopped; validate its isolated data before starting')
+    else:
+        verify(path)
+
+
+def serve(root, path, lock_fd):
+    verify(path)
+    diagnose(path, digest)
+    marker = root / 'state/force-java'
+    args = [str(path / 'jdk/bin/java'), '--enable-native-access=ALL-UNNAMED']
+    cfg = yaml.safe_load((path / 'mcserver.yml').read_text())
+    mode = str(cfg.get('native', {}).get('mode', 'OFF')).upper()
+    approved = path / 'native.approved'
+    if marker.exists():
+        print('ALERT previous failure, Java-only mode latched', flush=True)
+        args.append('-Dmcserver.forceJava=true')
+    elif mode == 'NATIVE':
+        if approved.is_file() and approved.read_text().strip() == digest(path / 'release.lock'):
+            args.append('-Dmcserver.approved=true')
+        else:
+            print('WARN no matching ARM approval; Java only', flush=True)
+            args.append('-Dmcserver.forceJava=true')
+    # Leave the latch in place if the supervisor or VM dies mid-run.
+    clean_start = not marker.exists()
+    marker.touch()
+    # systemd signals the whole control group. Stay alive until the JVM saves and exits.
+    stopping = []
+    previous = signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
+    try:
+        proc = subprocess.run(args + ['-jar', 'server.jar', '--nogui'], cwd=path,
+                              pass_fds=(lock_fd,))
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    if proc.returncode and not (stopping and proc.returncode == 143):
+        print('ALERT JVM exit', proc.returncode, 'next start will force Java', flush=True)
+        return 1
+    if clean_start:
+        marker.unlink()
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--root', type=Path, default=Path('/srv/mcserver'))
+    parser.add_argument('--instance', type=Path, help='explicit staged release for doctor/lock/verify/benchmark')
+    parser.add_argument('command', choices=['serve', 'doctor', 'version', 'native'])
+    parser.add_argument('action', nargs='?')
+    args = parser.parse_args()
+    root = args.root.resolve()
+    path = (args.instance or root / 'current').resolve(strict=True)
+    if args.instance and (args.command == 'serve' or args.action == 'rollback'):
+        parser.error('serve and rollback require current')
+    if args.command == 'doctor':
+        diagnose(path, digest)
+        return 0
+    if args.command == 'native' and args.action == 'benchmark':
+        from benchmark.run import benchmark
+        benchmark(path)
+        return 0
+    if args.command == 'version' and args.action == 'verify':
+        verify(path)
+        return 0
+    if args.command == 'version' and args.action == 'lock' and args.instance:
+        version(root, path, 'lock')
+        return 0
+    if args.command != 'serve' and (args.command, args.action) != ('version', 'rollback'):
+        parser.error('expected doctor, serve, native benchmark, version verify/rollback or --instance DIR version lock')
+    with (root / 'state/server.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path = (root / 'current').resolve(strict=True)
+        if args.command == 'serve':
+            return serve(root, path, lock.fileno())
+        version(root, path, 'rollback')
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, BadZipFile, yaml.YAMLError, subprocess.CalledProcessError) as error:
+        sys.exit('FAIL: ' + str(error))

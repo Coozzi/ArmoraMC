@@ -111,3 +111,31 @@ tasks.register("printPurpurVersion") {
         println(project.version)
     }
 }
+
+// Native tasks are explicit. A Java-only server never needs Zig installed.
+val zigPath = providers.gradleProperty("zig").orElse("zig")
+tasks.register<Exec>("testNative") {
+    workingDir("native")
+    commandLine(zigPath.get(), "build", "test", "-Doptimize=ReleaseFast")
+}
+tasks.register<Exec>("buildNative") {
+    workingDir("native")
+    commandLine(zigPath.get(), "build", "-Doptimize=ReleaseFast")
+}
+tasks.register<Exec>("buildNativeArm64") {
+    workingDir("native")
+    commandLine(zigPath.get(), "build", "-Dtarget=aarch64-linux-gnu", "-Doptimize=ReleaseFast", "--prefix", "zig-out/linux")
+}
+tasks.register<Copy>("assembleMcServer") {
+    dependsOn(":purpur-server:createPaperclipJar", "buildNativeArm64", "testNative")
+    into(layout.buildDirectory.dir("mcserver"))
+    from(project(":purpur-server").layout.buildDirectory.dir("libs")) {
+        include("*-paperclip-*.jar", "*-purpurclip-*.jar")
+        rename { "server.jar" }
+    }
+    from("native/zig-out/linux/lib/libmc_native.so", "deployment/mcserver.yml")
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    doLast {
+        check(destinationDir.resolve("server.jar").isFile) { "Missing server.jar" }
+    }
+}

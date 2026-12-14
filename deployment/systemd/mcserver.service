@@ -1,0 +1,25 @@
+[Unit]
+Description=MCServer Purpur
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+User=mcserver
+Group=mcserver
+WorkingDirectory=/srv/mcserver
+ExecStart=/usr/bin/python3 /opt/mcserver/tools/mcserver serve
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=120
+KillMode=control-group
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ReadOnlyPaths=/srv/mcserver/current/jdk /srv/mcserver/current/libraries /srv/mcserver/current/versions
+ReadOnlyPaths=/srv/mcserver/current/server.jar /srv/mcserver/current/mcserver.yml /srv/mcserver/current/release.lock
+ReadOnlyPaths=-/srv/mcserver/current/libmc_native.so -/srv/mcserver/current/native.approved
+
+[Install]
+WantedBy=multi-user.target

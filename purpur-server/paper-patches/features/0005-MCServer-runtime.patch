@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MCServer <mcserver@localhost>
+Date: Mon, 14 Dec 2026 12:00:00 +0900
+Subject: [PATCH] MCServer runtime and permission tracing
+
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -575,6 +575,7 @@
+         }
+ 
+         if (type == PluginLoadOrder.POSTWORLD) {
++            org.mcserver.MCServer.ready(this);
+             // Spigot start - Allow vanilla commands to be forced to be the main command
+             this.commandMap.setFallbackCommands();
+             // Spigot end
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+@@ -267,12 +267,22 @@
+ 
+     @Override
+     public boolean hasPermission(String name) {
+-        return this.perm.hasPermission(name);
++        final var delegate = this.perm;
++        if (!org.mcserver.diagnostics.PermissionTrace.active()) return delegate.hasPermission(name);
++        final long start = System.nanoTime();
++        final boolean allowed = delegate.hasPermission(name);
++        org.mcserver.diagnostics.PermissionTrace.record(getName(), name, delegate, allowed, start);
++        return allowed;
+     }
+ 
+     @Override
+     public boolean hasPermission(Permission perm) {
+-        return this.perm.hasPermission(perm);
++        final var delegate = this.perm;
++        if (!org.mcserver.diagnostics.PermissionTrace.active()) return delegate.hasPermission(perm);
++        final long start = System.nanoTime();
++        final boolean allowed = delegate.hasPermission(perm);
++        org.mcserver.diagnostics.PermissionTrace.record(getName(), perm.getName(), delegate, allowed, start);
++        return allowed;
+     }
+ 
+     @Override

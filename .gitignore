@@ -63,3 +63,10 @@ manifest.mf
 /purpur-checkstyle/build.gradle.kts
 *.jar
 test-plugin.settings.gradle.kts
+
+/.local/
+/native/.zig-cache/
+/native/zig-out/
+__pycache__/
+*.pyc
+node_modules/

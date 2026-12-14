@@ -1,0 +1,61 @@
+const std = @import("std");
+const builtin = @import("builtin");
+const scalar = @import("scalar/palette.zig");
+const vector = @import("neon/palette.zig");
+const neon = builtin.cpu.arch == .aarch64 and std.Target.aarch64.featureSetHas(builtin.cpu.features, .neon);
+
+export fn mc_native_abi_version() u32 {
+    return 1;
+}
+
+fn checked(comptime simd: bool, in: ?[*]const u32, n: usize, out: ?[*]u64, m: usize) i32 {
+    if (in == null or n != 4096) return -1;
+    if (out == null or m != 256) return -2;
+    if (simd and !neon) return -4;
+    const pack = if (simd) vector.pack else scalar.pack;
+    return pack(in.?[0..4096], out.?[0..256]);
+}
+
+export fn mc_pack_palette4(in: ?[*]const u32, n: usize, out: ?[*]u64, m: usize) i32 {
+    return checked(neon, in, n, out, m);
+}
+export fn mc_pack_palette4_neon(in: ?[*]const u32, n: usize, out: ?[*]u64, m: usize) i32 {
+    return checked(true, in, n, out, m);
+}
+export fn mc_pack_palette4_scalar(in: ?[*]const u32, n: usize, out: ?[*]u64, m: usize) i32 {
+    return checked(false, in, n, out, m);
+}
+
+test "abi, bounds, word order and out of range" {
+    var input: [4096]u32 = undefined;
+    var out: [256]u64 = undefined;
+    for (&input, 0..) |*v, i| v.* = @intCast(i % 16);
+    const eq = std.testing.expectEqual;
+    try eq(1, mc_native_abi_version());
+    try eq(-1, mc_pack_palette4(null, 4096, &out, 256));
+    try eq(-1, mc_pack_palette4(&input, 4095, &out, 256));
+    try eq(-2, mc_pack_palette4(&input, 4096, &out, 255));
+    try eq(-2, mc_pack_palette4(&input, 4096, null, 256));
+    try eq(0, mc_pack_palette4(&input, 4096, &out, 256));
+    try eq(@as(u64, 0xfedcba9876543210), out[0]);
+    try eq(if (neon) @as(i32, 0) else -4, mc_pack_palette4_neon(&input, 4096, &out, 256));
+    for ([_]u32{ 16, 256, 0xffffffff }) |bad| {
+        input[4095] = bad;
+        try eq(-3, scalar.pack(&input, &out));
+        try eq(-3, vector.pack(&input, &out));
+    }
+}
+
+test "10000 seeded batches and round trips" {
+    var prng = std.Random.DefaultPrng.init(2662);
+    var input: [4096]u32 = undefined;
+    var reference: [256]u64 = undefined;
+    var actual: [256]u64 = undefined;
+    for (0..10002) |i| {
+        for (&input) |*v| v.* = if (i == 0) 0 else if (i == 1) 15 else prng.random().int(u4);
+        try std.testing.expectEqual(0, scalar.pack(&input, &reference));
+        try std.testing.expectEqual(0, vector.pack(&input, &actual));
+        try std.testing.expectEqualSlices(u64, &reference, &actual);
+        for (input, 0..) |v, j| try std.testing.expectEqual(v, @as(u32, @intCast((actual[j / 16] >> @intCast((j % 16) * 4)) & 15)));
+    }
+}

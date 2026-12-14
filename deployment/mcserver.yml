@@ -1,0 +1,13 @@
+native:
+  mode: "OFF"
+  library: libmc_native.so
+  abi-version: 1
+  acceleration:
+    palette-packing: true
+  simd:
+    preferred: neon
+    scalar-fallback: true
+plugins:
+  required: [LuckPerms]
+  diagnostics:
+    enabled: true

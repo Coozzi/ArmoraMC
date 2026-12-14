@@ -1,0 +1,11 @@
+name: MCProbe
+version: '1.0'
+api-version: '26.3'
+main: org.mcserver.test.Probe
+depend: [LuckPerms]
+commands:
+  mcprobe:
+    description: MCServer integration test only
+permissions:
+  mcserver.test.use:
+    default: false

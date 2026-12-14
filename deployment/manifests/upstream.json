@@ -1,0 +1,13 @@
+{
+  "minecraft": "26.3",
+  "purpurBuild": 2662,
+  "purpurCommit": "f819952d96ff5fa5304ddcd0a15616a0bfb58174",
+  "paperCommit": "d03ab77e914d61aa060b81646b40ac4221391ba9",
+  "java": 25,
+  "zig": "0.15.2",
+  "luckPerms": {
+    "version": "5.5.96",
+    "url": "https://download.luckperms.net/1683/bukkit/loader/LuckPerms-Bukkit-5.5.96.jar",
+    "sha256": "7434ccd9e69dd8443f6c8ff1411f54c869058ec6d049cfcec856589c57f6e0cc"
+  }
+}
