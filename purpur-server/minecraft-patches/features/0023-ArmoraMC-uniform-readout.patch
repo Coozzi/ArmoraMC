@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Tue, 15 Dec 2026 00:00:00 +0900
+Subject: [PATCH] Optimize uniform 4-bit palette readout
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java b/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
+index 7d4a48a..11b9a01 100644
+--- a/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
++++ b/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
+@@ -13,6 +13,8 @@ public final class PaletteReadoutCache {
+ 
+     public static final int MAX_BIT_STORAGE_SIZE = 4096;
+     public static final int MAX_BIT_STORAGE_BITS = 12;
++    private static final boolean DISABLE_UNIFORM_READOUT = Boolean.getBoolean("armoramc.disableUniformReadout");
++
+     static {
+         if ((1 << MAX_BIT_STORAGE_BITS) != MAX_BIT_STORAGE_SIZE) {
+             throw new IllegalStateException();
+@@ -77,6 +79,19 @@ public final class PaletteReadoutCache {
+             long value = srcRaw[i];
+             cpy[i] = value;
+ 
++            if (!DISABLE_UNIFORM_READOUT && srcBits == 4 && srcSize == MAX_BIT_STORAGE_SIZE && rem >= 16) {
++                final int nibble = (int)(value & srcMask);
++                if (value == (long)nibble * 0x1111111111111111L) {
++                    final int mapped = newPaletteMapping[nibble];
++                    if (mapped != -1) {
++                        Arrays.fill(reEncoded, reEncodeIndex, reEncodeIndex + 16, mapped);
++                        rem -= 16;
++                        reEncodeIndex += 16;
++                        continue;
++                    }
++                }
++            }
++
+             for (int k = 0, len2 = Math.min(rem, srcValuesPerElement); k < len2; ++k, --rem) {
+                 final int decoded = (int)(value & srcMask);
+                 value >>>= srcBits;
