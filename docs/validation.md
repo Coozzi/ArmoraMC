@@ -1,5 +1,13 @@
 # ArmoraMC validation record
 
+## v0.2.0-alpha
+
+The runtime was built at `f53e86e`. Gradle assembled the Paperclip JAR, built the host and Linux ARM64 libraries, and ran the Zig tests. The [GitHub Actions run](https://github.com/Coozzi/ArmoraMC/actions/runs/49314699247) also exercised the benchmark and operations tests, host FFM validation, and ARM64 cross-compilation.
+
+- Windows x64 with JDK 25 passed Java/FFM regression checks at 1, 4, and 32 processor slots. The local server passed plugin-free startup, the explicit missing-plugin check, and the three-stage LuckPerms SHADOW test. The first save reported 158 comparisons with no mismatches or fallbacks.
+- Linux ARM64 passed the scalar and NEON correctness checks. See the [nine server trials and batch timings](benchmark-v02.md) for the results and limitations. Full production load and physical disk behavior remain unverified.
+- The tested Paperclip JAR has SHA-256 `7d683cd59b5a0e6786873fe5d2a7b334d6af638b06c9ab98545152a8374b2e32`. The stripped ARM64 library has SHA-256 `fc210b0fd945b5b66cd03e0ec08933e11fbee354a3b431b0cc3a8e5d7d069966`.
+
 ## v0.1.1-alpha
 
 On Windows x64 with JDK 25.0.3 and Zig 0.15.2, the patch application, native tests, and ARM64 package build succeeded. A fresh local server started without any plugins, identified itself as ArmoraMC, and reported no required plugins with acceleration OFF. The Linux management tools passed nine tests in WSL.

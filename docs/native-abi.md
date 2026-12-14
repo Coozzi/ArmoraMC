@@ -10,7 +10,13 @@ The [public header](../native/include/mc_native.h) defines ABI 1. It uses ordina
 | -3 | Value outside the range 0–15 |
 | -4 | Requested NEON implementation unavailable |
 
-Do not read the output buffer after a failure. Zig does not retain pointers after the call. Worker threads borrow one dedicated pair of buffers for the duration of a call. The concurrency limit is the smaller of the JVM's available processor count and 32; each pair uses 18,432 bytes. When capacity is exhausted, processing falls back to Java without waiting. Output is copied into a new Java array.
+Discard the output buffer after a failure. Zig does not retain pointers after the call. Since v0.2.0-alpha, each loaded engine reserves one 64-byte-aligned allocation with up to 32 pairs of input and output buffers. The number of pairs is the smaller of the JVM's available processor count and 32. Each pair uses 18,432 bytes, for a maximum of 576 KiB per engine. Threads try their preferred slot first, then check the other slots once. When all slots are busy, the dispatcher returns to Java without waiting. Output is copied into a new Java array before releasing the slot.
+
+## Experimental batch API
+
+The additive ABI 1 symbol `mc_pack_palette4_batch` accepts 1–16 consecutive sections. For N sections the input count must be exactly N × 4,096 and the output count N × 256. Counts are elements, not bytes. Use the same alignment and non-overlap rules as the single-section entry point. If a later section contains an invalid value, earlier sections may have been written. Discard the entire output on any error.
+
+The batch entry point selects NEON on supported ARM64 builds. The server still returns each repack result synchronously. Only the standalone [batch benchmark](../tools/benchmark/BatchBench.java) uses the new symbol. Older ABI 1 libraries can run the original server path but cannot run this experiment.
 
 - OFF does not load the library.
 - SHADOW uses the existing Java result for every target call. If even one word differs, it records a severe error and disables acceleration for that process.
@@ -33,7 +39,7 @@ python3 tools/mcserver --instance /srv/mcserver/releases/candidate native benchm
 python3 tools/benchmark/replay.py /srv/mcserver-tests/shadow
 ```
 
-The existing benchmarks were performed on MCServer v0.1.0-alpha, before the ArmoraMC rebrand. They do not establish results for ArmoraMC v0.1.1-alpha.
+The first benchmarks covered MCServer v0.1.0-alpha. The [v0.2.0-alpha comparison](benchmark-v02.md) adds original Purpur as a control and measures generation, block edits, and saves in the same run.
 
 1. Inspect the generated assembly and confirm vector instructions in the NEON path. Use QEMU only for feature checks.
 2. Validate boundary values, 10,000 fixed-seed cases, round-trip conversion, and concurrent execution against Java's actual `SimpleBitStorage`.

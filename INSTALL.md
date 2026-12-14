@@ -10,11 +10,11 @@ Use a separate test directory on Linux ARM64 with Java 25, `unzip`, and `sha256s
 
 ## Verify and extract
 
-Download **ArmoraMC-v0.1.1-alpha-linux-arm64.zip** and **SHA256SUMS** from the [same release](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.1.1-alpha). The automatic source archives do not include a runnable JAR. Run the following in the download directory. Stop if verification fails.
+Download **ArmoraMC-v0.2.0-alpha-linux-arm64.zip** and **SHA256SUMS** from the [same release](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.2.0-alpha). The automatic source archives do not include a runnable JAR. Run the following in the download directory. Stop if verification fails.
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.1.1-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.2.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```

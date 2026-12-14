@@ -6,15 +6,17 @@
 
 Purpur handles the world, tick loop, and plugins. ArmoraMC uses Java 25's Foreign Function & Memory API to test a Zig implementation of 4-bit chunk palette packing on ARM NEON. Native acceleration defaults to **OFF**.
 
-[Download v0.1.1-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.1.1-alpha) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/arm64-vm.md)
+[Download v0.2.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.2.0-alpha) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/benchmark-v02.md)
+
+[v0.2.0-alpha results](docs/benchmark-v02.md) · In a nine-run ARM64 test, median save time in NATIVE was 1.4% shorter than ArmoraMC OFF and 3.4% longer than Purpur. Median effective TPS was 12.31 in both ArmoraMC modes. The new batch API is experimental and is only used in a separate benchmark. Acceleration remains **OFF**.
 
 ## Try the alpha
 
-Use a new test world on Linux ARM64 with Java 25. No plugins are required. Download `ArmoraMC-v0.1.1-alpha-linux-arm64.zip` and `SHA256SUMS` from the release page. Run these commands in the download directory.
+Use a new test world on Linux ARM64 with Java 25. No plugins are required. Download `ArmoraMC-v0.2.0-alpha-linux-arm64.zip` and `SHA256SUMS` from the release page. Run these commands in the download directory.
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.1.1-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.2.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

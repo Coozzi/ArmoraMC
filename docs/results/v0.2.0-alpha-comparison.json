@@ -1,0 +1,338 @@
+{
+  "schema": "mcserver.compare.v0.2.0-alpha",
+  "rounds": 3,
+  "jarSha256": {
+    "PURPUR": "7de4b76859d6611764c250833d5f658166f8a756440c01a27904d2400cf7a1d3",
+    "ARMORA": "7d683cd59b5a0e6786873fe5d2a7b334d6af638b06c9ab98545152a8374b2e32"
+  },
+  "samples": {
+    "PURPUR": [
+      {
+        "round": 1,
+        "variant": "PURPUR",
+        "jar": "purpur.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2152774142,
+          "editNs": 937916790,
+          "saveNs": 1096881702,
+          "tickMeanNs": 37456982,
+          "tickP95Ns": 41703823,
+          "tickP99Ns": 553034322,
+          "tickMaxNs": 3349326130,
+          "elapsedNs": 9399933036,
+          "cpuNs": 6140000000,
+          "heapUsedBytes": 394432424,
+          "gcCount": 2,
+          "gcMs": 196
+        },
+        "effectiveTps": 12.766048389964297,
+        "cpuPercentOfOneCore": 65.31961426198399,
+        "rssHwmBytes": 785321984,
+        "status": null,
+        "wallSeconds": 14.446426022972446
+      },
+      {
+        "round": 2,
+        "variant": "PURPUR",
+        "jar": "purpur.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2030387835,
+          "editNs": 1026079982,
+          "saveNs": 1172079704,
+          "tickMeanNs": 38192670,
+          "tickP95Ns": 44568831,
+          "tickP99Ns": 628085197,
+          "tickMaxNs": 3229852089,
+          "elapsedNs": 9349909947,
+          "cpuNs": 6000000000,
+          "heapUsedBytes": 387341960,
+          "gcCount": 2,
+          "gcMs": 180
+        },
+        "effectiveTps": 12.83434821086197,
+        "cpuPercentOfOneCore": 64.17174105430986,
+        "rssHwmBytes": 784850944,
+        "status": null,
+        "wallSeconds": 14.399399347021244
+      },
+      {
+        "round": 3,
+        "variant": "PURPUR",
+        "jar": "purpur.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 1941530703,
+          "editNs": 890932694,
+          "saveNs": 1152947545,
+          "tickMeanNs": 36150134,
+          "tickP95Ns": 37592733,
+          "tickP99Ns": 613552445,
+          "tickMaxNs": 3119531190,
+          "elapsedNs": 9249920821,
+          "cpuNs": 5850000000,
+          "heapUsedBytes": 382804024,
+          "gcCount": 2,
+          "gcMs": 259
+        },
+        "effectiveTps": 12.973084021169699,
+        "cpuPercentOfOneCore": 63.24378460320228,
+        "rssHwmBytes": 779841536,
+        "status": null,
+        "wallSeconds": 14.29680383898085
+      }
+    ],
+    "OFF": [
+      {
+        "round": 1,
+        "variant": "OFF",
+        "jar": "armora.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2061429165,
+          "editNs": 1494943687,
+          "saveNs": 1183234241,
+          "tickMeanNs": 42240874,
+          "tickP95Ns": 48290199,
+          "tickP99Ns": 715327765,
+          "tickMaxNs": 3640725981,
+          "elapsedNs": 9799862300,
+          "cpuNs": 6540000000,
+          "heapUsedBytes": 394026888,
+          "gcCount": 2,
+          "gcMs": 245
+        },
+        "effectiveTps": 12.245070014912354,
+        "cpuPercentOfOneCore": 66.73563158127233,
+        "rssHwmBytes": 786255872,
+        "status": "[14:49:49 INFO]: mode=OFF kernel=none eligible=1488 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0",
+        "wallSeconds": 14.859384139999747
+      },
+      {
+        "round": 2,
+        "variant": "OFF",
+        "jar": "armora.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2347390167,
+          "editNs": 1059591940,
+          "saveNs": 1339375354,
+          "tickMeanNs": 41814567,
+          "tickP95Ns": 44015909,
+          "tickP99Ns": 632588365,
+          "tickMaxNs": 3638817483,
+          "elapsedNs": 9749972564,
+          "cpuNs": 6530000000,
+          "heapUsedBytes": 286380280,
+          "gcCount": 2,
+          "gcMs": 224
+        },
+        "effectiveTps": 12.307726941004754,
+        "cpuPercentOfOneCore": 66.97454743730087,
+        "rssHwmBytes": 792973312,
+        "status": "[14:51:26 INFO]: mode=OFF kernel=none eligible=1488 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0",
+        "wallSeconds": 14.72643031401094
+      },
+      {
+        "round": 3,
+        "variant": "OFF",
+        "jar": "armora.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2085309585,
+          "editNs": 887642846,
+          "saveNs": 1209373089,
+          "tickMeanNs": 38062553,
+          "tickP95Ns": 43666109,
+          "tickP99Ns": 581787007,
+          "tickMaxNs": 3265672999,
+          "elapsedNs": 9399878053,
+          "cpuNs": 5740000000,
+          "heapUsedBytes": 394838640,
+          "gcCount": 2,
+          "gcMs": 231
+        },
+        "effectiveTps": 12.766123062809482,
+        "cpuPercentOfOneCore": 61.06462198377203,
+        "rssHwmBytes": 777347072,
+        "status": "[14:55:26 INFO]: mode=OFF kernel=none eligible=1488 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0",
+        "wallSeconds": 14.457374587014783
+      }
+    ],
+    "NATIVE": [
+      {
+        "round": 1,
+        "variant": "NATIVE",
+        "jar": "armora.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2247448153,
+          "editNs": 853363427,
+          "saveNs": 1192700308,
+          "tickMeanNs": 39130154,
+          "tickP95Ns": 51238727,
+          "tickP99Ns": 501682120,
+          "tickMaxNs": 3365669035,
+          "elapsedNs": 9499884193,
+          "cpuNs": 6060000000,
+          "heapUsedBytes": 404692280,
+          "gcCount": 2,
+          "gcMs": 209
+        },
+        "effectiveTps": 12.631732930852161,
+        "cpuPercentOfOneCore": 63.79025130080341,
+        "rssHwmBytes": 777932800,
+        "status": "[14:50:38 INFO]: mode=NATIVE kernel=neon eligible=1488 calls=1488 nativeNs=29208035 fallback=0 mismatch=0 bufferBytes=18432",
+        "wallSeconds": 14.556921606999822
+      },
+      {
+        "round": 2,
+        "variant": "NATIVE",
+        "jar": "armora.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2181411363,
+          "editNs": 1619847054,
+          "saveNs": 1066004281,
+          "tickMeanNs": 44818199,
+          "tickP95Ns": 46407675,
+          "tickP99Ns": 689823268,
+          "tickMaxNs": 3876593522,
+          "elapsedNs": 10049890095,
+          "cpuNs": 6590000000,
+          "heapUsedBytes": 385555864,
+          "gcCount": 2,
+          "gcMs": 185
+        },
+        "effectiveTps": 11.940429085856584,
+        "cpuPercentOfOneCore": 65.57285639649575,
+        "rssHwmBytes": 777940992,
+        "status": "[14:52:15 INFO]: mode=NATIVE kernel=neon eligible=1488 calls=1488 nativeNs=89339822 fallback=0 mismatch=0 bufferBytes=18432",
+        "wallSeconds": 15.106146859005094
+      },
+      {
+        "round": 3,
+        "variant": "NATIVE",
+        "jar": "armora.jar",
+        "metrics": {
+          "ticks": 120,
+          "saves": 12,
+          "chunks": 16,
+          "genNs": 2357968613,
+          "editNs": 905896288,
+          "saveNs": 1267233826,
+          "tickMeanNs": 42994414,
+          "tickP95Ns": 75766869,
+          "tickP99Ns": 636950701,
+          "tickMaxNs": 3530840924,
+          "elapsedNs": 9749929923,
+          "cpuNs": 6330000000,
+          "heapUsedBytes": 393126144,
+          "gcCount": 2,
+          "gcMs": 181
+        },
+        "effectiveTps": 12.307780768446452,
+        "cpuPercentOfOneCore": 64.92354355355504,
+        "rssHwmBytes": 775659520,
+        "status": "[14:53:51 INFO]: mode=NATIVE kernel=neon eligible=1488 calls=1488 nativeNs=21452184 fallback=0 mismatch=0 bufferBytes=18432",
+        "wallSeconds": 14.806755753001198
+      }
+    ]
+  },
+  "medians": {
+    "PURPUR": {
+      "ticks": 120,
+      "saves": 12,
+      "chunks": 16,
+      "genNs": 2030387835,
+      "editNs": 937916790,
+      "saveNs": 1152947545,
+      "tickMeanNs": 37456982,
+      "tickP95Ns": 41703823,
+      "tickP99Ns": 613552445,
+      "tickMaxNs": 3229852089,
+      "elapsedNs": 9349909947,
+      "cpuNs": 6000000000,
+      "heapUsedBytes": 387341960,
+      "gcCount": 2,
+      "gcMs": 196
+    },
+    "OFF": {
+      "ticks": 120,
+      "saves": 12,
+      "chunks": 16,
+      "genNs": 2085309585,
+      "editNs": 1059591940,
+      "saveNs": 1209373089,
+      "tickMeanNs": 41814567,
+      "tickP95Ns": 44015909,
+      "tickP99Ns": 632588365,
+      "tickMaxNs": 3638817483,
+      "elapsedNs": 9749972564,
+      "cpuNs": 6530000000,
+      "heapUsedBytes": 394026888,
+      "gcCount": 2,
+      "gcMs": 231
+    },
+    "NATIVE": {
+      "ticks": 120,
+      "saves": 12,
+      "chunks": 16,
+      "genNs": 2247448153,
+      "editNs": 905896288,
+      "saveNs": 1192700308,
+      "tickMeanNs": 42994414,
+      "tickP95Ns": 51238727,
+      "tickP99Ns": 636950701,
+      "tickMaxNs": 3530840924,
+      "elapsedNs": 9749929923,
+      "cpuNs": 6330000000,
+      "heapUsedBytes": 393126144,
+      "gcCount": 2,
+      "gcMs": 185
+    }
+  },
+  "effectiveTpsMedian": {
+    "PURPUR": 12.83434821086197,
+    "OFF": 12.307726941004754,
+    "NATIVE": 12.307780768446452
+  },
+  "cpuPercentOfOneCoreMedian": {
+    "PURPUR": 64.17174105430986,
+    "OFF": 66.73563158127233,
+    "NATIVE": 64.92354355355504
+  },
+  "nativeActivation": {
+    "saveImproved": true,
+    "p99Within2Percent": true,
+    "eligibleForManualReview": true,
+    "automaticEnable": false,
+    "medians": {
+      "OFF": {
+        "saveNs": 1209373089,
+        "tickP99Ns": 632588365
+      },
+      "NATIVE": {
+        "saveNs": 1192700308,
+        "tickP99Ns": 636950701
+      }
+    }
+  }
+}
