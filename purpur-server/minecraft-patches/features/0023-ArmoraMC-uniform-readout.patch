@@ -9,7 +9,7 @@ index 7d4a48a..3b5f8b4 100644
 --- a/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
 +++ b/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
 @@ -13,6 +13,8 @@ public final class PaletteReadoutCache {
- 
+
      public static final int MAX_BIT_STORAGE_SIZE = 4096;
      public static final int MAX_BIT_STORAGE_BITS = 12;
 +    private static final boolean DISABLE_UNIFORM_READOUT = Boolean.getBoolean("armoramc.disableUniformReadout");
@@ -20,7 +20,7 @@ index 7d4a48a..3b5f8b4 100644
 @@ -70,6 +72,10 @@ public final class PaletteReadoutCache {
          final Object[] newPalette = this.newPalette;
          Objects.checkFromToIndex(0, srcSize, newPalette.length);
- 
+
 +        if (!DISABLE_UNIFORM_READOUT && srcBits == 4 && srcSize == MAX_BIT_STORAGE_SIZE && srcRaw.length == 256) {
 +            return this.readout4(srcRaw, srcPalette);
 +        }
@@ -29,7 +29,7 @@ index 7d4a48a..3b5f8b4 100644
          int reEncodeIndex = 0;
          int nextPaletteId = 0;
 @@ -108,4 +114,33 @@ public final class PaletteReadoutCache {
- 
+
          return true;
      }
 +

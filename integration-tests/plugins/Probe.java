@@ -20,6 +20,8 @@ public final class Probe extends JavaPlugin implements Listener {
     private final long[] sample = new long[120];
     private int sampleIndex = sample.length;
     private ProfileRun profile;
+    private boolean generateComplete;
+    private boolean storageComplete;
     @EventHandler public void tick(ServerTickEndEvent event) {
         if (profile != null) profile.collectTick(event);
         else if (sampleIndex < sample.length) sample[sampleIndex++] = Math.round(event.getTickDuration() * 1e6);
@@ -45,7 +47,21 @@ public final class Probe extends JavaPlugin implements Listener {
             var marker = world.getBlockAt(2, 100, 2);
             if (args.length == 1 && args[0].equals("profile")) {
                 if (profile != null) throw new IllegalStateException("Profile already running");
-                profile = new ProfileRun(world);
+                profile = new ProfileRun(world, RunKind.PROFILE);
+                profile.start();
+                return true;
+            }
+            if (args.length == 1 && args[0].equals("generate")) {
+                if (profile != null || generateComplete || storageComplete)
+                    throw new IllegalStateException("Generate run already started or another run is active");
+                profile = new ProfileRun(world, RunKind.GENERATE);
+                profile.start();
+                return true;
+            }
+            if (args.length == 1 && args[0].equals("storage")) {
+                if (profile != null || !generateComplete || storageComplete)
+                    throw new IllegalStateException("Storage requires a completed generate run and may run only once");
+                profile = new ProfileRun(world, RunKind.STORAGE);
                 profile.start();
                 return true;
             }
@@ -100,6 +116,7 @@ public final class Probe extends JavaPlugin implements Listener {
         private static final int MEASURED_TICKS = 120;
         private static final int CHUNK_MIN = 1600;
         private static final int CHUNK_SIDE = 4;
+        private final RunKind kind;
         private final org.bukkit.World world;
         private final long[] tickNs = new long[MEASURED_TICKS];
         private final GarbageCollectorMXBean[] collectors = ManagementFactory.getGarbageCollectorMXBeans().toArray(GarbageCollectorMXBean[]::new);
@@ -119,11 +136,33 @@ public final class Probe extends JavaPlugin implements Listener {
         private long gcCount;
         private long gcMs;
 
-        private ProfileRun(org.bukkit.World world) {
+        private ProfileRun(org.bukkit.World world, RunKind kind) {
             this.world = world;
+            this.kind = kind;
             this.runner = new BukkitRunnable() {
                 private int warmup;
+                private boolean storagePrepared;
                 @Override public void run() {
+                    if (kind == RunKind.STORAGE && !storagePrepared) {
+                        if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush")) {
+                            finishWithError("setup save-all failed");
+                            cancel();
+                            return;
+                        }
+                        storagePrepared = true;
+                        getLogger().info("STORAGE_READY");
+                    }
+                    if (kind == RunKind.GENERATE && warmup == WARMUP_TICKS - 1) {
+                        for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
+                            for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
+                                if (world.isChunkGenerated(cx, cz)) {
+                                    finishWithError("Generate chunk already generated: " + cx + "," + cz);
+                                    cancel();
+                                    return;
+                                }
+                            }
+                        }
+                    }
                     if (warmup < WARMUP_TICKS) {
                         warmup++;
                         return;
@@ -164,7 +203,33 @@ public final class Probe extends JavaPlugin implements Listener {
         }
 
         private void performStep() {
-            if (step == 0) {
+            if (kind == RunKind.GENERATE && step % 7 == 0 && chunks < CHUNK_SIDE * CHUNK_SIDE) {
+                int index = step / 7;
+                int cx = CHUNK_MIN + index / CHUNK_SIDE;
+                int cz = CHUNK_MIN + index % CHUNK_SIDE;
+                long start = System.nanoTime();
+                var chunk = world.getChunkAt(cx, cz);
+                genNs += System.nanoTime() - start;
+                if (!chunk.addPluginChunkTicket(Probe.this)) {
+                    finishWithError("Could not pin chunk: " + cx + "," + cz);
+                    runner.cancel();
+                    return;
+                }
+                chunks++;
+            }
+            if (kind == RunKind.STORAGE && step == 0) {
+                for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
+                    for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
+                        if (!world.isChunkLoaded(cx, cz)) {
+                            finishWithError("Storage chunk not loaded: " + cx + "," + cz);
+                            runner.cancel();
+                            return;
+                        }
+                        chunks++;
+                    }
+                }
+            }
+            if (kind == RunKind.PROFILE && step == 0) {
                 long start = System.nanoTime();
                 for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
                     for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
@@ -183,7 +248,7 @@ public final class Probe extends JavaPlugin implements Listener {
                 }
                 genNs = System.nanoTime() - start;
             }
-            if (step % 10 == 0) {
+            if (kind != RunKind.GENERATE && step % 10 == 0) {
                 long editStart = System.nanoTime();
                 int y = 112 + 16 * (step / 10);
                 for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
@@ -221,6 +286,7 @@ public final class Probe extends JavaPlugin implements Listener {
         private void finishWithError(String message) {
             measuring = false;
             profile = null;
+            if (kind == RunKind.GENERATE || kind == RunKind.STORAGE) releaseTickets();
             getLogger().severe("PROFILE failed: " + message);
         }
 
@@ -241,10 +307,23 @@ public final class Probe extends JavaPlugin implements Listener {
             for (long value : tickNs) sum += value;
             long mean = sum / MEASURED_TICKS;
             long cpu = cpuStart >= 0 && cpuEnd >= 0 ? cpuEnd - cpuStart : -1L;
-            getLogger().info("PROFILE ticks=120 saves=12 chunks=" + chunks + " genNs=" + genNs + " editNs=" + editNs + " saveNs=" + saveNs
+            getLogger().info("PROFILE ticks=120 saves=" + (kind == RunKind.GENERATE ? 0 : 12) + " chunks=" + chunks + " genNs=" + genNs + " editNs=" + editNs + " saveNs=" + saveNs
                     + " tickMeanNs=" + mean + " tickP95Ns=" + tickNs[113] + " tickP99Ns=" + tickNs[118] + " tickMaxNs=" + tickNs[119]
                     + " elapsedNs=" + elapsed + " cpuNs=" + cpu + " heapUsedBytes=" + heapUsed + " gcCount=" + gcCount + " gcMs=" + gcMs);
+            if (kind == RunKind.GENERATE) generateComplete = chunks == 16;
+            if (kind == RunKind.STORAGE) {
+                releaseTickets();
+                storageComplete = true;
+            }
             profile = null;
         }
+
+        private void releaseTickets() {
+            for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++)
+                for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++)
+                    world.removePluginChunkTicket(cx, cz, Probe.this);
+        }
     }
+
+    private enum RunKind { PROFILE, GENERATE, STORAGE }
 }
