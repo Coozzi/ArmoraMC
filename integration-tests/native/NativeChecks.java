@@ -30,11 +30,38 @@ public final class NativeChecks {
         }
     }
 
+    static void checkPoolCapacity() throws Exception {
+        NativeBufferPool pool = new NativeBufferPool();
+        var held = new NativeBufferPool.Buffers[NativeBufferPool.LIMIT];
+        try (var workers = Executors.newFixedThreadPool(NativeBufferPool.LIMIT)) {
+            var tasks = IntStream.range(0, NativeBufferPool.LIMIT)
+                .mapToObj(i -> workers.submit(pool::borrow)).toList();
+            for (int i = 0; i < held.length; i++) {
+                held[i] = tasks.get(i).get();
+                check(held[i] != null, "concurrent pool startup exhausted early");
+            }
+        }
+        check(pool.borrow() == null, "pool exceeded capacity");
+        pool.release(held[0]);
+        var returned = pool.borrow();
+        check(returned == held[0], "released slot not reused");
+        pool.release(returned);
+        for (int i = 1; i < held.length; i++) pool.release(held[i]);
+        check(pool.allocatedBytes() == NativeBufferPool.LIMIT * NativeBufferPool.BYTES, "pool allocation bound");
+    }
+
     public static void main(String[] args) throws Exception {
         Path file = Path.of(args[0]);
         String kernel = args[1];
         var lib = new NativeLibrary(file, kernel);
+        checkPoolCapacity();
         checkBatches(lib, 2662, 10003);
+        int[] zeroes = new int[4096];
+        long[] detached = lib.pack(zeroes);
+        int[] ones = new int[4096];
+        Arrays.fill(ones, 1);
+        lib.pack(ones);
+        check(Arrays.equals(detached, javaPack(zeroes)), "output array was pooled");
         try (var pool = Executors.newFixedThreadPool(Math.min(4, NativeBufferPool.LIMIT))) {
             var tasks = IntStream.range(0, 8).mapToObj(i -> pool.submit(() -> checkBatches(lib, i, 100))).toList();
             for (Future<?> task : tasks) task.get();

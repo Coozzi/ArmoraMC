@@ -26,6 +26,19 @@ export fn mc_pack_palette4_scalar(in: ?[*]const u32, n: usize, out: ?[*]u64, m: 
     return checked(false, in, n, out, m);
 }
 
+export fn mc_pack_palette4_batch(in: ?[*]const u32, n: usize, out: ?[*]u64, m: usize) i32 {
+    if (in == null or n < 4096 or n > 16 * 4096 or n % 4096 != 0) return -1;
+    const sections = n / 4096;
+    if (out == null or m != sections * 256) return -2;
+    const pack = if (neon) vector.pack else scalar.pack;
+    for (0..sections) |section| {
+        const start = section * 4096;
+        const status = pack(in.?[start..][0..4096], out.?[section * 256 ..][0..256]);
+        if (status != 0) return status;
+    }
+    return 0;
+}
+
 test "abi, bounds, word order and out of range" {
     var input: [4096]u32 = undefined;
     var out: [256]u64 = undefined;
@@ -58,4 +71,28 @@ test "10000 seeded batches and round trips" {
         try std.testing.expectEqualSlices(u64, &reference, &actual);
         for (input, 0..) |v, j| try std.testing.expectEqual(v, @as(u32, @intCast((actual[j / 16] >> @intCast((j % 16) * 4)) & 15)));
     }
+}
+
+test "batch section bounds, distinct sections and invalid last section" {
+    var input: [16 * 4096]u32 = undefined;
+    var output: [16 * 256]u64 = undefined;
+    const eq = std.testing.expectEqual;
+    try eq(-1, mc_pack_palette4_batch(null, 4096, &output, 256));
+    try eq(-1, mc_pack_palette4_batch(&input, 0, &output, 0));
+    try eq(-1, mc_pack_palette4_batch(&input, 4095, &output, 256));
+    try eq(-1, mc_pack_palette4_batch(&input, 17 * 4096, &output, 17 * 256));
+    try eq(-2, mc_pack_palette4_batch(&input, 4096, null, 256));
+    try eq(-2, mc_pack_palette4_batch(&input, 4096, &output, 257));
+
+    for (0..16) |section| {
+        for (input[section * 4096 ..][0..4096]) |*value| value.* = @intCast(section % 16);
+    }
+    try eq(0, mc_pack_palette4_batch(&input, input.len, &output, output.len));
+    for (0..16) |section| {
+        const nibble: u64 = @intCast(section % 16);
+        try eq(nibble * 0x1111111111111111, output[section * 256]);
+    }
+
+    input[15 * 4096 + 4095] = 16;
+    try eq(-3, mc_pack_palette4_batch(&input, input.len, &output, output.len));
 }
