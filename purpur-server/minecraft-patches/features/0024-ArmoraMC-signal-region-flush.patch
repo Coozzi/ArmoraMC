@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Tue, 15 Dec 2026 12:00:00 +0900
+Subject: [PATCH] Optionally signal waiting region flushes on final task completion
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+index e9dc38d..52b6186 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+@@ -178,6 +178,11 @@ public final class MoonriseRegionFileIO {
+     public static void flush(final ServerLevel world, final RegionFileType type) {
+         final RegionDataController taskController = getControllerFor(world, type);
+
++        if (taskController.flushSignal != null) {
++            taskController.flushSignal.awaitIdle(taskController.inProgressTasks);
++            return;
++        }
++
+         long failures = 1L; // start at 0.13ms
+
+         while (taskController.hasTasks()) {
+@@ -1503,6 +1508,9 @@ public final class MoonriseRegionFileIO {
+         private final ConcurrentChainedLong2ReferenceHashTable<ChunkIOTask> chunkTasks = new ConcurrentChainedLong2ReferenceHashTable<>();
+         private final AreaDependentQueue regionIoQueue;
+
++        private static final boolean SIGNAL_FLUSH = Boolean.getBoolean("armoramc.signalRegionFlush");
++        private final org.mcserver.acceleration.RegionFlushSignal flushSignal =
++            SIGNAL_FLUSH ? new org.mcserver.acceleration.RegionFlushSignal() : null;
+         private final AtomicLong inProgressTasks = new AtomicLong();
+
+         public RegionDataController(final RegionFileType type, final PrioritisedExecutor ioExecutor,
+@@ -1523,7 +1531,9 @@ public final class MoonriseRegionFileIO {
+         }
+
+         final void endTask(final ChunkIOTask task) {
+-            this.inProgressTasks.getAndDecrement();
++            if (this.inProgressTasks.getAndDecrement() == 1L && this.flushSignal != null) {
++                this.flushSignal.signalIdle();
++            }
+         }
+
+         public boolean hasTasks() {
