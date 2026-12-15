@@ -1,0 +1,297 @@
+{
+  "schema": "armoramc.worker-trace.v1",
+  "sha256": {
+    "server": "5b931cf424c6d88292aeb9541feb72906b1921d80de8ec12015ea4fcd4dfe3d6",
+    "probe": "5e615aef388599bc106a0edd448083c381e6660ad58cf762305f8385a324ca67"
+  },
+  "sample": {
+    "workers": 2,
+    "windows": [
+      {
+        "ticks": 120,
+        "saves": 12,
+        "chunks": 16,
+        "genNs": 0,
+        "editNs": 22175826,
+        "saveNs": 569364457,
+        "tickMeanNs": 5834602,
+        "tickP95Ns": 42629850,
+        "tickP99Ns": 73641105,
+        "tickMaxNs": 87208146,
+        "elapsedNs": 5999907487,
+        "cpuNs": 2120000000,
+        "heapUsedBytes": 351526840,
+        "gcCount": 1,
+        "gcMs": 38
+      }
+    ],
+    "statusBeforeStorage": {
+      "mode": "OFF",
+      "kernel": "none",
+      "eligible": 88,
+      "calls": 0,
+      "nativeNs": 0,
+      "fallback": 0,
+      "mismatch": 0,
+      "bufferBytes": 0
+    },
+    "status": "mode=OFF kernel=none eligible=2062 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0",
+    "trace": {
+      "saves": [
+        {
+          "wallNs": 66632243,
+          "serverCpuNs": 11721640,
+          "waitNs": 25221717,
+          "flushWaitNs": 15891208,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 56633933,
+          "serverCpuNs": 11424480,
+          "waitNs": 25430037,
+          "flushWaitNs": 22206706,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 58514139,
+          "serverCpuNs": 11878720,
+          "waitNs": 31345854,
+          "flushWaitNs": 28864646,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 43189331,
+          "serverCpuNs": 11282040,
+          "waitNs": 7228063,
+          "flushWaitNs": 4791015,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 85450780,
+          "serverCpuNs": 10766280,
+          "waitNs": 49513429,
+          "flushWaitNs": 46454261,
+          "monitorNs": 0,
+          "gcPauseNs": 37777235
+        },
+        {
+          "wallNs": 39611601,
+          "serverCpuNs": 10214960,
+          "waitNs": 16799330,
+          "flushWaitNs": 14003681,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 43385092,
+          "serverCpuNs": 10718360,
+          "waitNs": 20934264,
+          "flushWaitNs": 18255496,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 32398019,
+          "serverCpuNs": 9259440,
+          "waitNs": 20286820,
+          "flushWaitNs": 16269688,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 41201406,
+          "serverCpuNs": 9737680,
+          "waitNs": 28730805,
+          "flushWaitNs": 24355471,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 36417231,
+          "serverCpuNs": 8863760,
+          "waitNs": 7020783,
+          "flushWaitNs": 3591811,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 36999833,
+          "serverCpuNs": 8092080,
+          "waitNs": 7736703,
+          "flushWaitNs": 3716931,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        },
+        {
+          "wallNs": 28930849,
+          "serverCpuNs": 7687280,
+          "waitNs": 6589421,
+          "flushWaitNs": 4877375,
+          "monitorNs": 0,
+          "gcPauseNs": 0
+        }
+      ],
+      "samples": {
+        "chunk": 13,
+        "codec": 24,
+        "compression": 4,
+        "holder": 6,
+        "nbt": 29,
+        "other": 13,
+        "packing": 4,
+        "readout": 8,
+        "region": 1
+      },
+      "stages": {
+        "encode": {
+          "perSave": [
+            30,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36
+          ],
+          "queue": {
+            "sumNs": 9135550,
+            "p50Ns": 9640,
+            "p95Ns": 25440,
+            "maxNs": 3129490
+          },
+          "work": {
+            "sumNs": 422386835,
+            "p50Ns": 573402,
+            "p95Ns": 3319010,
+            "maxNs": 42178169
+          },
+          "deflateNs": 232273655,
+          "inputBytes": 18290499
+        },
+        "serialize": {
+          "perSave": [
+            30,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36
+          ],
+          "queue": {
+            "sumNs": 5019751382,
+            "p50Ns": 10800872,
+            "p95Ns": 28236926,
+            "maxNs": 34072424
+          },
+          "work": {
+            "sumNs": 260867076,
+            "p50Ns": 352841,
+            "p95Ns": 2540328,
+            "maxNs": 4724854
+          },
+          "deflateNs": 0,
+          "inputBytes": 0
+        },
+        "snapshot": {
+          "perSave": [
+            30,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36
+          ],
+          "queue": {
+            "sumNs": 0,
+            "p50Ns": 0,
+            "p95Ns": 0,
+            "maxNs": 0
+          },
+          "work": {
+            "sumNs": 102281626,
+            "p50Ns": 78921,
+            "p95Ns": 1157124,
+            "maxNs": 5573977
+          },
+          "deflateNs": 0,
+          "inputBytes": 0
+        },
+        "write": {
+          "perSave": [
+            30,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36,
+            36
+          ],
+          "queue": {
+            "sumNs": 175259141,
+            "p50Ns": 156161,
+            "p95Ns": 1676965,
+            "maxNs": 2867049
+          },
+          "work": {
+            "sumNs": 35309341,
+            "p50Ns": 79400,
+            "p95Ns": 140881,
+            "maxNs": 631162
+          },
+          "deflateNs": 0,
+          "inputBytes": 0
+        }
+      }
+    },
+    "regionUsage": {
+      "payloadBytes": 57393,
+      "chunkSectors": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "regionBytes": 1224704,
+      "worldBytes": 12040826,
+      "worldAllocatedBytes": 12234752
+    }
+  }
+}

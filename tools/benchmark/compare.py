@@ -115,12 +115,16 @@ def validate_seed(seed: Path, *, require_native: bool = True) -> None:
 
 
 class Server:
-    def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False):
+    def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False, workers: int | None = None):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
         if stages:
             args.append('-Darmoramc.profileSaveStages=true')
+        if workers is not None:
+            if type(workers) is not int or workers not in (1, 2):
+                raise ValueError('expected one or two Moonrise workers')
+            args.append(f'-DPaper.WorkerThreadCount={workers}')
         if mode == 'NATIVE':
             args.append('-Dmcserver.approved=true')
         if mode in JAVA_CONTROLS:

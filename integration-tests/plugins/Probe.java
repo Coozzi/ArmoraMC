@@ -146,13 +146,20 @@ public final class Probe extends JavaPlugin implements Listener {
                 profile.start();
                 return true;
             }
+            boolean storage = args.length > 0 && args[0].equals("storage");
             boolean centerTrace = args.length == 3 && args[2].equals("center");
-            boolean traceSaves = (args.length == 2 || centerTrace) && args[0].equals("storage") && args[1].equals("trace");
-            if (traceSaves || ((args.length == 1 || varied) && args[0].equals("storage"))) {
+            boolean variedTrace = args.length == 3 && args[2].equals("varied");
+            boolean traceSaves = storage && (args.length == 2 || centerTrace || variedTrace) && args[1].equals("trace");
+            boolean soak = storage && args.length == 3 && args[1].equals("soak");
+            if (traceSaves || soak || (storage && (args.length == 1 || varied))) {
                 if (profile != null || !generateComplete || storageComplete)
                     throw new IllegalStateException("Storage requires a completed generate run and may run only once");
+                int windows = soak ? Integer.parseInt(args[2]) : 1;
+                if (soak && (windows < 2 || windows > 100))
+                    throw new IllegalArgumentException("Expected 2 to 100 storage windows");
                 profile = new ProfileRun(world, RunKind.STORAGE);
-                profile.varied = varied;
+                profile.varied = varied || variedTrace || soak;
+                if (soak) profile.soakTicks = new long[windows * ProfileRun.MEASURED_TICKS];
                 if (centerTrace) profile.editOffset = 8;
                 if (traceSaves) profile.trace = new SaveTrace();
                 profile.start();
@@ -209,6 +216,8 @@ public final class Probe extends JavaPlugin implements Listener {
         private static final int MEASURED_TICKS = 120;
         private int editOffset;
         private boolean varied;
+        private long[] soakTicks;
+        private int completedWindows;
         private final RunKind kind;
         private final org.bukkit.World world;
         private final long[] tickNs = new long[MEASURED_TICKS];
@@ -274,11 +283,14 @@ public final class Probe extends JavaPlugin implements Listener {
                     if (step == MEASURED_TICKS) {
                         if (collectedTicks != MEASURED_TICKS) {
                             finishWithError("Expected 120 tick samples, got " + collectedTicks);
-                        } else {
-                            finish();
+                            cancel();
+                            return;
                         }
-                        cancel();
-                        return;
+                        finish();
+                        if (profile == null) {
+                            cancel();
+                            return;
+                        }
                     }
                     if (step == 0) beginMeasurement();
                     performStep();
@@ -361,7 +373,9 @@ public final class Probe extends JavaPlugin implements Listener {
                         int z = cz * 16 + editOffset;
                         world.getBlockAt(x, y, z).setType(Material.GOLD_BLOCK, false);
                         world.getBlockAt(x, y, z).setType(Material.AIR, false);
-                        world.getBlockAt(x, y, z + 1).setType(Material.STONE, false);
+                        // Alternate materials so every repeated window changes persistent data.
+                        boolean alternate = soakTicks != null && (soakTicks.length / MEASURED_TICKS - completedWindows) % 2 == 0;
+                        world.getBlockAt(x, y, z + 1).setType(alternate ? Material.GRANITE : Material.STONE, false);
                     }
                 }
                 editNs += System.nanoTime() - editStart;
@@ -410,6 +424,7 @@ public final class Probe extends JavaPlugin implements Listener {
                 if (count >= 0 && gcCounts[i] >= 0) gcCount += count - gcCounts[i];
                 if (time >= 0 && gcTimes[i] >= 0) gcMs += time - gcTimes[i];
             }
+            if (soakTicks != null) System.arraycopy(tickNs, 0, soakTicks, completedWindows * MEASURED_TICKS, MEASURED_TICKS);
             Arrays.sort(tickNs);
             long sum = 0;
             for (long value : tickNs) sum += value;
@@ -426,6 +441,20 @@ public final class Probe extends JavaPlugin implements Listener {
             getLogger().info("PROFILE ticks=120 saves=" + (kind == RunKind.GENERATE ? 0 : 12) + " chunks=" + chunks + " genNs=" + genNs + " editNs=" + editNs + " saveNs=" + saveNs
                     + " tickMeanNs=" + mean + " tickP95Ns=" + tickNs[113] + " tickP99Ns=" + tickNs[118] + " tickMaxNs=" + tickNs[119]
                     + " elapsedNs=" + elapsed + " cpuNs=" + cpu + " heapUsedBytes=" + heapUsed + " gcCount=" + gcCount + " gcMs=" + gcMs);
+            if (soakTicks != null) {
+                completedWindows++;
+                if (completedWindows * MEASURED_TICKS < soakTicks.length) {
+                    step = collectedTicks = chunks = 0;
+                    editNs = saveNs = 0L;
+                    return;
+                }
+                Arrays.sort(soakTicks);
+                int count = soakTicks.length;
+                long slow = Arrays.stream(soakTicks).filter(ns -> ns > 50_000_000L).count();
+                getLogger().info("SOAK_DONE windows=" + completedWindows + " ticks=" + count
+                        + " p95Ns=" + soakTicks[(95 * count - 1) / 100] + " p99Ns=" + soakTicks[(99 * count - 1) / 100]
+                        + " maxNs=" + soakTicks[count - 1] + " overBudget=" + slow);
+            }
             if (kind == RunKind.GENERATE) generateComplete = chunks == 16;
             if (kind == RunKind.STORAGE) {
                 releaseTickets();

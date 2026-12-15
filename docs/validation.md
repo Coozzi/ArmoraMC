@@ -2,6 +2,10 @@
 
 ## v0.4.0-alpha development
 
+### Sustained worker comparison
+
+The [ARM64 worker comparison](arm64-worker-soak.md) reused runtime `47621d0` and varied only the Moonrise worker count in test JVMs. Two JFR diagnostics and two untraced runs completed. Each sustained run saved 600 times and reopened under default settings with all 98,688 checked positions intact. A Windows x64 three-window smoke test also passed. Linux passed 51 benchmark and nine operations tests. Windows passed 49 benchmark tests with two skips. No deployment defaults changed.
+
 ### Opt-in region compression
 
 Runtime `47621d0` adds the [level 1 region write option](architecture.md#experimental-region-compression). The tested Paperclip JAR has SHA-256 `5b931cf424c6d88292aeb9541feb72906b1921d80de8ec12015ea4fcd4dfe3d6`. The same JAR was used for both compression settings.

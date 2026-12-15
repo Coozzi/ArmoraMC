@@ -184,6 +184,30 @@ The report distinguishes four scopes of storage usage.
 
 The timing test uses the existing paired save and tick p99 criteria. Examine storage costs separately. No result modifies deployed settings.
 
+### Compare Moonrise worker counts under sustained saves
+
+Use the current MCProbe, the same Java-only disposable seed for every JVM, and a separate output directory. No extra plugin or native library is needed. The runner sets `-DPaper.WorkerThreadCount` in the test JVM and checks the Moonrise startup log for exactly the requested number of workers and one I/O thread. An explicit `chunk-system.worker-threads` in the seed can override this default and fail the check.
+
+```sh
+set -e
+seed=/srv/mcserver-tests/java-seed
+jar=build/mcserver/server.jar
+out=$(mktemp -d)
+for w in 1 2
+do
+  python3 tools/benchmark/worker_soak.py "$seed" "$jar" --workers "$w" --trace --output "$out/trace$w.json"
+done
+for w in 2 1
+do
+  python3 tools/benchmark/worker_soak.py "$seed" "$jar" --workers "$w" --windows 50 --output "$out/soak$w.json"
+done
+python3 tools/benchmark/worker_summary.py "$out"/trace*.json "$out"/soak*.json
+```
+
+The `--trace` runs record a single 120-tick JFR storage window on varied chunks. The `--windows` runs use fresh JVMs without JFR stage recording. They keep the same 16 chunks loaded for 2 to 100 consecutive windows. Setup, warmup and generation run once per JVM. Each window changes 12 layers, one every ten ticks, then flushes after each edit. The persistent block alternates between granite and stone in successive windows, ending in stone. Each 50-window run performs 600 measured saves in 6,000 ticks, about five minutes at 20 TPS. The runner checks the save count for every window, reads the stopped region slots and verifies 98,688 positions after restarting with default settings.
+
+The probe computes nearest-rank tick percentiles over all measured ticks in the sustained run. The summary also reports median save time per 12-save window, medians for the first and last fifths, and the largest end-of-window heap sample. That sample is not a process memory peak. The effective tick rate divides measured ticks by summed window durations. It excludes setup, reporting between windows and restart. Each worker setting contributes a single sustained JVM run. Consecutive windows share the same JVM and cannot count as independent pairs for activation.
+
 ## Java readout microbenchmark
 
 Run in a fresh disposable directory on Linux with the tested JAR and its Minecraft cache. Set `REPO` to the absolute source checkout. Paperclip extracts the runtime classpath with the following commands.
