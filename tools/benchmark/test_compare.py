@@ -63,7 +63,9 @@ class CompareTests(unittest.TestCase):
             call_delta = 5
             fallback = 0
 
-            def __init__(self, jar, cwd, mode):
+            def __init__(self, jar, cwd, mode, *, stages=False):
+                if stages:
+                    raise AssertionError('unexpected instrumentation in a timing trial')
                 self.mode = mode
                 self.proc = FakeProc()
                 self.all_lines = []

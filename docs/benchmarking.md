@@ -94,6 +94,35 @@ done
 
 The probe deletes its temporary recording after analysis. Reports contain counters and categories only. A diagnostic report cannot enter the paired timing gate.
 
+### Measure chunk save stages
+
+Use a JAR with feature patch 0025 and the matching MCProbe in a disposable Java-only seed with default DEFLATE compression. The `--stages` option enables `-Darmoramc.profileSaveStages=true` in the recording JVM. A restart uses the regular server settings. Save each report under a new name.
+
+```sh
+seed=/srv/mcserver-tests/java-seed
+for run in 1 2 3
+do
+  reload=
+  if [ "$run" = 1 ]; then reload=--verify-reload; fi
+  python3 tools/benchmark/trace_saves.py "$seed" build/mcserver/server.jar \
+    --mode POLL --stages $reload --output "run$run.json" || exit 1
+done
+python3 tools/benchmark/stage_summary.py run1.json run2.json run3.json
+```
+
+The v2 diagnostic groups chunk-data events fully contained in each measured save window. It excludes separate entity and POI region tasks. The four stages must report matching counts in all 12 windows, each with at least 16 tasks. A forced save can include more chunks than the probe edited. Counts alone cannot identify individual chunks. The optional restart checks the actual edited positions.
+
+| Stage | What the work timer measures |
+|---|---|
+| `snapshot` | Copying live chunk state into a serializable snapshot on the server thread |
+| `serialize` | Turning the snapshot into a tag tree |
+| `encode` | Preparing the region write, including NBT output and compression |
+| `write` | Completing the region write, including any synchronous flush inside the task |
+
+The queue timer starts at submission and ends when the worker starts the measured work. Snapshot has no queue. Work timers measure elapsed time and can include preemption. The DEFLATE timer covers inner stream writes and close, including finalization. It is part of encode time. `inputBytes` counts bytes passed to that stream before compression.
+
+The summary takes the median of each per-run statistic, including the nearest-rank percentiles and ratios. It checks the server and probe hashes, variant, native OFF counters, save durations and per-window task counts across reports. Run on the same machine with the same seed and limits. Those conditions cannot be inferred from the reports. Queue waits overlap across pending tasks, and workers run while the server thread waits. Never add these totals to estimate command latency.
+
 ## Java readout microbenchmark
 
 Run in a fresh disposable directory on Linux with the tested JAR and its Minecraft cache. Set `REPO` to the absolute source checkout. Paperclip extracts the runtime classpath with the following commands.

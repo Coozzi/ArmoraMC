@@ -2,6 +2,14 @@
 
 ## v0.4.0-alpha development
 
+Runtime `079e28b` adds opt-in save stage events. The Paperclip JAR has SHA-256 `ccab5151f294174ed9f11559be6f8c8b04e76ffd29540aa8bb417a71feb47506`. The [ARM64 save stage report](arm64-save-stages.md) covers three independent diagnostics with native acceleration OFF.
+
+- The offline Gradle build passed. Reapplying patch 0025 to its parent reproduced all three built sources. With stage profiling both disabled and enabled, the standalone JDK 25 test checked byte-identical DEFLATE output, recording counts and cleanup.
+- The Windows x64 and first ARM64 diagnostics each verified 384 edited block positions after a clean restart. Windows also passed plugin-free startup, the three-stage LuckPerms 5.5.96 integration test in scalar SHADOW with flush signaling enabled, and rejection of a missing required plugin.
+- Linux passed 36 benchmark and nine operations tests. Windows ran 34 benchmark tests with two skips. Stage recording is disabled by default. The results do not qualify a new optimization for activation.
+
+### Earlier flush and readout controls
+
 Runtime commit `c8ced7c` adds the opt-in region flush signal. The Paperclip JAR has SHA-256 `2a6487c7126dd5e2aa853ee1dcb1019c538a5330cd4c61dc1861c5b6608c6b85`. The normal full flush loop remains the default. See the [ARM64 controls and diagnostics](arm64-save-controls.md) for the two separate experiments.
 
 - The offline Gradle build passed, including the Zig tests. Applying patch 0024 to its parent reproduced the built Java source. RegionFlushChecks passed 2,000 completion races per JVM at 1, 4 and 16 processor slots, plus interrupted waiters, multiple waiters and early notifications.

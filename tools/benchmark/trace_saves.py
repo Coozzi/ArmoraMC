@@ -22,13 +22,43 @@ def summarize(trace, save_ns):
     return totals
 
 
-def run(seed, jar, output, mode='SPECIALIZED', reload_world=False):
+def check_stages(trace):
+    stages = trace.get('stages', {})
+    if set(stages) != {'snapshot', 'serialize', 'encode', 'write'}:
+        raise ValueError('missing save stages, use a server built with patch 0025 and the matching probe')
+    counts = stages['snapshot']['perSave']
+    if len(counts) != 12 or any(type(n) is not int or n < 16 for n in counts):
+        raise ValueError('incomplete chunk coverage in the 12 save windows')
+    for name, stage in stages.items():
+        if stage['perSave'] != counts or any(type(n) is not int for n in stage['perSave']):
+            raise ValueError(f'inconsistent {name} stage coverage')
+        for timer in ('queue', 'work'):
+            times = stage[timer]
+            values = [times[k] for k in ('p50Ns', 'p95Ns', 'maxNs', 'sumNs')]
+            if (any(type(t) is not int or t < 0 for t in values) or sorted(values) != values
+                    or times['sumNs'] > sum(counts) * times['maxNs']):
+                raise ValueError(f'invalid {name} {timer} measurements')
+            if (times['sumNs'] == 0) != (timer == 'queue' and name == 'snapshot'):
+                raise ValueError(f'unexpected {name} {timer} duration')
+        for field in ('inputBytes', 'deflateNs'):
+            v = stage[field]
+            if type(v) is not int or (v <= 0 if name == 'encode' else v != 0):
+                raise ValueError(f'invalid {name} {field}, expected a DEFLATE world')
+        if stage['deflateNs'] > stage['work']['sumNs']:
+            raise ValueError('DEFLATE duration exceeds encode stage')
+
+
+def run(seed, jar, output, mode='SPECIALIZED', reload_world=False, stages=False):
     if output.exists():
         raise ValueError('refusing to overwrite output')
     compare.validate_seed(seed, require_native=False)
-    sample = compare.trial(mode, jar, seed, 'OFF', 1, split=True, trace_saves=True, reload_world=reload_world)
+    sample = compare.trial(mode, jar, seed, 'OFF', 1, split=True, trace_saves=True,
+                           reload_world=reload_world, stages=stages)
     totals = summarize(sample['trace'], sample['metrics']['saveNs'])
-    report = {'schema': 'armoramc.save-trace.v1', 'serverSha256': compare.jar_hash(jar),
+    if stages:
+        check_stages(sample['trace'])
+    report = {'schema': 'armoramc.save-trace.v2' if stages else 'armoramc.save-trace.v1',
+              'serverSha256': compare.jar_hash(jar),
               'probeSha256': compare.jar_hash(seed / 'plugins' / 'MCProbe.jar'),
               'sample': sample, 'totals': totals}
     with output.open('x', encoding='utf-8') as f:
@@ -44,5 +74,6 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--mode', choices=['SPECIALIZED', 'POLL', 'SIGNAL'], default='SPECIALIZED')
     parser.add_argument('--verify-reload', action='store_true', help='restart and check all 384 edited positions')
+    parser.add_argument('--stages', action='store_true', help='collect queue, processing and DEFLATE times')
     args = parser.parse_args()
-    run(args.seed, args.jar, args.output, args.mode, args.verify_reload)
+    run(args.seed, args.jar, args.output, args.mode, args.verify_reload, args.stages)

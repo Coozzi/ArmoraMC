@@ -111,10 +111,12 @@ def validate_seed(seed: Path, *, require_native: bool = True) -> None:
 
 
 class Server:
-    def __init__(self, jar: Path, cwd: Path, mode: str):
+    def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
+        if stages:
+            args.append('-Darmoramc.profileSaveStages=true')
         if mode == 'NATIVE':
             args.append('-Dmcserver.approved=true')
         if mode in ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL'):
@@ -209,8 +211,10 @@ def verify_reload(jar: Path, fixture: Path, label: str) -> int:
 
 
 def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split: bool = False,
-          *, trace_saves: bool = False, reload_world: bool = False) -> dict:
+          *, trace_saves: bool = False, reload_world: bool = False, stages: bool = False) -> dict:
     control = label in ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL')
+    if stages and not trace_saves:
+        raise ValueError('stage events require a diagnostic trace')
     if reload_world and not trace_saves:
         raise ValueError('reload checks belong to a separate diagnostic')
     if trace_saves and not control:
@@ -223,7 +227,7 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
         if label == 'NATIVE':
             config = (fixture / 'mcserver.yml').read_text()
             (fixture / 'mcserver.yml').write_text(re.sub(r'mode:\s*["\']OFF["\']', 'mode: "NATIVE"', config, count=1))
-        server = Server(jar, fixture, label)
+        server = Server(jar, fixture, label, stages=stages)
         try:
             if label == 'PURPUR':
                 server.wait(r'\[bootstrap\] Loading Purpur 26\.3-2662-HEAD@f819952', 300)

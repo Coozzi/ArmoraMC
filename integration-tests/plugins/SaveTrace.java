@@ -22,6 +22,37 @@ final class SaveTrace implements AutoCloseable {
     private final List<Window> windows = new ArrayList<>(12);
     private Instant start;
     private long cpuStart;
+    private static final String STAGE_EVENT = "org.armoramc.SaveStage";
+    private final boolean profileStages = Boolean.getBoolean("armoramc.profileSaveStages");
+
+    private static final class StageStats {
+        private final List<Long> queue = new ArrayList<>();
+        private final List<Long> work = new ArrayList<>();
+        private final int[] perSave = new int[12];
+        private long deflate, bytes;
+
+        void add(RecordedEvent event, int index) {
+            queue.add(event.getLong("queueNs"));
+            work.add(event.getDuration().toNanos());
+            deflate += event.getLong("deflateNs");
+            bytes += event.getLong("inputBytes");
+            ++perSave[index];
+        }
+
+        private static String times(List<Long> values) {
+            values.sort(Long::compare);
+            int count = values.size();
+            long total = values.stream().mapToLong(Long::longValue).sum();
+            return "{\"sumNs\":" + total + ",\"p50Ns\":" + values.get((count - 1) / 2)
+                    + ",\"p95Ns\":" + values.get((count * 95 - 1) / 100) + ",\"maxNs\":" + values.getLast() + "}";
+        }
+
+        String json() {
+            return "{\"perSave\":" + java.util.Arrays.toString(perSave)
+                    + ",\"queue\":" + times(queue) + ",\"work\":" + times(work)
+                    + ",\"deflateNs\":" + deflate + ",\"inputBytes\":" + bytes + "}";
+        }
+    }
 
     private static final class Window {
         final Instant from, to;
@@ -45,6 +76,7 @@ final class SaveTrace implements AutoCloseable {
         if (!threads.isCurrentThreadCpuTimeSupported() || !threads.isThreadCpuTimeEnabled())
             throw new IllegalStateException("Server thread CPU time unavailable");
         recording.setMaxSize(32L << 20);
+        if (profileStages) recording.enable(STAGE_EVENT).withoutThreshold().withoutStackTrace();
         recording.enable("jdk.ExecutionSample").withPeriod(Duration.ofMillis(2)).withStackTrace();
         recording.enable("jdk.ThreadPark").withThreshold(Duration.ofNanos(100_000)).withStackTrace();
         recording.enable("jdk.JavaMonitorWait").withThreshold(Duration.ofNanos(100_000)).withStackTrace();
@@ -85,14 +117,22 @@ final class SaveTrace implements AutoCloseable {
         recording.stop();
         var path = Files.createTempFile("mcprobe-", ".jfr");
         var samples = new TreeMap<String, Integer>();
+        var stages = new TreeMap<String, StageStats>();
         try {
             recording.dump(path);
             try (var file = new RecordingFile(path)) {
                 while (file.hasMoreEvents()) {
                     var event = file.readEvent();
                     String name = event.getEventType().getName();
-                    for (var w : windows) {
+                    for (int i = 0; i < windows.size(); ++i) {
+                        Window w = windows.get(i);
                         if (event.getEndTime().isBefore(w.from) || !event.getStartTime().isBefore(w.to)) continue;
+                        if (name.equals(STAGE_EVENT)) {
+                            if (!event.getStartTime().isBefore(w.from) && !event.getEndTime().isAfter(w.to)) {
+                                stages.computeIfAbsent(event.getString("stage"), k -> new StageStats()).add(event, i);
+                            }
+                            break;
+                        }
                         if (name.equals("jdk.ExecutionSample")) {
                             samples.merge(category(event), 1, Integer::sum);
                             break;
@@ -115,8 +155,10 @@ final class SaveTrace implements AutoCloseable {
         }
         String counts = samples.entrySet().stream().map(e -> "\"" + e.getKey() + "\":" + e.getValue())
                 .collect(Collectors.joining(","));
+        String timings = stages.entrySet().stream().map(e -> "\"" + e.getKey() + "\":" + e.getValue().json())
+                .collect(Collectors.joining(","));
         return "{\"saves\":[" + windows.stream().map(Window::json).collect(Collectors.joining(","))
-                + "],\"samples\":{" + counts + "}}";
+                + "],\"samples\":{" + counts + "}" + (profileStages ? ",\"stages\":{" + timings + "}" : "") + "}";
     }
 
     @Override public void close() {

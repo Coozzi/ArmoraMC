@@ -2,7 +2,7 @@
 
 Neither Java change met the paired performance criteria on this VM. Keep native acceleration OFF and leave region flush signaling disabled. The four-bit Java loop remains the default from v0.3.0-alpha. To test the general loop, start the server with `-Darmoramc.disableUniformReadout=true` before `-jar`.
 
-[Reproduction steps](benchmarking.md) · [Validation record](validation.md) · [Implementation](architecture.md)
+[Reproduction steps](benchmarking.md) · [Validation record](validation.md) · [Implementation](architecture.md) · [Follow-up stage measurements](arm64-save-stages.md)
 
 ## Test design
 
