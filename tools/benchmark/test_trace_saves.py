@@ -52,6 +52,21 @@ class TraceTests(unittest.TestCase):
                            deflateNs=192 if name == 'encode' else 0)
                 for name in ('snapshot', 'serialize', 'encode', 'write')}
 
+    def test_stage_execution_counts_are_complete_or_absent(self):
+        stages = self.stages()
+        trace_saves.check_stages({'stages': stages})
+        for stage in stages.values():
+            stage['execution'] = dict(server=0, other=190, unknown=2)
+        trace_saves.check_stages({'stages': stages})
+        for bad in (dict(server=0, other=191, unknown=0), dict(server=0, other=193, unknown=-1),
+                    dict(server=False, other=192, unknown=0), dict(server=0, other=192)):
+            stages['encode']['execution'] = bad
+            with self.assertRaisesRegex(ValueError, 'execution counts'):
+                trace_saves.check_stages({'stages': stages})
+        del stages['encode']['execution']
+        with self.assertRaisesRegex(ValueError, 'execution counts'):
+            trace_saves.check_stages({'stages': stages})
+
     def test_stage_coverage(self):
         stages = self.stages()
         trace_saves.check_stages({'stages': stages})

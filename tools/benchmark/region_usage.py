@@ -3,7 +3,9 @@ from pathlib import Path
 import zlib
 
 
-def measure(world: Path, fast: bool):
+def measure(world: Path, fast: bool, *, codec=2):
+    if codec not in (2, 3, 4) or (fast and codec != 2):
+        raise ValueError('unsupported region codec')
     region = world / 'dimensions/minecraft/overworld/region/r.50.50.mca'
     size = region.stat().st_size
     slots = set()
@@ -22,16 +24,19 @@ def measure(world: Path, fast: bool):
             slots.update(occupied)
             stream.seek(start * 4096)
             length = int.from_bytes(stream.read(4), 'big')
-            if not 3 <= length <= sectors * 4096 - 4 or stream.read(1) != b'\x02':
-                raise ValueError('expected inline DEFLATE')
+            if not 3 <= length <= sectors * 4096 - 4 or stream.read(1) != bytes([codec]):
+                raise ValueError('unexpected inline region codec or length')
             data = stream.read(length - 1)
-            # The JDK zlib header distinguishes BEST_SPEED from DEFAULT_COMPRESSION.
-            if data[1] >> 6 != (0 if fast else 2):
-                raise ValueError('unexpected zlib compression flags')
-            decoder = zlib.decompressobj()
-            decoded = decoder.decompress(data, 2_097_153)
-            if not decoded or len(decoded) > 2_097_152 or not decoder.eof or decoder.unused_data:
-                raise ValueError('invalid compressed chunk')
+            if codec == 2:
+                # The JDK zlib header distinguishes BEST_SPEED from DEFAULT_COMPRESSION.
+                if data[1] >> 6 != (0 if fast else 2):
+                    raise ValueError('unexpected zlib compression flags')
+                decoder = zlib.decompressobj()
+                decoded = decoder.decompress(data, 2_097_153)
+                if not decoded or len(decoded) > 2_097_152 or not decoder.eof or decoder.unused_data:
+                    raise ValueError('invalid compressed chunk')
+            elif not data.startswith(b'LZ4Block' if codec == 4 else b'\x0a'):
+                raise ValueError('invalid LZ4 block or raw NBT header')
             payloads.append(len(data))
             counts.append(sectors)
     stats = [f.stat() for f in world.rglob('*') if f.is_file()]

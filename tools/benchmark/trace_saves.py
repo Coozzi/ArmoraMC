@@ -29,7 +29,14 @@ def check_stages(trace):
     counts = stages['snapshot']['perSave']
     if len(counts) != 12 or any(type(n) is not int or n < 16 for n in counts):
         raise ValueError('incomplete chunk coverage in the 12 save windows')
+    has_execution = any('execution' in stage for stage in stages.values())
     for name, stage in stages.items():
+        if has_execution:
+            execution = stage.get('execution')
+            if (not isinstance(execution, dict) or set(execution) != {'server', 'other', 'unknown'}
+                    or any(type(n) is not int or n < 0 for n in execution.values())
+                    or sum(execution.values()) != sum(counts)):
+                raise ValueError(f'invalid {name} execution counts')
         if stage['perSave'] != counts or any(type(n) is not int for n in stage['perSave']):
             raise ValueError(f'inconsistent {name} stage coverage')
         for timer in ('queue', 'work'):

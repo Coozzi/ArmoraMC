@@ -234,6 +234,57 @@ The optional `--btrfs` mode needs Linux and btrfs-progs with `mkfs.btrfs --rootd
 
 Use `--probe-slots` only for the synthetic MCProbe region. It preserves the 16 selected compressed payloads and timestamps in a compact MCA layout and discards all background slots in the temporary copy. See [storage results and limitations](region-layout.md).
 
+### Compare mounted Btrfs storage
+
+This Linux test writes a disposable world. Use a private mount namespace, a loopback-only network namespace, a disposable Java-only seed, JDK 25, Python 3.10 or later, util-linux, coreutils and btrfs-progs. Run the Python and Java processes as an unprivileged user. Apply a 6 GB memory limit and disable swap for the test group.
+
+Prepare a **new, separate filesystem for each run**. Our [mounted comparison](mounted-storage.md) used 512 MiB regular file images backed by the WSL ext4 volume. Each image used the single data profile, 4 KiB sectors and a fresh Btrfs root. The only entry in each fixture directory was the empty Btrfs mount named `world`. Keep the seed, JAR, result directory and other server files outside these mounts. Never use a production filesystem or a subvolume of one.
+
+| Fixture name | Btrfs mount option | MCA codec |
+|---|---|---|
+| base | no compression option | deflate |
+| d1 | `compress=zstd:1` | deflate |
+| d3 | `compress=zstd:3` | deflate |
+| l1 | `compress=zstd:1` | lz4 |
+| n1 | `compress=zstd:1` | none |
+| f1 | `compress=zstd:-1` | deflate |
+| f2 | `compress=zstd:-2` | deflate |
+| f3 | `compress=zstd:-3` | deflate |
+
+Negative [Btrfs Zstd levels](https://btrfs.readthedocs.io/en/latest/Compression.html) require kernel support introduced in Linux 6.15. Confirm the actual option with `findmnt`. Leave `armoramc.fastRegionDeflate` disabled throughout. That flag selects Java DEFLATE level 1 and has no effect on Btrfs compression.
+
+After provisioning the empty mounts, run the following from the checkout root. The runner checks the mount and data profile. It never creates a filesystem, mounts a device or cleans up a fixture. Each output name must be new.
+
+```sh
+set -e
+root=/srv/mcserver-tests
+out=$(mktemp -d)
+trial() {
+  python3 tools/benchmark/mounted_storage.py "$root/java-seed" build/mcserver/server.jar \
+    "$root/$1" --codec "$2" --level "$3" --windows 3 --output "$out/$1.json"
+}
+trial base deflate off
+trial d1 deflate zstd:1
+trial d3 deflate zstd:3
+trial l1 lz4 zstd:1
+trial n1 none zstd:1
+trial f1 deflate zstd:-1
+trial f2 deflate zstd:-2
+trial f3 deflate zstd:-3
+python3 tools/benchmark/mounted_summary.py "$out"/*.json
+```
+
+For a separate 12-save JFR diagnostic, rebuild MCProbe from this checkout and prepare a new seed and a fresh fixture with the selected Zstd option. The diagnostic records stage counts by execution thread relative to the server thread. It stores no thread names or IDs. Keep it out of the timing directory.
+
+```sh
+python3 tools/benchmark/mounted_storage.py "$root/trace-seed" build/mcserver/server.jar \
+  "$root/diag" --codec deflate --level zstd:-1 --trace --output "$root/trace.json"
+```
+
+The runner copies the seed, sets `region-file-compression` in the test copy and checks all 16 edited slots after shutdown. Existing seed chunks may retain their original codec. Each saved world is reopened with the default reader settings. After the test process exits, unmount each private test image and run `btrfs check --readonly` on its backing file. Check that no test mounts remain before removing disposable files.
+
+The runner calls `sync -f` on the world mount before reading the Btrfs data profile with `btrfs filesystem df --raw`. This happens outside the timing window. Use `finalDataBytes` for filesystem data use. It excludes metadata. File lengths and the sum of file `st_blocks` have different meanings, particularly with compressed extents. JVM process CPU excludes work done by other kernel threads. The heap figure is the largest end-of-window sample. A single pass through the table cannot justify switching defaults.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

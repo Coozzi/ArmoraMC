@@ -2,13 +2,15 @@
 
 ## v0.5.0-alpha development
 
+The [mounted Btrfs comparison](mounted-storage.md) covered eight settings and a separate thread diagnostic under WSL2 on x64. All nine worlds reopened with default settings and passed the 98,688-position check. All nine images passed read-only filesystem checks. Each setting ran once. No live player or ARM64 Btrfs test was performed.
+
 The [ARM64 ext4 and offline Btrfs experiments](region-layout.md) completed one additional compression pair and 60 image restore checks. The ARM64 VM used virtual storage. All Btrfs images were created separately on x64. No production volume, server setting or world format changed.
 
 The [Windows compression comparison](windows-compression-soak.md) exercises the published v0.4.0-alpha runtime with the new paired storage runner. The results cover restart integrity and local NVMe testing. Linux ARM64 performance on physical storage remains open. Native acceleration stays OFF and fast region compression remains opt-in.
 
 The [offline sector estimator](benchmarking.md#estimate-sector-use-before-changing-compression) processed 933 chunks from four copies of the synthetic overworld's region files. The files had identical SHA-256 hashes before and after inspection. The Java 25 regression check exercised a one-to-two-sector transition, overlapping and out-of-bounds allocations, an external chunk, truncated data, trailing data and a bad zlib header.
 
-Linux under WSL passed 64 benchmark and nine operations tests. On Windows 62 benchmark tests passed and two were skipped because the symlink and POSIX locking tests were unavailable.
+Linux under WSL passed 76 benchmark and nine operations tests. Windows passed 69 benchmark tests. Seven were skipped because the symlink, POSIX locking and Python 3.14 Zstd tests were unavailable there.
 
 ## v0.4.0-alpha
 

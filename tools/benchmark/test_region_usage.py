@@ -41,6 +41,26 @@ class RegionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'flags'):
                 region_usage.measure(self.root, not fast)
 
+    def test_raw_and_lz4_require_all_sixteen_matching_slots(self):
+        for codec, prefix in [(3, b'\x0a'), (4, b'LZ4Block')]:
+            region = self.write_region(-1)
+            for sector in range(2, 18):
+                start = sector * 4096 + 4
+                region[start:start + 1 + len(prefix)] = bytes([codec]) + prefix
+            self.file.write_bytes(region)
+            usage = region_usage.measure(self.root, False, codec=codec)
+            self.assertEqual(usage['chunkSectors'], [1] * 16)
+            with self.assertRaises(ValueError):
+                region_usage.measure(self.root, True, codec=codec)
+            region[start + 1] = 0
+            self.file.write_bytes(region)
+            with self.assertRaisesRegex(ValueError, 'header'):
+                region_usage.measure(self.root, False, codec=codec)
+            region[start] = 2
+            self.file.write_bytes(region)
+            with self.assertRaisesRegex(ValueError, 'codec'):
+                region_usage.measure(self.root, False, codec=codec)
+
     def test_rejects_overlap_truncation_bad_codec_and_corrupt_data(self):
         region = self.write_region(1)
         for position, data in [(4, region[:4]), (0, bytes(4)), (8196, b'\x03'),

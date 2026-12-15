@@ -45,8 +45,13 @@ final class SaveTrace implements AutoCloseable {
         private final List<Long> work = new ArrayList<>();
         private final int[] perSave = new int[12];
         private long deflate, bytes;
+        private int onServer, offServer, unknown;
 
-        void add(RecordedEvent event, int index) {
+        void add(RecordedEvent event, int index, long serverThread) {
+            var thread = event.getThread();
+            if (thread == null || thread.getJavaThreadId() <= 0) unknown++;
+            else if (thread.getJavaThreadId() == serverThread) onServer++;
+            else offServer++;
             queue.add(event.getLong("queueNs"));
             work.add(event.getDuration().toNanos());
             deflate += event.getLong("deflateNs");
@@ -64,6 +69,7 @@ final class SaveTrace implements AutoCloseable {
 
         String json() {
             return "{\"perSave\":" + java.util.Arrays.toString(perSave)
+                    + ",\"execution\":{\"server\":" + onServer + ",\"other\":" + offServer + ",\"unknown\":" + unknown + "}"
                     + ",\"queue\":" + times(queue) + ",\"work\":" + times(work)
                     + ",\"deflateNs\":" + deflate + ",\"inputBytes\":" + bytes + "}";
         }
@@ -152,7 +158,7 @@ final class SaveTrace implements AutoCloseable {
                         if (event.getEndTime().isBefore(w.from) || !event.getStartTime().isBefore(w.to)) continue;
                         if (name.equals(STAGE_EVENT)) {
                             if (!event.getStartTime().isBefore(w.from) && !event.getEndTime().isAfter(w.to)) {
-                                stages.computeIfAbsent(event.getString("stage"), k -> new StageStats()).add(event, i);
+                                stages.computeIfAbsent(event.getString("stage"), k -> new StageStats()).add(event, i, serverThread);
                             }
                             break;
                         }
