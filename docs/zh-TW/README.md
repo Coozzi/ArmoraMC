@@ -6,19 +6,19 @@
 
 Purpur 負責世界、tick 迴圈與外掛。ArmoraMC 使用 Java 25 的 Foreign Function & Memory API，測試以 Zig 實作、透過 ARM NEON 進行的 4 位元區塊調色盤封裝。原生加速預設為 **OFF**。
 
-[下載 v0.3.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha) · [安裝指南](INSTALL.md) · [安全性](SECURITY.md) · [參與貢獻](CONTRIBUTING.md) · [ARM64 測試結果](../benchmark-v03.md)
+[下載 v0.4.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha) · [安裝指南](INSTALL.md) · [安全性](SECURITY.md) · [參與貢獻](CONTRIBUTING.md) · [ARM64 測試結果](../arm64-worker-matrix.md)
 
-**v0.3.0-alpha** · Java 現在使用專用迴圈讀取 4 位元區塊段。[ARM64 虛擬機上的 9 次測試](../benchmark-v03.md)顯示，啟用 NEON 時，12 次強制儲存的總耗時中位數比 OFF 低 7.9%。但三輪中有兩輪 NEON 較慢，因此原生加速預設仍為 **OFF**。
+**v0.4.0-alpha** · 儲存區塊時可以試用 DEFLATE 等級 1。在 ARM64 虛擬機上以一個工作執行緒進行四組比較，12 次強制儲存總耗時的降幅中位數為 19.57%，壓縮後的資料量增加了 15.1%。測試使用記憶體檔案系統，沒有玩家在線上。預設壓縮設定與工作執行緒數量的自動選擇均維持不變。
 
-[v0.2.0-alpha 測試結果](../benchmark-v02.md) · 在 ARM64 上共進行了 9 次測試。NATIVE 的儲存時間中位數比 ArmoraMC OFF 短 1.4%，比原版 Purpur 長 3.4%。在產生區塊與強制儲存的壓力測試中，兩種 ArmoraMC 模式的實際 TPS 中位數皆為 12.31。新的批次處理 API 僅用於獨立實驗，加速預設維持 **OFF**。
+歷次測試結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
 ## 試用 alpha 版本
 
-請使用新的測試世界。本版本適用於搭載 Java 25 的 Linux ARM64。從發行頁面下載 `ArmoraMC-v0.3.0-alpha-linux-arm64.zip` 和 `SHA256SUMS`，並在下載目錄中執行以下指令。
+請使用新的測試世界。本版本適用於搭載 Java 25 的 Linux ARM64。從發行頁面下載 `ArmoraMC-v0.4.0-alpha-linux-arm64.zip` 和 `SHA256SUMS`，並在下載目錄中執行以下指令。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

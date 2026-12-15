@@ -10,11 +10,11 @@ Linux ARM64에서 Java 25, `unzip`, `sha256sum`을 갖춘 별도의 테스트 �
 
 ## 확인 및 압축 해제
 
-[동일한 릴리스](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha)에서 **ArmoraMC-v0.3.0-alpha-linux-arm64.zip**과 **SHA256SUMS**를 다운로드하세요. 자동 생성된 소스 아카이브에는 실행 가능한 JAR이 없습니다. 다운로드한 디렉터리에서 다음 명령을 실행하세요. 검증에 실패하면 중단하세요.
+[동일한 릴리스](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha)에서 **ArmoraMC-v0.4.0-alpha-linux-arm64.zip**과 **SHA256SUMS**를 다운로드하세요. 자동 생성된 소스 아카이브에는 실행 가능한 JAR이 없습니다. 다운로드한 디렉터리에서 다음 명령을 실행하세요. 검증에 실패하면 중단하세요.
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```
@@ -46,6 +46,10 @@ armoramc native status
 ```
 
 doctor 명령이 필수 플러그인이 없음을 확인하고 네이티브 모드가 `OFF`인지 확인하세요. 콘솔에서 `whitelist add <player>`를 실행해 테스트 플레이어를 추가한 뒤 같은 컴퓨터의 Minecraft Java 26.3 클라이언트로 접속하세요. `stop`을 사용해 저장을 완료하고 서버를 정상 종료하세요.
+
+## 리전 압축 실험 옵션
+
+테스트용 월드 복사본에서 `-jar` 앞에 `-Darmoramc.fastRegionDeflate=true`를 넣으면 DEFLATE 압축 레벨 1을 시험할 수 있습니다. 네이티브 가속이 OFF여도 작동하는 Java 옵션이며 저장 공간을 더 사용할 수 있습니다. 옵션을 제거하고 재시작하면 이후 저장부터 기본 압축으로 돌아갑니다. 기존 청크도 그대로 읽을 수 있습니다.
 
 ## 선택 사항인 LuckPerms 설치
 

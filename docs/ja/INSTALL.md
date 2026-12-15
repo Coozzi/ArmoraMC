@@ -10,11 +10,11 @@ Linux ARM64 上で Java 25、`unzip`、`sha256sum` を使い、専用のテス�
 
 ## 検証と展開
 
-[同じリリース](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha)から **ArmoraMC-v0.3.0-alpha-linux-arm64.zip** と **SHA256SUMS** をダウンロードしてください。自動生成されるソースアーカイブには、実行可能な JAR は含まれません。ダウンロード先のディレクトリで次のコマンドを実行し、検証に失敗した場合は中止してください。
+[同じリリース](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha)から **ArmoraMC-v0.4.0-alpha-linux-arm64.zip** と **SHA256SUMS** をダウンロードしてください。自動生成されるソースアーカイブには、実行可能な JAR は含まれません。ダウンロード先のディレクトリで次のコマンドを実行し、検証に失敗した場合は中止してください。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```
@@ -47,6 +47,10 @@ armoramc native status
 
 必須プラグインがないことと、ネイティブモードが `OFF` であることを確認します。コンソールで `whitelist add <player>` を実行してテストプレイヤーを追加し、同じマシン上の Minecraft Java 26.3 から接続してください。保存して正常に停止するには `stop` を使用します。
 
+
+## リージョン圧縮のテスト
+
+テスト用のワールドのコピーで、`-jar` の前に `-Darmoramc.fastRegionDeflate=true` を追加すると、DEFLATE レベル 1 を試せます。ネイティブ高速化が OFF でも使える Java のオプションです。必要な保存容量が増える場合があります。オプションを外して再起動すると、次の書き込みから標準の圧縮設定に戻ります。以前保存したチャンクも引き続き読み込めます。
 
 ## LuckPerms を任意で導入する
 

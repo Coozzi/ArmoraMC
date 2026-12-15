@@ -10,11 +10,11 @@
 
 ## 校验并解压
 
-从[同一发布页面](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha)下载 **ArmoraMC-v0.3.0-alpha-linux-arm64.zip** 和 **SHA256SUMS**。自动生成的源码归档不包含可运行的 JAR。在下载目录中运行以下命令。如果校验失败，请停止操作。
+从[同一发布页面](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha)下载 **ArmoraMC-v0.4.0-alpha-linux-arm64.zip** 和 **SHA256SUMS**。自动生成的源码归档不包含可运行的 JAR。在下载目录中运行以下命令。如果校验失败，请停止操作。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```
@@ -46,6 +46,10 @@ armoramc native status
 ```
 
 `armoramc doctor` 应确认没有必需插件。原生模式应为 `OFF`。在控制台运行 `whitelist add <player>` 添加测试玩家，然后从同一台机器上的 Minecraft Java 26.3 客户端连接。使用 `stop` 保存数据并正常关闭服务器。
+
+## 可选的区域文件压缩设置
+
+在测试世界的副本上，将 `-Darmoramc.fastRegionDeflate=true` 添加到 `-jar` 之前即可试用 DEFLATE 级别 1。即使原生加速为 OFF，此 Java 选项也能生效。它可能会增加存储空间需求。移除该选项并重启后，后续写入将恢复默认压缩设置，已保存的区块仍可读取。
 
 ## 可选安装 LuckPerms
 

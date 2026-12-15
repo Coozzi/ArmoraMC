@@ -1,6 +1,8 @@
 # ArmoraMC validation record
 
-## v0.4.0-alpha development
+## v0.4.0-alpha
+
+The [release manifest](../deployment/manifests/v0.4.0-alpha.json) pins the tested Paperclip JAR from runtime commit `47621d0`, the stripped ARM64 library and the default configuration. Later changes cover the probe, benchmarks, packaging and documentation. See the [release notes](releases/v0.4.0-alpha.md) for installation and the scope of the performance claims.
 
 ### Worker and compression combinations
 

@@ -10,11 +10,11 @@ Use a separate test directory on Linux ARM64 with Java 25, `unzip`, and `sha256s
 
 ## Verify and extract
 
-Download **ArmoraMC-v0.3.0-alpha-linux-arm64.zip** and **SHA256SUMS** from the [same release](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha). The automatic source archives do not include a runnable JAR. Run the following in the download directory. Stop if verification fails.
+Download **ArmoraMC-v0.4.0-alpha-linux-arm64.zip** and **SHA256SUMS** from the [same release](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha). The automatic source archives do not include a runnable JAR. Run the following in the download directory. Stop if verification fails.
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```
@@ -46,6 +46,10 @@ armoramc native status
 ```
 
 Expect `No required plugins configured` and native mode `OFF`. Add your test player with `whitelist add <player>` in the console and connect from Minecraft Java 26.3 on the same machine. Use `stop` to save and shut down cleanly.
+
+## Optional region compression
+
+On a disposable copy, insert `-Darmoramc.fastRegionDeflate=true` before `-jar` to test level 1 DEFLATE. This Java option works with native acceleration OFF. It can increase storage use. Remove the option and restart to restore the default for future writes. Previously written chunks remain readable.
 
 ## Optional LuckPerms support
 

@@ -6,19 +6,19 @@
 
 Purpur가 월드, 틱 루프, 플러그인을 처리합니다. ArmoraMC는 Java 25 Foreign Function & Memory API를 사용해 ARM NEON에서 Zig로 구현한 4비트 청크 팔레트 패킹을 시험합니다. 네이티브 가속은 기본적으로 **OFF**입니다.
 
-[v0.3.0-alpha 다운로드](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.3.0-alpha) · [설치 안내](INSTALL.md) · [보안](SECURITY.md) · [기여하기](CONTRIBUTING.md) · [ARM64 결과](../benchmark-v03.md)
+[v0.4.0-alpha 다운로드](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha) · [설치 안내](INSTALL.md) · [보안](SECURITY.md) · [기여하기](CONTRIBUTING.md) · [ARM64 결과](../arm64-worker-matrix.md)
 
-**v0.3.0-alpha** · Java에서 4비트 청크 섹션을 전용 루프로 읽습니다. [ARM64 가상 머신에서 9회 측정한 결과](../benchmark-v03.md), NEON 사용 시 강제 저장 12회의 소요 시간 중앙값은 OFF보다 7.9% 짧았습니다. 세 회차 중 두 번은 NEON이 더 느려 기본값을 **OFF**로 유지합니다.
+**v0.4.0-alpha** · 청크 저장 시 DEFLATE 압축 레벨 1을 시험할 수 있습니다. ARM64 가상 머신에서 작업자 1개로 네 차례 비교한 결과, 강제 저장 12회에 걸린 시간은 쌍별 변화율의 중앙값 기준으로 19.57% 줄었습니다. 압축 데이터는 15.1% 늘었습니다. 플레이어 없이 메모리 기반 파일시스템에서 측정했습니다. 기본 압축과 작업자 자동 설정은 유지됩니다.
 
-[v0.2.0-alpha 측정 결과](../benchmark-v02.md) · ARM64에서 9회 측정한 결과, NATIVE의 저장 시간 중앙값은 ArmoraMC OFF보다 1.4% 짧았고 원본 Purpur보다 3.4% 길었습니다. 강제 저장과 청크 생성을 함께 실행했을 때 두 ArmoraMC 모드의 실효 TPS 중앙값은 모두 12.31이었습니다. 새 배치 API는 별도 실험에만 사용하며 가속 기본값은 **OFF**입니다.
+이전 측정 결과 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
 ## 알파 버전 사용해 보기
 
-새 테스트 월드를 사용하세요. 이 릴리스는 Java 25를 사용하는 Linux ARM64를 대상으로 합니다. Python 3은 선택 설치 프로그램 및 관리 도구를 사용할 때만 필요합니다. 릴리스 페이지에서 `ArmoraMC-v0.3.0-alpha-linux-arm64.zip`과 `SHA256SUMS`를 다운로드하세요. 다운로드한 디렉터리에서 다음 명령을 실행합니다.
+새 테스트 월드를 사용하세요. 이 릴리스는 Java 25를 사용하는 Linux ARM64를 대상으로 합니다. Python 3은 선택 설치 프로그램 및 관리 도구를 사용할 때만 필요합니다. 릴리스 페이지에서 `ArmoraMC-v0.4.0-alpha-linux-arm64.zip`과 `SHA256SUMS`를 다운로드하세요. 다운로드한 디렉터리에서 다음 명령을 실행합니다.
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.3.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```
