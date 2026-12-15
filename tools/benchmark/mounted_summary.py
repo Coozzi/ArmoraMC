@@ -22,7 +22,7 @@ def summarize(reports, *, checkpoints=False, autosave=False):
     if autosave:
         checkpoints = True
         if len(reports) != 2:
-            raise ValueError('expected one fixed and one adaptive run')
+            raise ValueError('expected one fixed and one candidate run')
     hashes = reports[0]['sha256']
     if any(not re.fullmatch('[0-9a-f]{64}', hashes.get(k, '')) for k in ('server', 'probe', 'seed')):
         raise ValueError('invalid artifact digest')
@@ -94,9 +94,40 @@ def summarize(reports, *, checkpoints=False, autosave=False):
             rows[-1].update(mode=mode, checkpoint=checkpoint, eligibleTotal=delta)
     if len(durations) != 1:
         raise ValueError('mixed trial durations')
+    if autosave and not any(row['mode'] == 'fixed' for row in rows):
+        raise ValueError('missing fixed baseline')
     if checkpoints and not autosave and len(rows) != len(mounted_storage.CHECKPOINTS):
         raise ValueError('incomplete checkpoint comparison')
     return dict(ticksPerRun=durations.pop(), runs=rows, automaticEnable=False)
+
+
+def autosave_rounds(reports):
+    """Compare independent JVM pairs in the order they ran."""
+    if len(reports) < 6 or len(reports) % 2:
+        raise ValueError('expected at least three complete autosave pairs')
+    runs = []
+    groups = {'fixed': [], 'tick': []}
+    durations = set()
+    fields = ('saveMs', 'tickP99Ms', 'maxTickMs', 'ticksOver50ms', 'jvmCpuMs', 'maxSampledHeapMiB')
+    for index in range(0, len(reports), 2):
+        pair = reports[index:index + 2]
+        result = summarize(pair, autosave=True)
+        durations.add(result['ticksPerRun'])
+        number = index // 2 + 1
+        expected = ('fixed', 'tick') if number % 2 else ('tick', 'fixed')
+        for mode, report, row in zip(expected, pair, result['runs']):
+            if (mode != row['mode'] or report['sha256'] != reports[0]['sha256']
+                    or any(row[k] != reports[0][k] for k in ('codec', 'filesystemCompression'))):
+                raise ValueError('mixed inputs or incorrect autosave order')
+            sample = report['sample']
+            metrics = dict(saveNs=sum(w['saveNs'] for w in sample['windows']), tickP99Ns=sample['ticks']['p99Ns'])
+            groups[mode].append(dict(round=number, variant=mode, metrics=metrics))
+            runs.append(dict(row, round=number))
+    if len(durations) != 1:
+        raise ValueError('mixed trial durations')
+    medians = {mode: {k: median(r[k] for r in runs if r['mode'] == mode) for k in fields} for mode in groups}
+    return dict(ticksPerRun=durations.pop(), runs=runs, medians=medians, automaticEnable=False,
+                comparison=paired.summarize(groups, 'fixed', 'tick'))
 
 
 def codec_rounds(reports):
@@ -133,9 +164,15 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--codec-rounds', action='store_true', help='nine Zstd -1 trials in rotating order')
     mode.add_argument('--checkpoints', action='store_true', help='control and spread trial, in that order')
-    mode.add_argument('--autosave', action='store_true', help='one fixed and one adaptive spread trial')
+    mode.add_argument('--autosave', action='store_true', help='one fixed and one adaptive or tick spread trial')
+    mode.add_argument('--tick-rounds', action='store_true', help='at least three alternating fixed and tick pairs')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
     data = [json.loads(p.read_bytes()) for p in args.reports]
-    print(json.dumps(codec_rounds(data) if args.codec_rounds else summarize(
-        data, checkpoints=args.checkpoints, autosave=args.autosave), indent=2))
+    if args.tick_rounds:
+        result = autosave_rounds(data)
+    elif args.codec_rounds:
+        result = codec_rounds(data)
+    else:
+        result = summarize(data, checkpoints=args.checkpoints, autosave=args.autosave)
+    print(json.dumps(result, indent=2))

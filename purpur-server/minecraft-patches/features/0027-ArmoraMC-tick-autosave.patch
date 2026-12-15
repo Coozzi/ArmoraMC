@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 16 Dec 2026 11:00:00 +0900
+Subject: [PATCH] Share available tick time across incremental saves
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 9a12ee5..a42ecb4 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -237,12 +237,17 @@ public final class ChunkHolderManager {
+             this.autoSaveQueue.add(holder);
+         }
+     }
+
++    private final org.mcserver.acceleration.TickAutosave.World tickAutosave =
++        org.mcserver.acceleration.TickAutosave.ENABLED ? this::armora$saveDue : null;
+     private final org.mcserver.acceleration.AdaptiveAutosave adaptiveAutosave =
+-        Boolean.getBoolean("armoramc.adaptiveAutosave") ? new org.mcserver.acceleration.AdaptiveAutosave() : null;
++        this.tickAutosave == null && Boolean.getBoolean("armoramc.adaptiveAutosave") ? new org.mcserver.acceleration.AdaptiveAutosave() : null;
+
+     public String armora$autosaveStatus() {
++        if (this.tickAutosave != null) {
++            return this.world.getServer().armora$autosave.status();
++        }
+         return this.adaptiveAutosave == null ? "OFF" : this.adaptiveAutosave.status();
+     }
+
+     private int armora$autosaveBudget(final long maxSaveTime, final int maximum) {
+@@ -259,23 +264,37 @@ public final class ChunkHolderManager {
+             server.tickRateManager().nanosecondsPerTick(), tasks);
+     }
+
+     public void autoSave() {
++        if (this.tickAutosave != null && this.world.getServer().armora$autosave.enqueue(this.tickAutosave)) {
++            return;
++        }
++        this.armora$saveDue(null);
++    }
++
++    private void armora$saveDue(final org.mcserver.acceleration.TickAutosave budget) {
++        if (budget != null && (this.world.noSave() || this.world.getServer().getLevel(this.world.dimension()) != this.world)) {
++            return;
++        }
+         final List<NewChunkHolder> reschedule = new ArrayList<>();
+         final long currentTick = this.currentTick;
+         final long maxSaveTime = currentTick - Math.max(1L, PlatformHooks.get().configAutoSaveInterval(this.world));
+         final int maxToSave = this.armora$autosaveBudget(maxSaveTime, PlatformHooks.get().configMaxAutoSavePerTick(this.world));
+         for (int autoSaved = 0; autoSaved < maxToSave && !this.autoSaveQueue.isEmpty();) {
+             final NewChunkHolder holder = this.autoSaveQueue.first();
+
+-            if (holder.lastAutoSave > maxSaveTime) {
++            if (holder.lastAutoSave > maxSaveTime || (budget != null && !budget.admit(maxSaveTime - holder.lastAutoSave))) {
+                 break;
+             }
+
+             this.autoSaveQueue.remove(holder);
+
+             holder.lastAutoSave = currentTick;
+-            if (holder.save(false) != null) {
++            final boolean saved = holder.save(false) != null;
++            if (budget != null) {
++                budget.completed(saved);
++            }
++            if (saved) {
+                 ++autoSaved;
+             }
+
+             if (holder.getChunkStatus().isOrAfter(FullChunkStatus.FULL)) {
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index da26083..26eb287 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1588,8 +1588,11 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+     public boolean isPaused() {
+         return false;
+     }
+
++    public final org.mcserver.acceleration.TickAutosave armora$autosave =
++        org.mcserver.acceleration.TickAutosave.ENABLED ? new org.mcserver.acceleration.TickAutosave(Util::getNanos) : null;
++
+     protected void tickServer(final BooleanSupplier haveTime) {
+         org.spigotmc.WatchdogThread.tick(); // Spigot
+         long nano = Util.getNanos();
+         int emptyTickThreshold = this.pauseWhenEmptySeconds() * 20;
+@@ -1629,9 +1632,19 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         this.server.spark.tickStart(); // Paper - spark
+         new com.destroystokyo.paper.event.server.ServerTickStartEvent(this.tickCount+1).callEvent(); // Paper - Server Tick Events
+         this.tickCount++;
+         this.tickRateManager.tick();
+-        this.tickChildren(haveTime);
++        if (this.armora$autosave == null || this.tickRateManager.isSprinting()) {
++            this.tickChildren(haveTime);
++        } else {
++            this.armora$autosave.begin();
++            try {
++                this.tickChildren(haveTime);
++                this.armora$autosave.drain(this.nextTickTimeNanos, this.tickRateManager.nanosecondsPerTick());
++            } finally {
++                this.armora$autosave.clear();
++            }
++        }
+         if (nano - this.lastServerStatus >= STATUS_EXPIRE_TIME_NANOS) {
+             this.lastServerStatus = nano;
+             this.status = this.buildServerStatus();
+         }

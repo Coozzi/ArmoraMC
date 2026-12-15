@@ -23,6 +23,7 @@ TRACE_SCHEMA = 'armoramc.mounted-trace.v1'
 CHECKPOINT_SCHEMA = 'armoramc.checkpoint.v1'
 AUTOSAVE_SCHEMA = 'armoramc.autosave.v1'
 CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
+POLICIES = ('fixed', 'adaptive', 'tick')
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
 PROBE_REGION = Path('dimensions/minecraft/overworld/region/r.50.50.mca')
@@ -97,12 +98,23 @@ def autosave_counts(sample, policy):
     before, after = sample['autosave']
     if policy == 'fixed' and before == after == 'OFF':
         return {}
-    keys = ('decisions', 'limited', 'catchup', 'tickBusy', 'ioBusy', 'cpuBusy', 'peakTasks', 'peakDelay', 'cap')
+    if policy == 'tick':
+        keys = ('windows', 'deferred', 'catchup', 'scans', 'saves', 'overruns', 'peakDelay', 'workNs')
+    else:
+        keys = ('decisions', 'limited', 'catchup', 'tickBusy', 'ioBusy', 'cpuBusy', 'peakTasks', 'peakDelay', 'cap')
     pattern = ' '.join(k + r'=(\d+)' for k in keys)
     start, end = (re.fullmatch(pattern, status) for status in (before, after))
-    if policy != 'adaptive' or not start or not end:
+    if policy not in ('adaptive', 'tick') or not start or not end:
         raise ValueError('unexpected autosave mode')
     a, b = (dict(zip(keys, map(int, match.groups()))) for match in (start, end))
+    if policy == 'tick':
+        delta = {key: b[key] - a[key] for key in keys if key != 'peakDelay'}
+        if (any(b[k] < a[k] for k in keys) or delta['windows'] == 0 or delta['workNs'] == 0
+                or delta['saves'] == 0 or delta['saves'] > delta['scans']
+                or delta['overruns'] > delta['windows'] or delta['catchup'] > delta['scans']
+                or (delta['catchup'] and b['peakDelay'] < 20)):
+            raise ValueError('invalid tick budget counters')
+        return dict(delta, peakDelaySinceBoot=b['peakDelay'])
     delta = {key: b[key] - a[key] for key in keys[:-3]}
     if (delta['decisions'] <= 0 or any(v < 0 or v > delta['decisions'] for v in delta.values())
             or delta['limited'] + delta['catchup'] > delta['decisions']
@@ -119,7 +131,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         raise ValueError('invalid trial settings')
     if checkpoint is not None and (checkpoint not in CHECKPOINTS or trace):
         raise ValueError('invalid checkpoint mode')
-    if autosave is not None and (checkpoint != 'spread' or autosave not in ('fixed', 'adaptive')):
+    if autosave is not None and (checkpoint != 'spread' or autosave not in POLICIES):
         raise ValueError('autosave comparisons require the spread checkpoint')
     world = fixture / 'world'
     if (fixture.is_symlink() or set(fixture.iterdir()) != {world}
@@ -141,7 +153,8 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
             stream.write(f'_version: 31\nchunks:\n  auto-save-interval: {settings[0]}\n'
                          f'  max-auto-save-chunks-per-tick: {settings[1]}\n')
     initial = allocation(world)
-    server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace, adaptive=autosave == 'adaptive')
+    server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace,
+                            adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick')
     try:
         sample = worker_soak.record(server, 1, windows, checkpoint=settings, inspect_autosave=bool(autosave))
         if autosave:
@@ -184,7 +197,7 @@ if __name__ == '__main__':
     mode.add_argument('--windows', type=int, default=3)
     mode.add_argument('--trace', action='store_true', help='separate one-window JFR trace with deflate only')
     parser.add_argument('--checkpoint', choices=CHECKPOINTS, help='separate incremental save trial without tracing')
-    parser.add_argument('--autosave', choices=('fixed', 'adaptive'), help='compare policies with --checkpoint spread')
+    parser.add_argument('--autosave', choices=POLICIES, help='compare policies with --checkpoint spread')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if (not args.output.parent.is_dir() or args.output.exists() or args.output.is_symlink()

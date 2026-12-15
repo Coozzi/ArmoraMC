@@ -163,12 +163,39 @@ class MountedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pre-shutdown'):
             mounted_summary.summarize(reports, checkpoints=True)
 
-    def test_autosave_requires_effective_policy_and_consistent_counters(self):
+    def fixed_report(self):
         fixed = self.sample()
         fixed['schema'] = storage.AUTOSAVE_SCHEMA
         fixed['sample'].update(checkpointBlocks=98688, checkpointRegionSha256='e' * 64,
                                checkpointRegionBytes=214803, autosave=['OFF', 'OFF'], policy='fixed',
                                checkpoint=dict(interval=5, cap=4, leadTicks=9, eligibleBefore=10, eligibleDuring=50))
+        return fixed
+
+    def test_tick_budget_comparison_checks_actual_work_and_order(self):
+        fixed = self.fixed_report()
+        tick = deepcopy(fixed)
+        baseline = 'windows=2 deferred=1 catchup=0 scans=2 saves=1 overruns=1 peakDelay=1 workNs=100'
+        final = 'windows=8 deferred=2 catchup=1 scans=7 saves=4 overruns=2 peakDelay=20 workNs=500'
+        tick['sample'].update(autosave=[baseline, final], policy='tick')
+        trials = [fixed, tick, tick, fixed, fixed, tick]
+        summary = mounted_summary.autosave_rounds(trials)
+        self.assertFalse(summary['automaticEnable'])
+        self.assertEqual(summary['comparison']['pairsPassed'], 0)
+        self.assertEqual(summary['runs'][1]['counters'], dict(windows=6, deferred=1, catchup=1, scans=5,
+                                                             saves=3, overruns=1, peakDelaySinceBoot=20, workNs=400))
+        for bad in [trials[:4], [fixed, tick] * 3, trials[:-1] + [fixed]]:
+            with self.assertRaises(ValueError):
+                mounted_summary.autosave_rounds(bad)
+        for invalid in ['OFF', baseline, final.replace('scans=7', 'scans=3'), final.replace('saves=4', 'saves=1'),
+                        final.replace('peakDelay=20', 'peakDelay=19'), final.replace('workNs=500', 'workNs=5')]:
+            tick['sample']['autosave'][1] = invalid
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize([fixed, tick], autosave=True)
+        with self.assertRaisesRegex(ValueError, 'choose one'):
+            storage.compare.Server(None, None, 'DEFAULT', adaptive=True, tick_budget=True)
+
+    def test_autosave_requires_effective_policy_and_consistent_counters(self):
+        fixed = self.fixed_report()
         adaptive = deepcopy(fixed)
         baseline = 'decisions=3 limited=1 catchup=0 tickBusy=0 ioBusy=1 cpuBusy=0 peakTasks=5 peakDelay=0 cap=2'
         final = 'decisions=8 limited=3 catchup=1 tickBusy=1 ioBusy=2 cpuBusy=0 peakTasks=6 peakDelay=22 cap=4'

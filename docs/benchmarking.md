@@ -359,6 +359,26 @@ Both policies request a five-tick interval and a cap of four chunks. The harness
 
 See the [autosave experiment](adaptive-autosave.md) for interpretation and limits.
 
+### Compare fixed and tick budget autosave
+
+Use patch 0027 and the same isolated [checkpoint setup](#measure-incremental-saves-before-a-checkpoint). Prepare six fresh Btrfs fixtures with `compress=zstd:-1`. Run the following in Bash. Keep the same server JAR, MCProbe, seed, JVM and resource limits throughout.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d)
+runs=(fixed1 tick1 tick2 fixed2 fixed3 tick3)
+for run in "${runs[@]}"; do
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" "$jar" \
+    "$root/$run" --codec deflate --level zstd:-1 --windows 3 --checkpoint spread \
+    --autosave "${run%?}" --output "$out/$run.json"
+done
+python3 tools/benchmark/mounted_summary.py --tick-rounds "$out"/{fixed1,tick1,tick2,fixed2,fixed3,tick3}.json
+```
+
+The runner enables `-Darmoramc.tickBudgetAutosave=true` only in the tick candidate. Compare command time, p99, ticks over budget, worst stalls and CPU together. The [scheduler notes](tick-autosave.md) explain the counters. The paired timing check only screens for a faster save total and at most 2% p99 regression. A pass cannot change the default.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

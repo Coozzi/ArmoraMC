@@ -47,10 +47,8 @@ python3 tools/benchmark/mounted_summary.py --autosave "$reports"/{adaptive2,fixe
 
 Both adaptive runs limited the cap in 24 of 463 decisions each. CPU pressure was present at 20 decisions and chunk I/O pressure at two in each run. The moving mean never crossed the tick threshold, even though individual ticks exceeded 50 ms. Catch-up applied twice in the first run and once in the second. These counters cover the period from after chunk generation through the final status query, including preparation and warmup. They do not locate the individual limited ticks within the timed windows.
 
-## Next experiment: use the current tick deadline
+## Follow-up experiment using the current tick deadline
 
 In the pinned server, `ChunkMap.processUnloads` calls `ChunkHolderManager.autoSave()` during world processing. Other worlds, player saves and end-of-tick callbacks can still be pending. `ServerLevel.saveIncrementally` explicitly leaves chunk autosaving to this earlier call. `NewChunkHolder.saveChunk` takes a snapshot before submitting serialization to the worker. Moving that snapshot to a background thread would change the ownership of live world data.
 
-A proposed alternative would collect due work during world processing and spend a small **shared** slice of remaining tick time on the main thread after ordinary world work. Use the scheduled deadline from `MinecraftServer.getNextTickTime()` and its monotonic clock. Leave a reserve for later callbacks and scheduling jitter. Recheck time after each holder, count clean scans against the time budget, rotate worlds and keep each world's cap. Revalidate holder state after unloads. A single snapshot may overrun the deadline, so track actual overruns and estimate snapshot cost before admitting another. Maintain a separate overdue path even when consecutive ticks have no slack. Keep explicit flushes and shutdown unchanged.
-
-This is a proposal. Measure time remaining at the existing save point and near tick end, snapshot cost, overdue age, I/O backlog and CPU under a multi-world workload before moving the call. Check plugin event order and that an end-of-tick measurement includes all extra work.
+Patch 0027 implements a separate [tick budget experiment](tick-autosave.md). It moves ordinary incremental chunk saves to the end of world processing and gives all participating worlds a shared time budget.
