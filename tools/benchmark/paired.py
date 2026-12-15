@@ -97,7 +97,10 @@ def check_region_usage(row):
         raise ValueError('expected varied chunks without tracing')
     if row['round'] == 1 and row.get('reloadedBlocks') != 98688:
         raise ValueError('missing verified restart with default compression')
-    usage = row['regionUsage']
+    check_region_sizes(row['regionUsage'])
+
+
+def check_region_sizes(usage):
     sectors = usage['chunkSectors']
     if len(sectors) != 16 or any(type(n) is not int or not 1 <= n <= 255 for n in sectors):
         raise ValueError('invalid chunk sector count')

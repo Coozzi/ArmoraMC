@@ -59,6 +59,11 @@ jobs:
           javac -d .armora-stage-classes tools/benchmark/DeflateBench.java integration-tests/native/DeflateBenchChecks.java
           java -Xmx128m -cp .armora-stage-classes DeflateBenchChecks
 
+      - name: Check region sector estimates on disposable files
+        run: |
+          javac -d .armora-stage-classes tools/benchmark/RegionFootprint.java integration-tests/native/RegionFootprintChecks.java
+          java -Xmx96m -cp .armora-stage-classes RegionFootprintChecks
+
       - name: Install Zig 0.15.2
         run: python3 -m pip install ziglang==0.15.2
 

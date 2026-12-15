@@ -208,6 +208,44 @@ The `--trace` runs record a single 120-tick JFR storage window on varied chunks.
 
 The probe computes nearest-rank tick percentiles over all measured ticks in the sustained run. The summary also reports median save time per 12-save window, medians for the first and last fifths, and the largest end-of-window heap sample. That sample is not a process memory peak. The effective tick rate divides measured ticks by summed window durations. It excludes setup, reporting between windows and restart. Each worker setting contributes a single sustained JVM run. Consecutive windows share the same JVM and cannot count as independent pairs for activation.
 
+### Estimate sector use before changing compression
+
+Use JDK 25 and **copies of region files from a stopped test world**. Choose several representative regions, including dense builds. Run from the project root. The tool reads the files without opening a server. It prints aggregate counts only.
+
+```sh
+java -Xmx96m tools/benchmark/RegionFootprint.java /srv/mcserver-tests/snapshot/region/*.mca
+```
+
+Each occupied slot is decoded once. The tool recompresses the same bytes with the JDK default and level 1. Each estimate includes the five-byte chunk header and rounds each slot up to a 4,096-byte sector. For example, 4,091 compressed bytes fit in one sector and 4,092 need two. A positive `sectorDeltaBytes` means level 1 would need more space. Check `largerSlots` and `smallerSlots` for changes that cancel out in the total.
+
+The calculation excludes region headers, fragmentation, filesystem allocation and future edits. It cannot predict write latency or the exact size of a rewritten world. The tool stops on unsupported input, including external chunks, non-DEFLATE codecs, decoded payloads over 16 MiB and output requiring external storage. An incomplete or overlapping allocation also stops the run. A successful estimate says nothing about NBT semantics or crash recovery.
+
+### Compare compression under sustained saves
+
+Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.
+
+```sh
+set -e
+seed=/srv/mcserver-tests/java-seed
+jar=build/mcserver/server.jar
+out=$(mktemp -d)
+scratch=$(mktemp -d /srv/mcserver-tests/storage.XXXXXXXX)
+for round in 1 2 3 4
+do
+  python3 tools/benchmark/compression_soak.py "$seed" "$jar" \
+    --workers 1 --windows 50 --scratch "$scratch" \
+    --round "$round" --output "$out/round$round.json"
+done
+python3 tools/benchmark/compression_summary.py "$out"/round*.json
+rmdir "$scratch"
+```
+
+Rounds 1 and 3 run DEFAULT first. Rounds 2 and 4 run FAST first. Each setting gets a fresh JVM, a new seed copy, native OFF and no JFR trace. The runner checks the worker count, compression setting, region headers and decompression. After each run, another JVM reopens the saved world with default compression and verifies 98,688 positions. Both settings must finish before the pair is written.
+
+Choose 2–100 windows. At 50 windows, each JVM measures 600 forced saves over 6,000 ticks. The summary sums save time across windows and uses MCProbe's p99 over all measured ticks in that JVM. The four pairs are the independent comparisons. A pair passes if level 1 reduces save time and tick p99 rises by at most 2%. The overall timing rule also requires at least three passing pairs and the same conditions on the group medians. Review payload sizes and the worst ticks separately. The summary never enables an option.
+
+The summary rejects mismatched platforms, server, probe or seed digests, worker counts, durations, run order, traces and missing restart checks. It cannot detect a change of hardware or background load on the same platform. Use a new results directory for every experiment.
+
 ### Repeat the four worker and compression settings
 
 This experiment uses the same varied seed and 120-tick storage workload as the paired compression test. Each of the 16 trials starts a fresh JVM in a new disposable copy. Keep the CPU limit, available processors, I/O thread count and filesystem identical across all rounds. The runner checks the selected worker count, compression setting, specialized readout, normal flush polling and native OFF. It also checks the DEFLATE headers and allocation after shutdown. In round 1, it reopens each world with the default settings and verifies all 98,688 positions.

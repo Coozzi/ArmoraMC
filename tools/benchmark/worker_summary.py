@@ -21,11 +21,18 @@ def validate_report(report, *, allow_fast_trace=False):
     sample = report['sample']
     if sample.get('compression', 'DEFAULT') != ('FAST' if fast else 'DEFAULT'):
         raise ValueError('inconsistent worker compression setting')
+    if any(not re.fullmatch('[0-9a-f]{64}', report['sha256'][key]) for key in ('server', 'probe')):
+        raise ValueError('invalid SHA-256')
+    validate_sample(sample, trace=trace)
+    return sample['workers'], trace
+
+
+def validate_sample(sample, *, trace):
     workers = sample['workers']
     if type(workers) is not int or workers not in (1, 2):
         raise ValueError('invalid worker count')
-    if any(not re.fullmatch('[0-9a-f]{64}', report['sha256'][key]) for key in ('server', 'probe')):
-        raise ValueError('invalid SHA-256')
+    if not isinstance(sample.get('statusBeforeStorage'), dict):
+        raise ValueError('missing initial native status')
     paired.check_status('OFF', sample['status'], sample['statusBeforeStorage'])
     rows = sample['windows']
     if (trace and len(rows) != 1) or (not trace and not 2 <= len(rows) <= 100):
@@ -51,7 +58,6 @@ def validate_report(report, *, allow_fast_trace=False):
                 or not 0 <= t['overBudget'] <= t['count'] or not 0 < t['p95Ns'] <= t['p99Ns'] <= t['maxNs']
                 or t['maxNs'] != max(row['tickMaxNs'] for row in rows)):
             raise ValueError('invalid whole-run tick counters')
-    return workers, trace
 
 
 def summarize(reports):

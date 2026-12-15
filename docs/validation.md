@@ -1,5 +1,13 @@
 # ArmoraMC validation record
 
+## v0.5.0-alpha development
+
+The [Windows compression comparison](windows-compression-soak.md) exercises the published v0.4.0-alpha runtime with the new paired storage runner. The results cover restart integrity and local NVMe testing. Linux ARM64 performance on physical storage remains open. Native acceleration stays OFF and fast region compression remains opt-in.
+
+The [offline sector estimator](benchmarking.md#estimate-sector-use-before-changing-compression) processed 933 chunks from four copies of the synthetic overworld's region files. The files had identical SHA-256 hashes before and after inspection. The Java 25 regression check exercised a one-to-two-sector transition, overlapping and out-of-bounds allocations, an external chunk, truncated data, trailing data and a bad zlib header.
+
+Linux under WSL passed 64 benchmark and nine operations tests. On Windows 62 benchmark tests passed and two were skipped because the symlink and POSIX locking tests were unavailable.
+
 ## v0.4.0-alpha
 
 The [release manifest](../deployment/manifests/v0.4.0-alpha.json) pins the tested Paperclip JAR from runtime commit `47621d0`, the stripped ARM64 library and the default configuration. Later changes cover the probe, benchmarks, packaging and documentation. See the [release notes](releases/v0.4.0-alpha.md) for installation and the scope of the performance claims.

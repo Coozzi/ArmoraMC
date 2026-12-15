@@ -70,16 +70,12 @@ def record(server, workers, windows, *, fast=False):
     return sample
 
 
-def run(seed, jar, output, workers, windows, *, fast=False):
-    if fast and windows:
-        raise ValueError('fast compression is only available in the separate worker trace')
-    if windows != 0 and not 2 <= windows <= 100:
-        raise ValueError('expected 2 to 100 windows or a separate trace')
-    if output.exists():
-        raise ValueError('refusing to overwrite report')
-    compare.validate_seed(seed, require_native=False)
-    hashes = readout_compare.input_hashes(seed, jar)
-    with tempfile.TemporaryDirectory(prefix='armora-workers-') as tmp:
+def measure(seed, jar, workers, windows, *, fast=False, scratch=None):
+    """Measure a fresh seed copy. Reopen sustained runs with default compression."""
+    parent = Path(scratch or tempfile.gettempdir()).resolve(strict=True)
+    if seed.resolve() in (parent, *parent.parents):
+        raise ValueError('temporary copies must be outside the seed')
+    with tempfile.TemporaryDirectory(prefix='armora-workers-', dir=parent) as tmp:
         fixture = Path(tmp) / 'fixture'
         shutil.copytree(seed, fixture)
         server = compare.Server(jar, fixture, 'FAST' if fast else 'DEFAULT', workers=workers, stages=not windows)
@@ -91,6 +87,19 @@ def run(seed, jar, output, workers, windows, *, fast=False):
         sample['compression'] = 'FAST' if fast else 'DEFAULT'
         if windows:
             sample['reloadedBlocks'] = compare.verify_reload(jar, fixture, 'DEFAULT')
+    return sample
+
+
+def run(seed, jar, output, workers, windows, *, fast=False):
+    if fast and windows:
+        raise ValueError('use compression_soak.py for paired fast compression runs')
+    if windows != 0 and not 2 <= windows <= 100:
+        raise ValueError('expected 2 to 100 windows or a separate trace')
+    if output.exists():
+        raise ValueError('refusing to overwrite report')
+    compare.validate_seed(seed, require_native=False)
+    hashes = readout_compare.input_hashes(seed, jar)
+    sample = measure(seed, jar, workers, windows, fast=fast)
     if hashes != readout_compare.input_hashes(seed, jar):
         raise ValueError('artifacts changed during the run')
     schema = 'armoramc.fast-worker-trace.v1' if fast else ('armoramc.worker-soak.v1' if windows else 'armoramc.worker-trace.v1')
