@@ -32,9 +32,12 @@ def summarize_runs(reports):
             raise ValueError('inconsistent trace totals')
         stages = trace['stages']
         counts = stages['snapshot']['perSave']
-        key = (hashes, sample['variant'], counts)
+        position = sample.get('editPosition', 'boundary')  # Older v2 probes always edited the corner.
+        if position not in ('boundary', 'center'):
+            raise ValueError('unknown edit position')
+        key = (hashes, sample['variant'], position, counts)
         if baseline is not None and key != baseline:
-            raise ValueError('different artifacts, variants or task counts')
+            raise ValueError('different artifacts, variants, edit positions or task counts')
         baseline = key
         row = {'tasksPerStage': sum(counts), 'wallMs': totals['wallNs'] / 1e6,
                'flushWaitMs': totals['flushWaitNs'] / 1e6,

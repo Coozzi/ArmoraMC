@@ -48,12 +48,14 @@ def check_stages(trace):
             raise ValueError('DEFLATE duration exceeds encode stage')
 
 
-def run(seed, jar, output, mode='SPECIALIZED', reload_world=False, stages=False):
+def run(seed, jar, output, mode='SPECIALIZED', reload_world=False, stages=False, center=False, capture_region=None):
     if output.exists():
         raise ValueError('refusing to overwrite output')
+    if capture_region is not None and capture_region.resolve() == output.resolve():
+        raise ValueError('use different files for the trace and the disposable region')
     compare.validate_seed(seed, require_native=False)
     sample = compare.trial(mode, jar, seed, 'OFF', 1, split=True, trace_saves=True,
-                           reload_world=reload_world, stages=stages)
+                           reload_world=reload_world, stages=stages, center=center, capture_region=capture_region)
     totals = summarize(sample['trace'], sample['metrics']['saveNs'])
     if stages:
         check_stages(sample['trace'])
@@ -75,5 +77,9 @@ if __name__ == '__main__':
     parser.add_argument('--mode', choices=['SPECIALIZED', 'POLL', 'SIGNAL'], default='SPECIALIZED')
     parser.add_argument('--verify-reload', action='store_true', help='restart and check all 384 edited positions')
     parser.add_argument('--stages', action='store_true', help='collect queue, processing and DEFLATE times')
+    parser.add_argument('--center', action='store_true', help='move edits to local x,z = 8,8 instead of 0,0 (requires --stages)')
+    parser.add_argument('--capture-region', type=Path, help='save the synthetic region locally for DeflateBench')
     args = parser.parse_args()
-    run(args.seed, args.jar, args.output, args.mode, args.verify_reload, args.stages)
+    if args.center and not args.stages:
+        parser.error('--center requires --stages')
+    run(args.seed, args.jar, args.output, args.mode, args.verify_reload, args.stages, args.center, args.capture_region)

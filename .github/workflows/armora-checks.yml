@@ -46,6 +46,11 @@ jobs:
             java -Darmoramc.profileSaveStages="$enabled" -cp .armora-stage-classes org.mcserver.monitoring.SaveStageChecks
           done
 
+      - name: Verify DEFLATE comparison on synthetic region slots
+        run: |
+          javac -d .armora-stage-classes tools/benchmark/DeflateBench.java integration-tests/native/DeflateBenchChecks.java
+          java -Xmx128m -cp .armora-stage-classes DeflateBenchChecks
+
       - name: Install Zig 0.15.2
         run: python3 -m pip install ziglang==0.15.2
 

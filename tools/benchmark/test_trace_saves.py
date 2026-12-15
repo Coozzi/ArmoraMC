@@ -35,6 +35,8 @@ class TraceTests(unittest.TestCase):
             trace_saves.summarize(self.trace, 1100)
 
     def test_profile_cannot_enter_performance_gate(self):
+        with self.assertRaisesRegex(ValueError, 'center edits'):
+            compare.trial('POLL', Path('server.jar'), Path('seed'), 'OFF', 1, split=True, center=True)
         with self.assertRaisesRegex(ValueError, 'diagnostic trace'):
             compare.trial('POLL', Path('server.jar'), Path('seed'), 'OFF', 1, split=True, stages=True)
         for version in ('v1', 'v2'):
@@ -87,9 +89,33 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(result['deflatePercentOfEncode'], 37.5)
         self.assertEqual(result['tasksPerStage'], 192)
         for bad in [dict(run, probeSha256='1' * 64), dict(run, serverSha256='2' * 64),
-                    dict(run, sample=dict(sample, variant='SIGNAL')), dict(run, totals={})]:
+                    dict(run, sample=dict(sample, variant='SIGNAL')), dict(run, totals={}),
+                    dict(run, sample=dict(sample, editPosition='center')),
+                    dict(run, sample=dict(sample, editPosition='unknown'))]:
             with self.assertRaises(ValueError):
                 stage_summary.summarize_runs([run, bad])
+
+    def test_center_restart_checks_the_requested_positions(self):
+        with TemporaryDirectory() as tmp, mock.patch.object(compare, 'Server') as start:
+            server = start.return_value
+            server.wait.side_effect = ['MCProbe enabled', 'Done', 'RELOAD blocks=384']
+            self.assertEqual(compare.verify_reload(Path('server.jar'), Path(tmp), 'POLL', center=True), 384)
+            server.command.assert_called_once_with('mcprobe verify-storage center')
+            server.stop.assert_called_once()
+
+    def test_capture_requires_verified_restart_and_separate_new_destination(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / 'region.mca'
+            args = ('POLL', root / 'server.jar', root, 'OFF', 1)
+            with self.assertRaisesRegex(ValueError, 'region capture'):
+                compare.trial(*args, split=True, trace_saves=True, stages=True, capture_region=dest)
+            with self.assertRaisesRegex(ValueError, 'different files'):
+                trace_saves.run(root, root / 'server.jar', dest, stages=True, reload_world=True, capture_region=dest)
+            dest.write_bytes(b'preserve')
+            with self.assertRaisesRegex(ValueError, 'region capture'):
+                compare.trial(*args, split=True, trace_saves=True, stages=True, reload_world=True, capture_region=dest)
+            self.assertEqual(dest.read_bytes(), b'preserve')
 
     def test_restart_checks_all_positions_and_stops_the_server_on_failure(self):
         for result in ['RELOAD blocks=384', 'RELOAD blocks=382', 'RELOAD failed: incorrect blocks']:

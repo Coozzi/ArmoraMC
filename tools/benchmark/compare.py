@@ -194,14 +194,14 @@ def jar_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def verify_reload(jar: Path, fixture: Path, label: str) -> int:
+def verify_reload(jar: Path, fixture: Path, label: str, *, center=False) -> int:
     # Restore the exact loopback test settings after the first JVM has stopped.
     shutil.copyfile(PROPERTIES, fixture / 'server.properties')
     server = Server(jar, fixture, label)
     try:
         server.wait(r'Enabling MCProbe v1\.0\b', 300)
         server.wait(r'Done \(', 180)
-        server.command('mcprobe verify-storage')
+        server.command('mcprobe verify-storage center' if center else 'mcprobe verify-storage')
         result = server.wait(r'RELOAD (?:blocks=|failed)', 120)
         if not result.endswith('RELOAD blocks=384'):
             raise ValueError('world reload verification failed: ' + result)
@@ -211,9 +211,14 @@ def verify_reload(jar: Path, fixture: Path, label: str) -> int:
 
 
 def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split: bool = False,
-          *, trace_saves: bool = False, reload_world: bool = False, stages: bool = False) -> dict:
+          *, trace_saves: bool = False, reload_world: bool = False, stages: bool = False,
+          center: bool = False, capture_region: Path | None = None) -> dict:
     control = label in ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL')
-    if stages and not trace_saves:
+    if capture_region is not None and (not stages or not reload_world or capture_region.exists()):
+        raise ValueError('region capture requires stages, verified reload and a new output path')
+    if center and not stages:
+        raise ValueError('center edits require a save-stage diagnostic')
+    if stages and (not trace_saves or not split):
         raise ValueError('stage events require a diagnostic trace')
     if reload_world and not trace_saves:
         raise ValueError('reload checks belong to a separate diagnostic')
@@ -251,8 +256,11 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                 server.command('mcprobe generate')
                 generate = collect_split_profile(server, 'generate', generate_start)
                 after_generate = len(server.all_lines)
-                server.command('mcprobe storage trace' if trace_saves else 'mcprobe storage')
-                server.wait(r'STORAGE_READY', 180)
+                command = 'mcprobe storage trace' if trace_saves else 'mcprobe storage'
+                server.command(command + (' center' if center else ''))
+                ready = server.wait(r'STORAGE_READY', 180)
+                if stages and not ready.endswith('STORAGE_READY offset=' + ('8' if center else '0')):
+                    raise ValueError('probe did not confirm the requested edit position')
                 storage_start = len(server.all_lines)
                 setup_saves = sum(bool(re.search(r'Saved the game', item))
                                   for item in server.all_lines[after_generate:storage_start])
@@ -282,6 +290,8 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
             if split:
                 sample['phaseMetrics'] = {'generate': generate, 'storage': storage}
                 sample['statusBeforeStorage'] = status_before
+                if stages:
+                    sample['editPosition'] = 'center' if center else 'boundary'
                 if trace_saves:
                     records = [line.split('SAVE_TRACE ', 1)[1] for line in server.all_lines[storage_start:]
                                if 'SAVE_TRACE ' in line]
@@ -290,7 +300,12 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                     sample['trace'] = json.loads(records[0])
             server.stop()
             if reload_world:
-                sample['reloadedBlocks'] = verify_reload(jar, fixture, label)
+                sample['reloadedBlocks'] = verify_reload(jar, fixture, label, center=center)
+            if capture_region is not None:
+                # MCProbe generates a fresh 4x4 square starting at (1600, 1600).
+                region = fixture / 'world/dimensions/minecraft/overworld/region/r.50.50.mca'
+                with region.open('rb') as src, capture_region.open('xb') as dst:
+                    shutil.copyfileobj(src, dst)
             return sample
         except Exception as exc:
             tail = server.all_lines[-10:]

@@ -123,6 +123,42 @@ The queue timer starts at submission and ends when the worker starts the measure
 
 The summary takes the median of each per-run statistic, including the nearest-rank percentiles and ratios. It checks the server and probe hashes, variant, native OFF counters, save durations and per-window task counts across reports. Run on the same machine with the same seed and limits. Those conditions cannot be inferred from the reports. Queue waits overlap across pending tasks, and workers run while the server thread waits. Never add these totals to estimate command latency.
 
+### Compare edit positions and compression
+
+Use the current MCProbe with a fresh disposable Java-only seed. The default offsets are (0,0) and (0,1) within each chunk. `--center` uses (8,8) and (8,9). The tool checks the reported offset and uses the same coordinates for reload verification. Compare the positions separately. Historical v2 reports without a position used the boundary.
+
+```sh
+seed=/srv/mcserver-tests/java-seed
+jar=build/mcserver/server.jar
+for run in 1 2 3 4
+do
+  position= reload=
+  case $run in 2|3) position=--center ;; esac
+  case $run in 1|2) reload=--verify-reload ;; esac
+  python3 tools/benchmark/trace_saves.py "$seed" "$jar" --mode POLL --stages \
+    $position $reload --output "position-$run.json" || exit 1
+done
+python3 tools/benchmark/stage_summary.py position-1.json position-4.json
+python3 tools/benchmark/stage_summary.py position-2.json position-3.json
+```
+
+For an offline compression comparison, capture a separate synthetic region in a private scratch directory. Capture requires a clean stop and successful restart verification. Keep the region local and out of version control. The bench expects the probe's 4×4 square in region 50,50 with inline DEFLATE data. Only use disposable synthetic worlds.
+
+```sh
+scratch=$(mktemp -d) || exit 1
+python3 tools/benchmark/trace_saves.py "$seed" "$jar" --mode POLL --stages --verify-reload \
+  --output "$scratch/capture.json" --capture-region "$scratch/chunks.mca" || exit 1
+javac -d "$scratch" tools/benchmark/DeflateBench.java || exit 1
+for run in 1 2 3
+do
+  java -Xms64m -Xmx128m -XX:ActiveProcessorCount=1 -cp "$scratch" DeflateBench \
+    "$scratch/chunks.mca" > "$scratch/bench$run.json" || exit 1
+done
+python3 tools/benchmark/deflate_summary.py "$scratch"/bench*.json
+```
+
+The [ARM64 report](arm64-deflate.md) describes the measurements. To reproduce the published summary, run `python3 tools/benchmark/deflate_summary.py docs/results/arm64-deflate-*.json`. The CLI checks the input digest and sizes across JVMs. Use separate JVM launches for each input file.
+
 ## Java readout microbenchmark
 
 Run in a fresh disposable directory on Linux with the tested JAR and its Minecraft cache. Set `REPO` to the absolute source checkout. Paperclip extracts the runtime classpath with the following commands.

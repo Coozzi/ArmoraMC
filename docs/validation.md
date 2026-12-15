@@ -2,6 +2,8 @@
 
 ## v0.4.0-alpha development
 
+The [edit position and DEFLATE experiments](arm64-deflate.md) used the same runtime with a new MCProbe. Both edit positions passed clean restart checks on Windows and ARM64. The separate Java benchmark checked compression round trips and reuse equivalence on 16 synthetic chunks. Linux passed 41 benchmark and nine operations tests. Windows passed 39 benchmark tests with two skips and the standalone synthetic region check. No server setting changed.
+
 Runtime `079e28b` adds opt-in save stage events. The Paperclip JAR has SHA-256 `ccab5151f294174ed9f11559be6f8c8b04e76ffd29540aa8bb417a71feb47506`. The [ARM64 save stage report](arm64-save-stages.md) covers three independent diagnostics with native acceleration OFF.
 
 - The offline Gradle build passed. Reapplying patch 0025 to its parent reproduced all three built sources. With stage profiling both disabled and enabled, the standalone JDK 25 test checked byte-identical DEFLATE output, recording counts and cleanup.

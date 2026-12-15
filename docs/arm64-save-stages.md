@@ -35,9 +35,11 @@ Each cell is the median of three per-run statistics in milliseconds. The last co
 
 DEFLATE stream writes and finalization took 129.44, 234.81 and 189.59 ms within encoding. The corresponding shares were 49.6%, 60.3% and 71.5%. The median share of 60.3% is computed from those three ratios. This timer includes any preemption and output buffering during the calls.
 
-## Next experiment
+## Follow-up
 
-Serialization queue p95 ranged from 46.32 to 107.26 ms. The one-CPU limit and bursts of queued work could both contribute. First compare the current boundary edits with edits in the center of each chunk, counting tasks at every save. Then test whether queue delays persist with more worker capacity on dedicated hardware. Measure any proposed change separately with JFR disabled and the paired save and tick p99 checks. This sample cannot establish physical disk latency, production TPS or a benefit from Zig.
+The [edit position and compression experiments](arm64-deflate.md) reproduced the task counts at both positions and measured the size cost of level 1 compression.
+
+Serialization queue p95 ranged from 46.32 to 107.26 ms. The one-CPU limit and bursts of queued work could both contribute. Test whether queue delays persist with more worker capacity on dedicated hardware. Measure any proposed change separately with JFR disabled and the paired save and tick p99 checks. This sample cannot establish physical disk latency, production TPS or a benefit from Zig.
 
 To recompute the medians from the repository root, run
 

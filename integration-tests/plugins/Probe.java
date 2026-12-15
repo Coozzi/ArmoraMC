@@ -69,7 +69,9 @@ public final class Probe extends JavaPlugin implements Listener {
                 return true;
             }
             var world = Bukkit.getWorlds().getFirst();
-            if (args.length == 1 && args[0].equals("verify-storage")) {
+            boolean center = args.length == 2 && args[1].equals("center");
+            if ((args.length == 1 || center) && args[0].equals("verify-storage")) {
+                int offset = center ? 8 : 0;
                 if (profile != null || generateComplete || storageComplete)
                     throw new IllegalStateException("Verification requires a restarted fixture");
                 int checked = 0;
@@ -81,8 +83,9 @@ public final class Probe extends JavaPlugin implements Listener {
                         }
                         for (int layer = 0; layer < 12; layer++) {
                             int y = 112 + 16 * layer;
-                            if (world.getBlockAt(cx * 16, y, cz * 16).getType() != Material.AIR
-                                    || world.getBlockAt(cx * 16, y, cz * 16 + 1).getType() != Material.STONE) {
+                            int x = cx * 16 + offset, z = cz * 16 + offset;
+                            if (world.getBlockAt(x, y, z).getType() != Material.AIR
+                                    || world.getBlockAt(x, y, z + 1).getType() != Material.STONE) {
                                 getLogger().severe("RELOAD failed: incorrect blocks at " + cx + "," + y + "," + cz);
                                 return true;
                             }
@@ -107,11 +110,13 @@ public final class Probe extends JavaPlugin implements Listener {
                 profile.start();
                 return true;
             }
-            boolean traceSaves = args.length == 2 && args[0].equals("storage") && args[1].equals("trace");
+            boolean centerTrace = args.length == 3 && args[2].equals("center");
+            boolean traceSaves = (args.length == 2 || centerTrace) && args[0].equals("storage") && args[1].equals("trace");
             if (traceSaves || (args.length == 1 && args[0].equals("storage"))) {
                 if (profile != null || !generateComplete || storageComplete)
                     throw new IllegalStateException("Storage requires a completed generate run and may run only once");
                 profile = new ProfileRun(world, RunKind.STORAGE);
+                if (centerTrace) profile.editOffset = 8;
                 if (traceSaves) profile.trace = new SaveTrace();
                 profile.start();
                 return true;
@@ -165,6 +170,7 @@ public final class Probe extends JavaPlugin implements Listener {
     private final class ProfileRun {
         private static final int WARMUP_TICKS = 100;
         private static final int MEASURED_TICKS = 120;
+        private int editOffset;
         private final RunKind kind;
         private final org.bukkit.World world;
         private final long[] tickNs = new long[MEASURED_TICKS];
@@ -209,7 +215,7 @@ public final class Probe extends JavaPlugin implements Listener {
                                 return;
                             }
                         }
-                        getLogger().info("STORAGE_READY");
+                        getLogger().info("STORAGE_READY offset=" + editOffset);
                     }
                     if (kind == RunKind.GENERATE && warmup == WARMUP_TICKS - 1) {
                         for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
@@ -312,8 +318,8 @@ public final class Probe extends JavaPlugin implements Listener {
                 int y = 112 + 16 * (step / 10);
                 for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
                     for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
-                        int x = cx * 16;
-                        int z = cz * 16;
+                        int x = cx * 16 + editOffset;
+                        int z = cz * 16 + editOffset;
                         world.getBlockAt(x, y, z).setType(Material.GOLD_BLOCK, false);
                         world.getBlockAt(x, y, z).setType(Material.AIR, false);
                         world.getBlockAt(x, y, z + 1).setType(Material.STONE, false);
