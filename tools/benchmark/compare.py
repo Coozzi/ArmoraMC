@@ -17,9 +17,13 @@ import time
 from queue import Queue, Empty
 
 if __package__:
-    from . import paired
+    from . import paired, region_usage
 else:
     import paired
+    import region_usage
+
+DEFLATE_LABELS = ('DEFAULT', 'FAST')
+JAVA_CONTROLS = ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL') + DEFLATE_LABELS
 
 REPO = Path(__file__).resolve().parents[2]
 PROPERTIES = REPO / 'integration-tests' / 'server.properties'
@@ -119,7 +123,8 @@ class Server:
             args.append('-Darmoramc.profileSaveStages=true')
         if mode == 'NATIVE':
             args.append('-Dmcserver.approved=true')
-        if mode in ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL'):
+        if mode in JAVA_CONTROLS:
+            args.append('-Darmoramc.fastRegionDeflate=' + str(mode == 'FAST').lower())
             args.append('-Darmoramc.disableUniformReadout=' + ('true' if mode == 'GENERAL' else 'false'))
             args.append('-Darmoramc.signalRegionFlush=' + ('true' if mode == 'SIGNAL' else 'false'))
         args += ['-jar', str(jar.resolve()), '--nogui']
@@ -194,18 +199,29 @@ def jar_hash(path: Path) -> str:
     return h.hexdigest()
 
 
+def check_deflate(server, fast):
+    server.command('mcprobe deflatemode')
+    actual = server.wait(r'DEFLATE_MODE (?:fast=(?:true|false)|unavailable)', 20)
+    if not actual.endswith('DEFLATE_MODE fast=' + str(fast).lower()):
+        raise ValueError('region compression setting not confirmed: ' + actual)
+
+
 def verify_reload(jar: Path, fixture: Path, label: str, *, center=False) -> int:
     # Restore the exact loopback test settings after the first JVM has stopped.
     shutil.copyfile(PROPERTIES, fixture / 'server.properties')
-    server = Server(jar, fixture, label)
+    varied = label in DEFLATE_LABELS
+    server = Server(jar, fixture, 'DEFAULT' if varied else label)
     try:
         server.wait(r'Enabling MCProbe v1\.0\b', 300)
         server.wait(r'Done \(', 180)
-        server.command('mcprobe verify-storage center' if center else 'mcprobe verify-storage')
+        if varied:
+            check_deflate(server, False)
+        server.command('mcprobe verify-storage' + (' varied' if varied else ' center' if center else ''))
+        expected = 98688 if varied else 384
         result = server.wait(r'RELOAD (?:blocks=|failed)', 120)
-        if not result.endswith('RELOAD blocks=384'):
+        if not result.endswith(f'RELOAD blocks={expected}'):
             raise ValueError('world reload verification failed: ' + result)
-        return 384
+        return expected
     finally:
         server.stop()
 
@@ -213,7 +229,10 @@ def verify_reload(jar: Path, fixture: Path, label: str, *, center=False) -> int:
 def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split: bool = False,
           *, trace_saves: bool = False, reload_world: bool = False, stages: bool = False,
           center: bool = False, capture_region: Path | None = None) -> dict:
-    control = label in ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL')
+    control = label in JAVA_CONTROLS
+    compression = label in DEFLATE_LABELS
+    if compression and (not split or trace_saves or expected != 'OFF'):
+        raise ValueError('compression trials require split timing with native OFF and no tracing')
     if capture_region is not None and (not stages or not reload_world or capture_region.exists()):
         raise ValueError('region capture requires stages, verified reload and a new output path')
     if center and not stages:
@@ -245,11 +264,13 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                 actual = server.wait(r'READOUT (?:specialized=(?:true|false)|unavailable)', 20)
                 if 'READOUT specialized=' + str(label != 'GENERAL').lower() not in actual:
                     raise ValueError('Java readout setting not confirmed: ' + actual)
-                if label in ('POLL', 'SIGNAL'):
+                if label in ('POLL', 'SIGNAL') or compression:
                     server.command('mcprobe flushmode')
                     flush = server.wait(r'FLUSH_MODE (?:signal=(?:true|false)|unavailable)', 20)
                     if 'FLUSH_MODE signal=' + str(label == 'SIGNAL').lower() not in flush:
                         raise ValueError('region flush setting not confirmed: ' + flush)
+                if compression:
+                    check_deflate(server, label == 'FAST')
             started = time.monotonic()
             if split:
                 generate_start = len(server.all_lines)
@@ -257,8 +278,10 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                 generate = collect_split_profile(server, 'generate', generate_start)
                 after_generate = len(server.all_lines)
                 command = 'mcprobe storage trace' if trace_saves else 'mcprobe storage'
-                server.command(command + (' center' if center else ''))
+                server.command(command + (' varied' if compression else ' center' if center else ''))
                 ready = server.wait(r'STORAGE_READY', 180)
+                if compression and not ready.endswith('STORAGE_READY offset=0 varied=98304'):
+                    raise ValueError('varied workload not confirmed')
                 if stages and not ready.endswith('STORAGE_READY offset=' + ('8' if center else '0')):
                     raise ValueError('probe did not confirm the requested edit position')
                 storage_start = len(server.all_lines)
@@ -299,7 +322,10 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                         raise ValueError('expected one save trace from MCProbe')
                     sample['trace'] = json.loads(records[0])
             server.stop()
-            if reload_world:
+            if compression:
+                sample['regionUsage'] = region_usage.measure(fixture / 'world', label == 'FAST')
+                sample['preparedBlocks'] = 98304
+            if reload_world or (compression and round_no == 1):
                 sample['reloadedBlocks'] = verify_reload(jar, fixture, label, center=center)
             if capture_region is not None:
                 # MCProbe generates a fresh 4x4 square starting at (1600, 1600).

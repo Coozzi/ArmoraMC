@@ -92,6 +92,26 @@ def summarize(samples, baseline='OFF', candidate='NATIVE'):
     }
 
 
+def check_region_usage(row):
+    if row.get('preparedBlocks') != 98304 or 'trace' in row:
+        raise ValueError('expected varied chunks without tracing')
+    if row['round'] == 1 and row.get('reloadedBlocks') != 98688:
+        raise ValueError('missing verified restart with default compression')
+    usage = row['regionUsage']
+    sectors = usage['chunkSectors']
+    if len(sectors) != 16 or any(type(n) is not int or not 1 <= n <= 255 for n in sectors):
+        raise ValueError('invalid chunk sector count')
+    for field in ('payloadBytes', 'regionBytes', 'worldBytes', 'worldAllocatedBytes'):
+        value = usage[field]
+        if field == 'worldAllocatedBytes' and value is None:
+            continue  # st_blocks is not available on Windows.
+        if type(value) is not int or value <= 0:
+            raise ValueError('invalid byte counter')
+    if (usage['payloadBytes'] + 5 * 16 > sum(sectors) * 4096
+            or not (2 + sum(sectors)) * 4096 <= usage['regionBytes'] <= usage['worldBytes']):
+        raise ValueError('inconsistent region sizes')
+
+
 def analyze(report):
     schema = report['schema']
     labels = {
@@ -100,10 +120,12 @@ def analyze(report):
         'mcserver.compare.v0.4.0-alpha': ('OFF', 'NATIVE'),
         'armoramc.readout.server.v1': ('GENERAL', 'SPECIALIZED'),
         'armoramc.flush.server.v1': ('POLL', 'SIGNAL'),
+        'armoramc.deflate.server.v1': ('DEFAULT', 'FAST'),
     }
     if schema not in labels:
         raise ValueError('unknown comparison schema')
-    control = schema in ('armoramc.readout.server.v1', 'armoramc.flush.server.v1')
+    compression = schema == 'armoramc.deflate.server.v1'
+    control = compression or schema in ('armoramc.readout.server.v1', 'armoramc.flush.server.v1')
     if control and (report['rounds'] < 4 or report['rounds'] % 2):
         raise ValueError('Java controls require complete, balanced rounds')
     split = schema != 'mcserver.compare.v0.2.0-alpha'
@@ -116,6 +138,8 @@ def analyze(report):
         if type(report['rounds']) is not int or len(rows) != report['rounds']:
             raise ValueError('unexpected round count')
         for row in rows:
+            if compression:
+                check_region_usage(row)
             if control:
                 first = labels[schema][0 if row['round'] % 2 else 1]
                 if row['position'] != (1 if label == first else 2):
@@ -132,7 +156,18 @@ def analyze(report):
                 g = row['phaseMetrics']['generate']
                 if (g['ticks'], g['chunks'], g['saves'], g['editNs'], g['saveNs']) != (120, 16, 0, 0, 0) or g['genNs'] <= 0:
                     raise ValueError('wrong generation workload')
-    return summarize(report['samples'], *labels[schema])
+    result = summarize(report['samples'], *labels[schema])
+    if compression:
+        result['sizeMedians'] = {}
+        for label in labels[schema]:
+            sizes = [r['regionUsage'] for r in report['samples'][label]]
+            stats = {'chunkSectors': median(sum(u['chunkSectors']) for u in sizes)}
+            for key in ('payloadBytes', 'regionBytes', 'worldBytes', 'worldAllocatedBytes'):
+                values = [u[key] for u in sizes]
+                stats[key] = None if None in values else median(values)
+            result['sizeMedians'][label] = stats
+        result['automaticEnable'] = False
+    return result
 
 
 if __name__ == '__main__':

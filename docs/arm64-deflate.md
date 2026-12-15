@@ -1,8 +1,39 @@
 # Chunk edit position and DEFLATE on ARM64
 
-Moving the edits to the center of each chunk left the save task counts unchanged. Level 1 compression took 68.5% less time in the standalone test and produced 49.9% more compressed bytes. Keep the server's current DEFLATE settings and native acceleration OFF pending whole-server measurements.
+Level 1 reduced the median paired save time by 22.9% on the varied workload. Only two of four pairs passed both timing checks. Keep the [level 1 option](architecture.md#experimental-region-compression) disabled by default. Native acceleration stayed OFF throughout.
 
 [Procedure](benchmarking.md#compare-edit-positions-and-compression) · [Previous stage diagnostics](arm64-save-stages.md) · [Validation](validation.md)
+
+## Paired server trials on varied chunks
+
+[Aggregate measurements](results/arm64-deflate-server.json) · [Reproduction steps](benchmarking.md#compare-region-compression-on-the-server)
+
+Runtime `47621d0` used the same JAR for DEFAULT and FAST. Each fresh JVM started with a copy of the same flat seed. MCProbe prepared 98,304 blocks using eight materials in 16 chunks, then ran a setup flush and a 100-tick warmup. Each save column sums 12 synchronous forced saves. Tick p99 covers the 120-tick storage window. All times are in milliseconds.
+
+| Pair | First | Default saves | Fast saves | Change | Default p99 | Fast p99 | Change | Both passed |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | Default | 662.64 | 558.17 | −15.8% | 62.92 | 66.32 | +5.4% | No |
+| 2 | Fast | 586.56 | 598.64 | +2.1% | 73.11 | 60.43 | −17.3% | No |
+| 3 | Default | 821.52 | 545.50 | −33.6% | 99.25 | 83.37 | −16.0% | Yes |
+| 4 | Fast | 889.58 | 622.92 | −30.0% | 108.73 | 82.07 | −24.5% | Yes |
+
+The medians of the four paired percentage changes were −22.9% for saves and −16.7% for tick p99. The separate group medians were 742.08 vs 578.41 ms for saves and 86.18 vs 74.20 ms for tick p99. The rule requires shorter saves and at most 2% p99 regression for the group medians and a strict majority of pairs. Pair 1 missed the latency threshold and pair 2 missed the save target. Four short pairs leave considerable uncertainty about performance under sustained load.
+
+| Median size after clean shutdown | Default | Fast |
+|---|---:|---:|
+| Compressed bytes in 16 edited slots | 57,399.5 | 66,054 |
+| Allocated 4 KiB sectors in those slots | 24 | 24 |
+| Target region file length in bytes | 1,224,704 | 1,224,704 |
+| Total logical world file bytes | 12,040,825.5 | 12,040,827.5 |
+| World file allocation in bytes on tmpfs | 12,234,752 | 12,234,752 |
+
+The median compressed payload grew by 15.1%. All eight trials used the same number of sectors for the 16 edited slots and the same filesystem allocation for the world files. The extra compressed bytes fit into existing sectors on this sample. Larger or different worlds can cross sector boundaries. Half-byte medians come from averaging the middle two measurements.
+
+The runner verified the selected setting and checked the DEFLATE header, sector bounds and decompression of all 16 slots after each shutdown. Both worlds in pair 1 reopened under DEFAULT and passed checks at all 98,688 positions. This checks switching back after a clean shutdown. No crash recovery was attempted.
+
+The ARM64 Linux VM ran OpenJDK 25 with a one-CPU quota and 512–2,150 MiB Java heap in a low-priority container with a 6 GB cap, no swap and loopback networking. Peak container memory was 1,002.8 MiB with zero OOM kills. Each run used specialized readout, normal polling, no stage recording and MCProbe as the only plugin. There were no players or native calls. Pair 2 DEFAULT recorded 1,973 eligible repacks during storage and each other run recorded 1,974. These tmpfs trials do not establish physical disk latency or production TPS.
+
+Recompute the result with `python3 tools/benchmark/paired.py docs/results/arm64-deflate-server.json`.
 
 ## Does edit position explain the extra tasks?
 
@@ -34,4 +65,4 @@ Each JVM rotated the four modes through four warmup and eight measured rounds. E
 
 Each compressed chunk still fits in one 4 KiB sector including its five-byte header. The sector count excludes the region header, other chunks and allocation history. Larger or more varied chunks may cross sector boundaries. The benchmark includes stream construction, buffered writes, closing and copying the output. It excludes tag serialization, scheduling, file writes and ticks.
 
-The small reset result gives little reason to add a pool. The next candidate is level 1 with a fresh compressor. Compare it on a varied synthetic corpus and check allocated sectors, paired end-to-end saves, tick p99 and restart behavior before considering a server default. The server JAR in these trials always used its existing compression level.
+The small reset result gave little reason to add a pool. The follow-up server trials above use a fresh compressor for each write. The earlier position tests and the server that produced the offline input used the original compression level.

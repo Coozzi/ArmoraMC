@@ -54,10 +54,16 @@ When enabled, a full flush waits on a per-controller monitor while the existing 
 
 See [profiling and verification](benchmarking.md#diagnose-region-flush-waits) before evaluating this option.
 
+## Experimental region compression
+
+Feature patch 0025 routes region DEFLATE output through `SaveStage.deflater`. With the default settings, the factory returns the original JDK stream. For a disposable test, add `-Darmoramc.fastRegionDeflate=true` before `-jar`. The option selects JDK level 1 for new DEFLATE region writes, including any entity and POI files that use that codec. It leaves the compression identifier, reader, other region codecs and network compression unchanged. It works with native acceleration OFF. Recording JFR stage timings is optional.
+
+Remove the option and restart to restore the default for subsequent writes. Existing chunks keep their current representation until rewritten. No conversion pass runs. Faster compression can increase storage and I/O demand. Compare the [paired server measurements](benchmarking.md#compare-region-compression-on-the-server) on a disposable copy first.
+
 ## Updating Upstream
 
 1. Merge upstream changes in a separate branch and review `paperCommit` in `gradle.properties` alongside the baseline version.
-2. Check Minecraft patches 0022–0024 in `purpur-server/minecraft-patches/features` and Paper patch 0005 in `purpur-server/paper-patches/features` at their call sites. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
+2. Check Minecraft patches 0022–0025 in `purpur-server/minecraft-patches/features` and Paper patch 0005 in `purpur-server/paper-patches/features` at their call sites. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
 3. Run `applyAllPatches` again. Changes made only in generated paths such as `paper-server` and `purpur-server/src/minecraft` will not be retained.
 4. Repeat validation starting with Java-only checks. Do not reuse native-enablement approval from a previous release.
 

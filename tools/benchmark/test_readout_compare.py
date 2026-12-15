@@ -14,13 +14,14 @@ import readout_compare
 
 class ReadoutComparisonTests(unittest.TestCase):
     def test_jvm_switches_keep_native_off(self):
-        for label in ['GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL']:
+        for label in ['GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL', 'DEFAULT', 'FAST']:
             with mock.patch.object(compare.subprocess, 'Popen') as launch, mock.patch.object(compare.threading, 'Thread'):
                 compare.Server(Path('armora.jar'), Path('.'), label)
             args = launch.call_args[0][0]
             flags = args[:args.index('-jar')]
             self.assertIn('-Darmoramc.disableUniformReadout=' + str(label == 'GENERAL').lower(), flags)
             self.assertIn('-Darmoramc.signalRegionFlush=' + str(label == 'SIGNAL').lower(), flags)
+            self.assertIn('-Darmoramc.fastRegionDeflate=' + str(label == 'FAST').lower(), flags)
             self.assertNotIn('-Dmcserver.approved=true', args)
 
     def test_unconfirmed_server_setting_aborts_before_measurement(self):

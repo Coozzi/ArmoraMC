@@ -159,6 +159,31 @@ python3 tools/benchmark/deflate_summary.py "$scratch"/bench*.json
 
 The [ARM64 report](arm64-deflate.md) describes the measurements. To reproduce the published summary, run `python3 tools/benchmark/deflate_summary.py docs/results/arm64-deflate-*.json`. The CLI checks the input digest and sizes across JVMs. Use separate JVM launches for each input file.
 
+### Compare region compression on the server
+
+Build the current development JAR and MCProbe. Use the disposable Java-only seed. Each trial starts a fresh JVM and a separate world copy. Use the same clock, filesystem, JVM and CPU limits throughout. Avoid other JVM option overrides.
+
+```sh
+python3 tools/benchmark/readout_compare.py /srv/mcserver-tests/java-seed build/mcserver/server.jar \
+  --deflate --rounds 4 --output deflate-server.json
+python3 tools/benchmark/paired.py deflate-server.json
+```
+
+DEFAULT uses the original JDK stream. FAST uses `-Darmoramc.fastRegionDeflate=true`. The runner alternates the starting variant each round. Both use native OFF, specialized readout and the original region flush loop. The probe confirms the settings before measurement. No JFR recording runs during these trials.
+
+Before the setup flush, the probe fills zero, one, two or three sections per chunk with a fixed sequence of eight block types. Each group contains four chunks. That adds 98,304 blocks across 16 chunks, below the subsequent edits. The regular 100-tick warmup and 120-tick storage phase follow. The 12 timed saves exclude setup, shutdown and verification.
+
+After shutdown, the runner reads the 16 edited region slots, verifies sector bounds and DEFLATE headers, and decompresses each payload with a 2 MiB limit. The first pair also restarts both worlds using DEFAULT and verifies all 98,304 prepared blocks and 384 edited positions. Subsequent pairs skip the restart. This exercises rollback after a clean shutdown.
+
+The report distinguishes four scopes of storage usage.
+
+- `payloadBytes` counts compressed data in the 16 slots without the region record headers.
+- `chunkSectors` records each slot's allocation in 4 KiB sectors, including padding.
+- `regionBytes` is the logical length of the entire target region file. It includes the location and timestamp tables, other chunks and any free sectors.
+- `worldBytes` sums logical file sizes under the world directory. `worldAllocatedBytes` sums filesystem allocation from `st_blocks` in 512-byte units when available. It is null on Windows.
+
+The timing test uses the existing paired save and tick p99 criteria. Examine storage costs separately. No result modifies deployed settings.
+
 ## Java readout microbenchmark
 
 Run in a fresh disposable directory on Linux with the tested JAR and its Minecraft cache. Set `REPO` to the absolute source checkout. Paperclip extracts the runtime classpath with the following commands.

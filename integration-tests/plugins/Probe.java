@@ -18,6 +18,31 @@ import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 public final class Probe extends JavaPlugin implements Listener {
     private static final int CHUNK_MIN = 1600;
     private static final int CHUNK_SIDE = 4;
+
+    // Vary entropy independently of the 12 measured edits. Replay the same material
+    // sequence on restart to check every prepared position without keeping the world.
+    private static int variedBlocks(org.bukkit.World world, boolean verify) {
+        Material[] palette = {Material.STONE, Material.GRANITE, Material.DIORITE, Material.ANDESITE,
+                Material.OBSIDIAN, Material.DEEPSLATE, Material.COBBLESTONE, Material.BRICKS};
+        var random = new java.util.Random(2662);
+        int count = 0;
+        for (int dx = 0; dx < CHUNK_SIDE; dx++) {
+            for (int dz = 0; dz < CHUNK_SIDE; dz++) {
+                for (int i = 0; i < dz * 4096; i++) {
+                    var block = world.getBlockAt((CHUNK_MIN + dx) * 16 + (i & 15), 32 + (i >> 8),
+                            (CHUNK_MIN + dz) * 16 + ((i >> 4) & 15));
+                    var material = palette[random.nextInt(palette.length)];
+                    if (verify) {
+                        if (block.getType() != material) throw new IllegalStateException("Varied block mismatch");
+                    } else {
+                        block.setType(material, false);
+                    }
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
     private int hits;
     private final long[] sample = new long[120];
     private int sampleIndex = sample.length;
@@ -45,6 +70,15 @@ public final class Probe extends JavaPlugin implements Listener {
             if (allowed) hits++;
             getLogger().info("PROBE allowed=" + allowed + " op=" + p.isOp() + " hits=" + hits);
         } else if (sender == Bukkit.getConsoleSender()) {
+            if (args.length == 1 && args[0].equals("deflatemode")) {
+                try {
+                    var type = Class.forName("org.mcserver.monitoring.SaveStage");
+                    getLogger().info("DEFLATE_MODE fast=" + type.getField("FAST_DEFLATE").getBoolean(null));
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    getLogger().severe("DEFLATE_MODE unavailable: " + e.getClass().getSimpleName());
+                }
+                return true;
+            }
             if (args.length == 1 && args[0].equals("flushmode")) {
                 try {
                     var type = Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO$RegionDataController");
@@ -70,7 +104,8 @@ public final class Probe extends JavaPlugin implements Listener {
             }
             var world = Bukkit.getWorlds().getFirst();
             boolean center = args.length == 2 && args[1].equals("center");
-            if ((args.length == 1 || center) && args[0].equals("verify-storage")) {
+            boolean varied = args.length == 2 && args[1].equals("varied");
+            if ((args.length == 1 || center || varied) && args[0].equals("verify-storage")) {
                 int offset = center ? 8 : 0;
                 if (profile != null || generateComplete || storageComplete)
                     throw new IllegalStateException("Verification requires a restarted fixture");
@@ -93,6 +128,7 @@ public final class Probe extends JavaPlugin implements Listener {
                         }
                     }
                 }
+                if (varied) checked += variedBlocks(world, true);
                 getLogger().info("RELOAD blocks=" + checked);
                 return true;
             }
@@ -112,10 +148,11 @@ public final class Probe extends JavaPlugin implements Listener {
             }
             boolean centerTrace = args.length == 3 && args[2].equals("center");
             boolean traceSaves = (args.length == 2 || centerTrace) && args[0].equals("storage") && args[1].equals("trace");
-            if (traceSaves || (args.length == 1 && args[0].equals("storage"))) {
+            if (traceSaves || ((args.length == 1 || varied) && args[0].equals("storage"))) {
                 if (profile != null || !generateComplete || storageComplete)
                     throw new IllegalStateException("Storage requires a completed generate run and may run only once");
                 profile = new ProfileRun(world, RunKind.STORAGE);
+                profile.varied = varied;
                 if (centerTrace) profile.editOffset = 8;
                 if (traceSaves) profile.trace = new SaveTrace();
                 profile.start();
@@ -171,6 +208,7 @@ public final class Probe extends JavaPlugin implements Listener {
         private static final int WARMUP_TICKS = 100;
         private static final int MEASURED_TICKS = 120;
         private int editOffset;
+        private boolean varied;
         private final RunKind kind;
         private final org.bukkit.World world;
         private final long[] tickNs = new long[MEASURED_TICKS];
@@ -200,6 +238,7 @@ public final class Probe extends JavaPlugin implements Listener {
                 private boolean storagePrepared;
                 @Override public void run() {
                     if (kind == RunKind.STORAGE && !storagePrepared) {
+                        int prepared = varied ? variedBlocks(world, false) : 0;
                         if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush")) {
                             finishWithError("setup save-all failed");
                             cancel();
@@ -215,7 +254,7 @@ public final class Probe extends JavaPlugin implements Listener {
                                 return;
                             }
                         }
-                        getLogger().info("STORAGE_READY offset=" + editOffset);
+                        getLogger().info("STORAGE_READY offset=" + editOffset + (varied ? " varied=" + prepared : ""));
                     }
                     if (kind == RunKind.GENERATE && warmup == WARMUP_TICKS - 1) {
                         for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {

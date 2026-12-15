@@ -2,6 +2,18 @@
 
 ## v0.4.0-alpha development
 
+### Opt-in region compression
+
+Runtime `47621d0` adds the [level 1 region write option](architecture.md#experimental-region-compression). The tested Paperclip JAR has SHA-256 `5b931cf424c6d88292aeb9541feb72906b1921d80de8ec12015ea4fcd4dfe3d6`. The same JAR was used for both compression settings.
+
+- The offline Gradle build passed. On JDK 25 the standalone stream test passed all four combinations of stage recording and fast compression. It checks byte equality with a fresh reference compressor at the selected level, decompression, event counters and cleanup.
+- On Windows x64, each variant saved the varied world. Both reopened at the default compression level and verified 98,688 block positions. The 16 selected chunks occupied 24 sectors in each run. Compressed payloads totaled 57,398 bytes with default compression and 66,058 bytes with level 1. Windows did not report filesystem block allocation.
+- Windows also passed plugin-free startup with default compression. With fast compression enabled, LuckPerms 5.5.96 passed all three scalar SHADOW integration stages. Startup failed as expected when a configured required plugin was missing.
+- Linux passed 47 benchmark and nine operations tests. Windows passed 45 benchmark tests with two skips. The runner rejects a wrong compression setting, incomplete varied workload, overlapping sector allocations, invalid streams and missing restart evidence.
+- The [ARM64 comparison](arm64-deflate.md#paired-server-trials-on-varied-chunks) passed both timing criteria in two of four pairs. Both first-round worlds reopened under default compression and verified 98,688 positions each. The option remains disabled by default.
+
+### Stage diagnostics and offline compression
+
 The [edit position and DEFLATE experiments](arm64-deflate.md) used the same runtime with a new MCProbe. Both edit positions passed clean restart checks on Windows and ARM64. The separate Java benchmark checked compression round trips and reuse equivalence on 16 synthetic chunks. Linux passed 41 benchmark and nine operations tests. Windows passed 39 benchmark tests with two skips and the standalone synthetic region check. No server setting changed.
 
 Runtime `079e28b` adds opt-in save stage events. The Paperclip JAR has SHA-256 `ccab5151f294174ed9f11559be6f8c8b04e76ffd29540aa8bb417a71feb47506`. The [ARM64 save stage report](arm64-save-stages.md) covers three independent diagnostics with native acceleration OFF.

@@ -42,8 +42,11 @@ jobs:
           javac -d .armora-stage-classes \
             purpur-server/src/main/java/org/mcserver/monitoring/SaveStage.java \
             integration-tests/native/SaveStageChecks.java
-          for enabled in false true; do
-            java -Darmoramc.profileSaveStages="$enabled" -cp .armora-stage-classes org.mcserver.monitoring.SaveStageChecks
+          for fast in false true; do
+            for enabled in false true; do
+              java -Darmoramc.fastRegionDeflate="$fast" -Darmoramc.profileSaveStages="$enabled" \
+                -cp .armora-stage-classes org.mcserver.monitoring.SaveStageChecks
+            done
           done
 
       - name: Verify DEFLATE comparison on synthetic region slots
