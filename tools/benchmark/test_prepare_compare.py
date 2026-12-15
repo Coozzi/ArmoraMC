@@ -64,6 +64,11 @@ class PrepareCompareTests(unittest.TestCase):
         self.assertFalse((self.output / 'versions').exists())
         self.assertFalse((self.output / 'libraries').exists())
 
+    def test_java_only_seed_omits_library(self):
+        prepare_compare.stage(self.source, self.output, None, self.properties, self.config)
+        self.assertFalse((self.output / 'libmc_native.so').exists())
+        self.assertEqual((self.output / 'mcserver.yml').read_bytes(), self.config.read_bytes())
+
     def test_rejects_existing_output_and_preserves_input(self):
         original = (self.source / 'world' / 'level.dat').read_bytes()
         self.output.mkdir()

@@ -43,6 +43,18 @@ public final class Probe extends JavaPlugin implements Listener {
             if (allowed) hits++;
             getLogger().info("PROBE allowed=" + allowed + " op=" + p.isOp() + " hits=" + hits);
         } else if (sender == Bukkit.getConsoleSender()) {
+            if (args.length == 1 && args[0].equals("readout")) {
+                // Only the Java control experiment uses this ArmoraMC-specific test hook.
+                try {
+                    var cache = Class.forName("ca.spottedleaf.moonrise.patches.bitstorage.PaletteReadoutCache");
+                    var disabled = cache.getDeclaredField("DISABLE_UNIFORM_READOUT");
+                    disabled.setAccessible(true);
+                    getLogger().info("READOUT specialized=" + !disabled.getBoolean(null));
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    getLogger().severe("READOUT unavailable: " + e.getClass().getSimpleName());
+                }
+                return true;
+            }
             var world = Bukkit.getWorlds().getFirst();
             var marker = world.getBlockAt(2, 100, 2);
             if (args.length == 1 && args[0].equals("profile")) {

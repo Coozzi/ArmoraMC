@@ -25,7 +25,7 @@ python3 tools/benchmark/compare.py /srv/mcserver-tests/comparison \
   --rounds 3 --split --output comparison.json
 ```
 
-The runner starts one JVM at a time. It uses fresh copies of the template for every trial and rotates the order across three rounds. Only the temporary NATIVE copy receives the test approval flag. The runner checks bootstrap identity, save count, mode, native calls, fallbacks, and mismatches. It refuses to overwrite a report.
+The runner starts one JVM at a time. It uses fresh copies of the template for every trial and rotates the order across three rounds. Use `--rounds 6` to include the reverse order of each rotation so every permutation runs once. Only the temporary NATIVE copy receives the test approval flag. The runner checks bootstrap identity, save count, mode, native calls, fallbacks, and mismatches. It refuses to overwrite a report.
 
 Use the MCProbe built from this checkout. With `--split`, each phase has 100 warm-up ticks and 120 measured ticks in the same JVM.
 
@@ -34,7 +34,40 @@ Use the MCProbe built from this checkout. With `--split`, each phase has 100 war
 
 Use `phaseMetrics` and `phaseMedians` for separate timings. In split reports, `metrics`, `medians`, effective TPS, CPU percentage and the native review decision refer to storage. Subtract `statusBeforeStorage` from the final counters to exclude generation and the setup flush. RSS is the process high-water mark before shutdown. Without `--split`, the original test generates all 16 chunks on the first measured tick and includes generation in the save workload.
 
-## Java readout comparison
+## Compare runs within each round
+
+Recalculate results from the archived samples without starting a server or changing the original reports.
+
+```sh
+python3 tools/benchmark/paired.py docs/results/v0.2.0-alpha-comparison.json
+python3 tools/benchmark/paired.py docs/results/v0.3.0-alpha-comparison.json
+```
+
+Pair OFF and NATIVE by round number. Each change is `100 × (NATIVE − OFF) / OFF`. Negative values mean less time. A pair passes if saving takes less time **and** tick p99 increases by at most 2%. New reports require both the previous conditions on group medians and a strict majority of passing pairs before manual review. Ties fail the majority check. This is a screening rule for small samples, not a statistical significance test. Automatic activation stays off.
+
+| Archived workload | Median paired save change | Median paired tick p99 change | Pairs passing both checks |
+|---|---:|---:|---:|
+| v0.2 combined | +0.8% | +9.0% | 0/3 |
+| v0.3 storage | +7.9% | −17.9% | 1/3 |
+
+The v0.3 group medians were 681.29 ms for OFF and 627.25 ms for NATIVE, a 7.9% decrease. The three within-round changes were +7.9%, −7.9% and +16.9%. Their median is a 7.9% increase. The two calculations answer different questions. Neither archived run passes the new consistency check.
+
+## Isolate Java readout on a server
+
+See the [four-round Windows control experiment](readout-windows.md) for an example using the released v0.3.0-alpha runtime.
+
+Use a fresh MCProbe built from this checkout and a server containing patch 0023. The test-only console command `mcprobe readout` checks the setting loaded by the server class. A missing or unexpected setting aborts the trial. This comparison uses the same server JAR and native mode OFF for both variants. It can run without Zig or an ARM processor.
+
+```sh
+python3 tools/benchmark/prepare_compare.py /srv/mcserver-tests/shadow /srv/mcserver-tests/java-seed --java-only
+python3 tools/benchmark/readout_compare.py /srv/mcserver-tests/java-seed build/mcserver/server.jar \
+  --rounds 4 --output readout-server.json
+python3 tools/benchmark/paired.py readout-server.json
+```
+
+The runner also accepts a standard comparison seed. Each round measures two fresh JVMs. Odd rounds run GENERAL first and even rounds run SPECIALIZED first. The runner sets `armoramc.disableUniformReadout` to true for GENERAL and false for SPECIALIZED. It checks the server and probe hashes before and after the run. Use an even number of rounds, at least four. The paired analysis uses the storage window and treats GENERAL as the baseline. It makes no decision about NEON.
+
+## Java readout microbenchmark
 
 Run in a fresh disposable directory on Linux with the tested JAR and its Minecraft cache. Set `REPO` to the absolute source checkout. Paperclip extracts the runtime classpath with the following commands.
 

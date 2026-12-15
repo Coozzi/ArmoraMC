@@ -10,6 +10,7 @@ from collections import deque
 from unittest import mock
 
 import compare
+import paired
 
 
 class CompareTests(unittest.TestCase):
@@ -40,11 +41,11 @@ class CompareTests(unittest.TestCase):
 
     def test_status_parser_includes_calls(self):
         line = 'mode=OFF kernel=none eligible=1488 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0'
-        self.assertEqual(compare.status_counts(line),
+        self.assertEqual(paired.status_counts(line),
                          {'mode': 'OFF', 'kernel': 'none', 'eligible': 1488, 'calls': 0,
                           'nativeNs': 0, 'fallback': 0, 'mismatch': 0, 'bufferBytes': 0})
         with self.assertRaises(ValueError):
-            compare.status_counts('eligible=8 fallback=0 mismatch=0')
+            paired.status_counts('eligible=8 fallback=0 mismatch=0')
 
     def test_split_trial_runs_storage_once_and_checks_status_delta(self):
         generated = self.profile_line(saves=0, edit=0, save=0)
@@ -121,7 +122,7 @@ class CompareTests(unittest.TestCase):
                                              'mcserver native status', 'mcserver native status'])
             self.assertNotIn('mcprobe profile', fake.commands)
             self.assertEqual(sample['phaseMetrics']['storage']['saves'], 12)
-            self.assertGreater(compare.status_counts(sample['status'])['eligible'], sample['statusBeforeStorage']['eligible'])
+            self.assertGreater(paired.status_counts(sample['status'])['eligible'], sample['statusBeforeStorage']['eligible'])
 
     def test_split_review_uses_storage_and_rotates_order(self):
         labels = []
@@ -132,7 +133,7 @@ class CompareTests(unittest.TestCase):
             storage = compare.parse_split_profile(self.profile_line(gen=0, save=round_no * 100), 'storage')
             generate = compare.parse_split_profile(self.profile_line(saves=0, edit=0, save=0), 'generate')
             generate['tickP99Ns'] = 9000
-            return dict(metrics=storage, phaseMetrics=dict(generate=generate, storage=storage),
+            return dict(round=round_no, variant=label, metrics=storage, phaseMetrics=dict(generate=generate, storage=storage),
                         effectiveTps=20, cpuPercentOfOneCore=50)
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(compare, 'validate_seed'), \
@@ -141,11 +142,14 @@ class CompareTests(unittest.TestCase):
             jar = seed / 'dummy.jar'
             jar.touch()
             out = seed / 'report.json'
-            compare.run(seed, jar, jar, 3, out, split=True)
+            compare.run(seed, jar, jar, 6, out, split=True)
             report = json.loads(out.read_text())
-            self.assertEqual(labels, 'PURPUR OFF NATIVE OFF NATIVE PURPUR NATIVE PURPUR OFF'.split())
+            self.assertEqual(labels[:9], 'PURPUR OFF NATIVE OFF NATIVE PURPUR NATIVE PURPUR OFF'.split())
+            self.assertEqual(len(set(tuple(labels[i:i+3]) for i in range(0, 18, 3))), 6)
+            self.assertEqual(report['workload'], 'split')
+            self.assertEqual(sorted(r['position'] for r in report['samples']['OFF']), [1, 1, 2, 2, 3, 3])
             self.assertEqual(report['phaseMedians']['OFF']['generate']['tickP99Ns'], 9000)
-            self.assertEqual(report['nativeActivation']['medians']['OFF'], {'saveNs': 200, 'tickP99Ns': 600})
+            self.assertEqual(report['nativeActivation']['medians']['OFF'], {'saveNs': 350, 'tickP99Ns': 600})
             self.assertFalse(report['nativeActivation']['automaticEnable'])
             self.assertFalse(report['nativeActivation']['eligibleForManualReview'])
             with self.assertRaisesRegex(ValueError, 'overwrite'):
@@ -185,14 +189,15 @@ class CompareTests(unittest.TestCase):
             compare.parse_profile('PROFILE ' + fields)
 
     def test_activation_requires_save_gain_and_bounded_p99(self):
-        def row(save, p99):
-            return {'metrics': {'saveNs': save, 'tickP99Ns': p99}}
-        good = {'OFF': [row(100, 100)] * 3, 'NATIVE': [row(90, 102)] * 3}
+        def rows(label, save, p99):
+            return [{'variant': label, 'round': i, 'metrics': {'saveNs': save, 'tickP99Ns': p99}}
+                    for i in range(1, 4)]
+        good = {'OFF': rows('OFF', 100, 100), 'NATIVE': rows('NATIVE', 90, 102)}
         self.assertTrue(compare.activation_verdict(good)['eligibleForManualReview'])
-        bad = {'OFF': [row(100, 100)] * 3, 'NATIVE': [row(90, 103)] * 3}
+        bad = {'OFF': rows('OFF', 100, 100), 'NATIVE': rows('NATIVE', 90, 103)}
         self.assertFalse(compare.activation_verdict(bad)['eligibleForManualReview'])
         with self.assertRaises(ValueError):
-            compare.activation_verdict({'OFF': [row(1, 1)], 'NATIVE': [row(1, 1)] * 3})
+            compare.activation_verdict({'OFF': good['OFF'][:1], 'NATIVE': good['NATIVE']})
 
     def test_seed_validation_requires_exact_properties_and_no_lp(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -212,9 +217,9 @@ class CompareTests(unittest.TestCase):
                 compare.validate_seed(seed)
 
     def test_status_gate_pattern_requires_all_counts(self):
-        match = compare.STATUS_RE.search('mode=OFF kernel=none eligible=4 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0')
+        match = paired.STATUS_RE.search('mode=OFF kernel=none eligible=4 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0')
         self.assertEqual(match.groups(), ('OFF', 'none', '4', '0', '0', '0', '0', '0'))
-        self.assertIsNone(compare.STATUS_RE.search('mode=OFF kernel=none eligible=4 fallback=0 calls=0 mismatch=0'))
+        self.assertIsNone(paired.STATUS_RE.search('mode=OFF kernel=none eligible=4 fallback=0 calls=0 mismatch=0'))
 
 
 if __name__ == '__main__':

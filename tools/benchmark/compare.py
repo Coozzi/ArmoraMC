@@ -16,12 +16,16 @@ import threading
 import time
 from queue import Queue, Empty
 
+if __package__:
+    from . import paired
+else:
+    import paired
+
 REPO = Path(__file__).resolve().parents[2]
 PROPERTIES = REPO / 'integration-tests' / 'server.properties'
 METRIC_NAMES = ('ticks', 'saves', 'chunks', 'genNs', 'editNs', 'saveNs', 'tickMeanNs',
                 'tickP95Ns', 'tickP99Ns', 'tickMaxNs', 'elapsedNs', 'cpuNs', 'heapUsedBytes', 'gcCount', 'gcMs')
 PROFILE_RE = re.compile(r'\b' + r'\s+'.join(re.escape(k) + r'=(\d+)' for k in METRIC_NAMES) + r'\b')
-STATUS_RE = re.compile(r'mode=(OFF|NATIVE)\s+kernel=([^\s]+)\s+eligible=(\d+)\s+calls=(\d+)\s+nativeNs=(\d+)\s+fallback=(\d+)\s+mismatch=(\d+)\s+bufferBytes=(\d+)')
 
 
 def parse_split_profile(line: str, phase: str) -> dict[str, int]:
@@ -74,23 +78,16 @@ def collect_profile(server) -> dict[str, int]:
 
 
 def activation_verdict(samples: dict[str, list[dict]]) -> dict:
-    if any(len(samples.get(k, [])) < 3 for k in ('OFF', 'NATIVE')):
-        raise ValueError('at least three OFF and NATIVE runs required')
-    off_save = statistics.median(x['metrics']['saveNs'] for x in samples['OFF'])
-    nat_save = statistics.median(x['metrics']['saveNs'] for x in samples['NATIVE'])
-    off_p99 = statistics.median(x['metrics']['tickP99Ns'] for x in samples['OFF'])
-    nat_p99 = statistics.median(x['metrics']['tickP99Ns'] for x in samples['NATIVE'])
-    return {'saveImproved': nat_save < off_save,
-            'p99Within2Percent': nat_p99 <= off_p99 * 1.02,
-            'eligibleForManualReview': nat_save < off_save and nat_p99 <= off_p99 * 1.02,
-            'automaticEnable': False,
-            'medians': {'OFF': {'saveNs': off_save, 'tickP99Ns': off_p99},
-                        'NATIVE': {'saveNs': nat_save, 'tickP99Ns': nat_p99}}}
+    summary = paired.summarize(samples)
+    return {**summary, 'eligibleForManualReview': summary['consistentImprovement'],
+            'automaticEnable': False}
 
 
-def validate_seed(seed: Path) -> None:
+def validate_seed(seed: Path, *, require_native: bool = True) -> None:
     required = ['plugins/MCProbe.jar', 'cache/mojang_26.3.jar', 'world/level.dat',
-                'server.properties', 'eula.txt', 'whitelist.json', 'mcserver.yml', 'libmc_native.so']
+                'server.properties', 'eula.txt', 'whitelist.json', 'mcserver.yml']
+    if require_native:
+        required.append('libmc_native.so')
     missing = [p for p in required if not (seed / p).is_file()]
     if missing:
         raise ValueError('seed missing required files: ' + ', '.join(missing))
@@ -120,6 +117,8 @@ class Server:
                 '--enable-native-access=ALL-UNNAMED']
         if mode == 'NATIVE':
             args.append('-Dmcserver.approved=true')
+        if mode in ('GENERAL', 'SPECIALIZED'):
+            args.append('-Darmoramc.disableUniformReadout=' + ('true' if mode == 'GENERAL' else 'false'))
         args += ['-jar', str(jar.resolve()), '--nogui']
         self.proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
@@ -131,7 +130,6 @@ class Server:
     def _read(self):
         for line in self.proc.stdout:
             line = re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]', '', line)
-            self.all_lines.append(line.rstrip())
             self.lines.put(line.rstrip())
         self.lines.put(None)
 
@@ -147,6 +145,7 @@ class Server:
                 raise TimeoutError('timeout waiting for ' + pattern)
             if line is None:
                 raise RuntimeError('server exited before ' + pattern)
+            self.all_lines.append(line)
             if re.search(r'(?i)\bERROR\b.*\bMCProbe\b|\bMCProbe\b.*\bERROR\b', line):
                 raise RuntimeError('MCProbe reported an error: ' + line)
             if re.search(pattern, line):
@@ -192,17 +191,10 @@ def jar_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def status_counts(line: str) -> dict[str, int | str]:
-    m = STATUS_RE.search(line)
-    if not m:
-        raise ValueError('malformed native status: ' + line)
-    return {'mode': m.group(1), 'kernel': m.group(2), 'eligible': int(m.group(3)),
-            'calls': int(m.group(4)), 'nativeNs': int(m.group(5)),
-            'fallback': int(m.group(6)), 'mismatch': int(m.group(7)),
-            'bufferBytes': int(m.group(8))}
-
-
 def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split: bool = False) -> dict:
+    control = label in ('GENERAL', 'SPECIALIZED')
+    if (control and (expected != 'OFF' or not split)) or (not control and expected != label):
+        raise ValueError('inconsistent trial mode')
     with tempfile.TemporaryDirectory(prefix='mcserver-compare-') as temp:
         fixture = Path(temp) / 'fixture'
         shutil.copytree(seed, fixture)
@@ -217,6 +209,11 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                 server.wait(r'\[bootstrap\] Loading ArmoraMC 26\.3-DEV-', 300)
             server.wait(r'Enabling MCProbe v1\.0\b', 300)
             server.wait(r'Done \(', 180)
+            if control:
+                server.command('mcprobe readout')
+                actual = server.wait(r'READOUT (?:specialized=(?:true|false)|unavailable)', 20)
+                if 'READOUT specialized=' + str(label == 'SPECIALIZED').lower() not in actual:
+                    raise ValueError('Java readout setting not confirmed: ' + actual)
             started = time.monotonic()
             if split:
                 generate_start = len(server.all_lines)
@@ -233,7 +230,7 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                 status_before = None
                 if label != 'PURPUR':
                     server.command('mcserver native status')
-                    status_before = status_counts(server.wait(STATUS_RE.pattern, 30))
+                    status_before = paired.status_counts(server.wait(paired.STATUS_RE.pattern, 30))
                 storage = collect_split_profile(server, 'storage', storage_start)
                 metrics = storage
             else:
@@ -243,27 +240,8 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
             status = None
             if label != 'PURPUR':
                 server.command('mcserver native status')
-                status = STATUS_RE.search(server.wait(STATUS_RE.pattern, 30)).group()
-                parsed_status = status_counts(status)
-                if parsed_status['eligible'] <= 0 or parsed_status['fallback'] != 0 or parsed_status['mismatch'] != 0:
-                    raise ValueError('native status eligibility/fallback/mismatch gate failed: ' + status)
-                if ((parsed_status['mode'] != 'OFF' or parsed_status['kernel'] != 'none' or parsed_status['calls'] != 0)
-                    if label == 'OFF' else
-                    (parsed_status['mode'] != 'NATIVE' or parsed_status['kernel'] != 'neon' or parsed_status['calls'] <= 0)):
-                    raise ValueError('native mode/kernel/call gate failed: ' + status)
-                if split:
-                    before, after = status_before, parsed_status
-                    if (before['mode'], before['kernel']) != (after['mode'], after['kernel']):
-                        raise ValueError('native mode or kernel changed during storage phase')
-                    if any(x[k] != 0 for x in (before, after) for k in ('fallback', 'mismatch')):
-                        raise ValueError('native status fallback/mismatch gate failed: ' + status)
-                    if label == 'OFF':
-                        if before['calls'] != 0 or after['calls'] != 0:
-                            raise ValueError('OFF mode must have zero native calls')
-                    if after['eligible'] <= before['eligible']:
-                        raise ValueError('eligible counter did not increase during storage phase')
-                    if label == 'NATIVE' and after['calls'] <= before['calls']:
-                        raise ValueError('NATIVE mode must record native calls during storage phase')
+                status = paired.STATUS_RE.search(server.wait(paired.STATUS_RE.pattern, 30)).group()
+                paired.check_status(expected, status, status_before)
             elapsed = time.monotonic() - started
             sample = {'round': round_no, 'variant': label, 'jar': jar.name, 'metrics': metrics,
                       'effectiveTps': 120 / (metrics['elapsedNs'] / 1e9),
@@ -300,13 +278,15 @@ def run(seed: Path, purpur: Path, armora: Path, rounds: int, output: Path | None
     hashes = {'PURPUR': jar_hash(purpur), 'ARMORA': jar_hash(armora)}
     samples = {'PURPUR': [], 'OFF': [], 'NATIVE': []}
     rotations = [('PURPUR', 'OFF', 'NATIVE'), ('OFF', 'NATIVE', 'PURPUR'), ('NATIVE', 'PURPUR', 'OFF')]
+    rotations += [order[::-1] for order in rotations]
     jars = {'PURPUR': purpur, 'OFF': armora, 'NATIVE': armora}
     for r in range(rounds):
-        for label in rotations[r % len(rotations)]:
+        for position, label in enumerate(rotations[r % len(rotations)], 1):
             sample = trial(label, jars[label], seed, label, r + 1, split)
+            sample['position'] = position
             samples[label].append(sample)
             print(json.dumps({'sample': sample}, separators=(',', ':')), flush=True)
-    result = {'schema': 'mcserver.compare.v0.3.0-alpha' if split else 'mcserver.compare.v0.2.0-alpha', 'rounds': rounds,
+    result = {'schema': 'mcserver.compare.v0.4.0-alpha', 'workload': 'split' if split else 'combined', 'rounds': rounds,
               'jarSha256': hashes, 'samples': samples,
               'medians': {k: {name: statistics.median(s['metrics'][name] for s in rows)
                               for name in METRIC_NAMES}

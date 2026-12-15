@@ -92,7 +92,9 @@ def _validate_input(source: Path, properties_template: Path) -> None:
         raise ValueError('fixture MCProbe.jar must contain a readable plugin.yml') from exc
     if not re.search(r'(?m)^name:\s*MCProbe\s*$', plugin_yml):
         raise ValueError('plugins/MCProbe.jar is not marked as MCProbe')
-def stage(source: Path, output: Path, library: Path,
+
+
+def stage(source: Path, output: Path, library: Path | None,
           properties_template: Path = PROPERTIES,
           deployment_config: Path = DEPLOYMENT_CONFIG) -> Path:
     source = Path(source).absolute()
@@ -102,13 +104,14 @@ def stage(source: Path, output: Path, library: Path,
     if output.is_symlink():
         raise ValueError('output must not be a symlink')
     output = output.resolve(strict=False)
-    library = library.resolve(strict=True)
     if output.exists():
         raise ValueError('refusing to overwrite output: ' + str(output))
     if output == source or source in output.parents:
         raise ValueError('output must not be the input fixture or nested inside it')
-    if not library.is_file():
-        raise ValueError('--library must name a regular file')
+    if library is not None:
+        library = library.resolve(strict=True)
+        if not library.is_file():
+            raise ValueError('--library must name a regular file')
     config = deployment_config.read_text(encoding='utf8')
     checks = (r'(?m)^\s*mode:\s*["\']OFF["\']\s*$',
               r'(?m)^\s*required:\s*\[\s*\]\s*$')
@@ -128,7 +131,8 @@ def stage(source: Path, output: Path, library: Path,
             (output / 'plugins').mkdir()
             shutil.copyfile(source / 'plugins' / 'MCProbe.jar', output / 'plugins' / 'MCProbe.jar')
             shutil.copyfile(deployment_config, output / 'mcserver.yml')
-            shutil.copyfile(library, output / 'libmc_native.so')
+            if library is not None:
+                shutil.copyfile(library, output / 'libmc_native.so')
         except BaseException:
             shutil.rmtree(output, ignore_errors=True)
             raise
@@ -139,7 +143,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stopped_test_fixture', type=Path)
     parser.add_argument('output_dir', type=Path)
-    parser.add_argument('--library', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--library', type=Path)
+    mode.add_argument('--java-only', action='store_true', help='omit the native library for readout_compare.py')
     args = parser.parse_args()
     try:
         result = stage(args.stopped_test_fixture, args.output_dir, args.library)
