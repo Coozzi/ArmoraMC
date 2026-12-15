@@ -220,6 +220,20 @@ Each occupied slot is decoded once. The tool recompresses the same bytes with th
 
 The calculation excludes region headers, fragmentation, filesystem allocation and future edits. It cannot predict write latency or the exact size of a rewritten world. The tool stops on unsupported input, including external chunks, non-DEFLATE codecs, decoded payloads over 16 MiB and output requiring external storage. An incomplete or overlapping allocation also stops the run. A successful estimate says nothing about NBT semantics or crash recovery.
 
+### Compare MCA, Linear v1 and transparent Zstd
+
+Use Python 3.14 with the standard library Zstd module. Supply private copies of stopped regions containing only inline DEFLATE chunks. Each region must fit in 128 MiB both on input and after decoding. Each decoded chunk must fit in 16 MiB. The uncompressed layout also needs to fit the inline MCA limit. Start with one region. Leave enough temporary storage for all four layouts, a filesystem image and the restored files.
+
+```sh
+python3.14 tools/benchmark/region_layout.py /path/to/snapshot/r.0.0.mca
+python3.14 tools/benchmark/region_layout.py --btrfs /path/to/snapshot/r.0.0.mca
+python3.14 tools/benchmark/region_layout.py --btrfs --probe-slots /path/to/mcprobe/r.50.50.mca
+```
+
+The optional `--btrfs` mode needs Linux and btrfs-progs with `mkfs.btrfs --rootdir --compress` support (tested with 6.17.1). It creates temporary regular files, checks each image, restores it and compares SHA-256 hashes. It never mounts an image or takes a device name as an output. Only the JSON report is retained on stdout. The script does not convert live worlds.
+
+Use `--probe-slots` only for the synthetic MCProbe region. It preserves the 16 selected compressed payloads and timestamps in a compact MCA layout and discards all background slots in the temporary copy. See [storage results and limitations](region-layout.md).
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

@@ -1,0 +1,93 @@
+{
+  "schema": "armoramc.region-layout.v1",
+  "zstd": "1.5.7",
+  "regions": 1,
+  "chunks": 16,
+  "probeSlotsOnly": true,
+  "inputSha256": [
+    "0de1fc1a86e2af18907ba4e5d7d18ea8d746094056e0290c43c8dc785fe1a6e4"
+  ],
+  "layouts": {
+    "original": {
+      "fileBytes": 106496,
+      "images": {
+        "no": {
+          "dataExtents": 106496,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 253952
+        },
+        "zstd:1": {
+          "dataExtents": 61440,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 208896
+        },
+        "zstd:3": {
+          "dataExtents": 61440,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 208896
+        }
+      }
+    },
+    "none": {
+      "fileBytes": 1228800,
+      "images": {
+        "no": {
+          "dataExtents": 1228800,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 1376256
+        },
+        "zstd:1": {
+          "dataExtents": 73728,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 221184
+        },
+        "zstd:3": {
+          "dataExtents": 73728,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 221184
+        }
+      }
+    },
+    "zstdModel": {
+      "fileBytes": 106496,
+      "images": {
+        "no": {
+          "dataExtents": 106496,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 253952
+        },
+        "zstd:1": {
+          "dataExtents": 57344,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 204800
+        },
+        "zstd:3": {
+          "dataExtents": 57344,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 204800
+        }
+      }
+    },
+    "linearV1": {
+      "fileBytes": 42097,
+      "images": {
+        "no": {
+          "dataExtents": 45056,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 192512
+        },
+        "zstd:1": {
+          "dataExtents": 45056,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 192512
+        },
+        "zstd:3": {
+          "dataExtents": 45056,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 192512
+        }
+      }
+    }
+  },
+  "btrfsProgs": "btrfs-progs v6.17.1"
+}

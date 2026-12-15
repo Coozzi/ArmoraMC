@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [ARM64 ext4 and offline Btrfs experiments](region-layout.md) completed one additional compression pair and 60 image restore checks. The ARM64 VM used virtual storage. All Btrfs images were created separately on x64. No production volume, server setting or world format changed.
+
 The [Windows compression comparison](windows-compression-soak.md) exercises the published v0.4.0-alpha runtime with the new paired storage runner. The results cover restart integrity and local NVMe testing. Linux ARM64 performance on physical storage remains open. Native acceleration stays OFF and fast region compression remains opt-in.
 
 The [offline sector estimator](benchmarking.md#estimate-sector-use-before-changing-compression) processed 933 chunks from four copies of the synthetic overworld's region files. The files had identical SHA-256 hashes before and after inspection. The Java 25 regression check exercised a one-to-two-sector transition, overlapping and out-of-bounds allocations, an external chunk, truncated data, trailing data and a bad zlib header.

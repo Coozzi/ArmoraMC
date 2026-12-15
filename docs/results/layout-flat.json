@@ -1,0 +1,96 @@
+{
+  "schema": "armoramc.region-layout.v1",
+  "zstd": "1.5.7",
+  "regions": 4,
+  "chunks": 933,
+  "probeSlotsOnly": false,
+  "inputSha256": [
+    "66262c55b26836c8e328a2bec44ada2fe8577e45ab6b3d78b60221f9d171114c",
+    "5ba931e9861a1087cde9c557756cd9e42bec53ac7f86fb35389953768e3fd51a",
+    "9bb1f39f0df71b99a839e56b35de43d1f7505f1e9cc29b276a00dc683e5c2d0a",
+    "0d18b200aa3674027a02dfd7544d05f89f1ae9390f4781a4f29b5631424c2cde"
+  ],
+  "layouts": {
+    "original": {
+      "fileBytes": 3870720,
+      "images": {
+        "no": {
+          "dataExtents": 3870720,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 4018176
+        },
+        "zstd:1": {
+          "dataExtents": 331776,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 479232
+        },
+        "zstd:3": {
+          "dataExtents": 331776,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 479232
+        }
+      }
+    },
+    "none": {
+      "fileBytes": 5337088,
+      "images": {
+        "no": {
+          "dataExtents": 5337088,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 5484544
+        },
+        "zstd:1": {
+          "dataExtents": 172032,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 319488
+        },
+        "zstd:3": {
+          "dataExtents": 172032,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 319488
+        }
+      }
+    },
+    "zstdModel": {
+      "fileBytes": 3854336,
+      "images": {
+        "no": {
+          "dataExtents": 3854336,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 4001792
+        },
+        "zstd:1": {
+          "dataExtents": 188416,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 335872
+        },
+        "zstd:3": {
+          "dataExtents": 184320,
+          "inlineBytes": 0,
+          "usedIncludingMetadata": 331776
+        }
+      }
+    },
+    "linearV1": {
+      "fileBytes": 11602,
+      "images": {
+        "no": {
+          "dataExtents": 0,
+          "inlineBytes": 11602,
+          "usedIncludingMetadata": 147456
+        },
+        "zstd:1": {
+          "dataExtents": 0,
+          "inlineBytes": 11303,
+          "usedIncludingMetadata": 147456
+        },
+        "zstd:3": {
+          "dataExtents": 0,
+          "inlineBytes": 11312,
+          "usedIncludingMetadata": 147456
+        }
+      }
+    }
+  },
+  "btrfsProgs": "btrfs-progs v6.17.1"
+}

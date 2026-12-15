@@ -83,3 +83,10 @@ jobs:
           javac -d .armora-bench-classes tools/benchmark/BatchBench.java
           java --enable-native-access=ALL-UNNAMED -cp .armora-bench-classes \
             org.mcserver.acceleration.BatchBench "$PWD/native/zig-out/lib/libmc_native.so" --quick
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Check offline region layouts with Python Zstd
+        run: python3.14 -m unittest discover -s tools/benchmark -p 'test_region_layout.py'
