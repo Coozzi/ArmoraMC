@@ -2,6 +2,12 @@
 
 ## v0.4.0-alpha development
 
+### Worker and compression combinations
+
+The [four-setting ARM64 comparison](arm64-worker-matrix.md) completed 16 independent timing runs and four separate JFR diagnostics. All timing runs used the same server, MCProbe and seed hashes. The first round verified 98,688 block positions per setting after restarting under default settings. Level 1 passed the paired timing rule at each fixed worker count. The combined switch from one worker with default compression to two with level 1 passed only one pair. Production settings remain unchanged.
+
+Linux passed 56 benchmark and nine operations tests. Windows passed 54 benchmark tests with two skips. The standalone Java check for GC pauses crossing tick boundaries passed. The diagnostic plugin was rebuilt to record tick times. The timing runs used the earlier plugin from the sustained worker experiment.
+
 ### Sustained worker comparison
 
 The [ARM64 worker comparison](arm64-worker-soak.md) reused runtime `47621d0` and varied only the Moonrise worker count in test JVMs. Two JFR diagnostics and two untraced runs completed. Each sustained run saved 600 times and reopened under default settings with all 98,688 checked positions intact. A Windows x64 three-window smoke test also passed. Linux passed 51 benchmark and nine operations tests. Windows passed 49 benchmark tests with two skips. No deployment defaults changed.

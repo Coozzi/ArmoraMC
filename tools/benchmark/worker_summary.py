@@ -12,12 +12,15 @@ else:
     import trace_saves
 
 
-def validate_report(report):
+def validate_report(report, *, allow_fast_trace=False):
     schema = report['schema']
-    if schema not in ('armoramc.worker-trace.v1', 'armoramc.worker-soak.v1'):
+    fast = schema == 'armoramc.fast-worker-trace.v1'
+    if schema not in ('armoramc.worker-trace.v1', 'armoramc.worker-soak.v1') and not (fast and allow_fast_trace):
         raise ValueError('unexpected worker schema')
-    trace = schema == 'armoramc.worker-trace.v1'
+    trace = fast or schema == 'armoramc.worker-trace.v1'
     sample = report['sample']
+    if sample.get('compression', 'DEFAULT') != ('FAST' if fast else 'DEFAULT'):
+        raise ValueError('inconsistent worker compression setting')
     workers = sample['workers']
     if type(workers) is not int or workers not in (1, 2):
         raise ValueError('invalid worker count')

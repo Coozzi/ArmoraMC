@@ -20,10 +20,25 @@ final class SaveTrace implements AutoCloseable {
     private final long serverThread = Thread.currentThread().threadId();
     private final Recording recording = new Recording();
     private final List<Window> windows = new ArrayList<>(12);
+    private final List<Tick> ticks = new ArrayList<>(120);
     private Instant start;
     private long cpuStart;
     private static final String STAGE_EVENT = "org.armoramc.SaveStage";
     private final boolean profileStages = Boolean.getBoolean("armoramc.profileSaveStages");
+
+    // The event supplies a monotonic duration. Anchor it at callback entry to
+    // approximate wall-clock bounds for comparison with JFR pause timestamps.
+    private record Tick(Instant end, long durationNs) {}
+
+    void tickEnd(long durationNs) {
+        ticks.add(new Tick(Instant.now(), durationNs));
+    }
+
+    static long overlap(Instant from, Instant to, Instant start, Instant end) {
+        Instant left = start.isBefore(from) ? from : start;
+        Instant right = end.isAfter(to) ? to : end;
+        return left.isBefore(right) ? Duration.between(left, right).toNanos() : 0L;
+    }
 
     private static final class StageStats {
         private final List<Long> queue = new ArrayList<>();
@@ -118,12 +133,20 @@ final class SaveTrace implements AutoCloseable {
         var path = Files.createTempFile("mcprobe-", ".jfr");
         var samples = new TreeMap<String, Integer>();
         var stages = new TreeMap<String, StageStats>();
+        long[] pauses = new long[ticks.size()];
         try {
             recording.dump(path);
             try (var file = new RecordingFile(path)) {
                 while (file.hasMoreEvents()) {
                     var event = file.readEvent();
                     String name = event.getEventType().getName();
+                    if (name.equals("jdk.GCPhasePause")) {
+                        for (int i = 0; i < ticks.size(); ++i) {
+                            Tick tick = ticks.get(i);
+                            pauses[i] += overlap(tick.end.minusNanos(tick.durationNs), tick.end,
+                                    event.getStartTime(), event.getEndTime());
+                        }
+                    }
                     for (int i = 0; i < windows.size(); ++i) {
                         Window w = windows.get(i);
                         if (event.getEndTime().isBefore(w.from) || !event.getStartTime().isBefore(w.to)) continue;
@@ -137,9 +160,7 @@ final class SaveTrace implements AutoCloseable {
                             samples.merge(category(event), 1, Integer::sum);
                             break;
                         }
-                        Instant from = event.getStartTime().isBefore(w.from) ? w.from : event.getStartTime();
-                        Instant to = event.getEndTime().isAfter(w.to) ? w.to : event.getEndTime();
-                        long overlap = Duration.between(from, to).toNanos();
+                        long overlap = overlap(w.from, w.to, event.getStartTime(), event.getEndTime());
                         if (name.equals("jdk.GCPhasePause")) w.gc += overlap;
                         else if (event.getThread() != null && event.getThread().getJavaThreadId() == serverThread) {
                             if (name.equals("jdk.ThreadPark") || name.equals("jdk.JavaMonitorWait")) {
@@ -157,7 +178,9 @@ final class SaveTrace implements AutoCloseable {
                 .collect(Collectors.joining(","));
         String timings = stages.entrySet().stream().map(e -> "\"" + e.getKey() + "\":" + e.getValue().json())
                 .collect(Collectors.joining(","));
-        return "{\"saves\":[" + windows.stream().map(Window::json).collect(Collectors.joining(","))
+        return "{\"tickNs\":" + java.util.Arrays.toString(ticks.stream().mapToLong(Tick::durationNs).toArray())
+                + ",\"tickGcNs\":" + java.util.Arrays.toString(pauses)
+                + ",\"saves\":[" + windows.stream().map(Window::json).collect(Collectors.joining(","))
                 + "],\"samples\":{" + counts + "}" + (profileStages ? ",\"stages\":{" + timings + "}" : "") + "}";
     }
 

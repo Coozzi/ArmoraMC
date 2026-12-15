@@ -49,6 +49,11 @@ jobs:
             done
           done
 
+      - name: Check tick and GC pause boundaries
+        run: |
+          javac -d .armora-stage-classes integration-tests/plugins/SaveTrace.java integration-tests/native/SaveTraceChecks.java
+          java -cp .armora-stage-classes org.mcserver.test.SaveTraceChecks
+
       - name: Verify DEFLATE comparison on synthetic region slots
         run: |
           javac -d .armora-stage-classes tools/benchmark/DeflateBench.java integration-tests/native/DeflateBenchChecks.java

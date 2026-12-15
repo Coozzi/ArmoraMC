@@ -308,7 +308,9 @@ public final class Probe extends JavaPlugin implements Listener {
                 runner.cancel();
                 return;
             }
-            tickNs[collectedTicks++] = Math.round(event.getTickDuration() * 1e6);
+            long elapsed = Math.round(event.getTickDuration() * 1e6);
+            if (trace != null) trace.tickEnd(elapsed);
+            tickNs[collectedTicks++] = elapsed;
         }
 
         private void beginMeasurement() {

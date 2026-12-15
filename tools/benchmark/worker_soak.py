@@ -19,23 +19,20 @@ else:
 DONE = re.compile(r'SOAK_DONE windows=(\d+) ticks=(\d+) p95Ns=(\d+) p99Ns=(\d+) maxNs=(\d+) overBudget=(\d+)$')
 
 
-def check_startup(server, workers):
+def check_startup(server, workers, *, fast=False):
     server.wait(r'\[bootstrap\] Loading ArmoraMC 26\.3-DEV-', 300)
     server.wait(r'Enabling MCProbe v1\.0\b', 300)
     server.wait(r'Done \(', 180)
-    counts = [m.groups() for line in server.all_lines
-              for m in re.finditer(r'Paper is using (\d+) worker threads, (\d+) I/O threads', line)]
-    if counts != [(str(workers), '1')]:
-        raise ValueError(f'worker and I/O thread settings not confirmed: {counts}')
+    compare.check_workers(server, workers)
     for cmd, marker in [('readout', 'READOUT specialized=true'), ('flushmode', 'FLUSH_MODE signal=false')]:
         server.command('mcprobe ' + cmd)
         if not server.wait(marker.split()[0], 20).endswith(marker):
             raise ValueError('unexpected setting: ' + cmd)
-    compare.check_deflate(server, False)
+    compare.check_deflate(server, fast)
 
 
-def record(server, workers, windows):
-    check_startup(server, workers)
+def record(server, workers, windows, *, fast=False):
+    check_startup(server, workers, fast=fast)
     start = len(server.all_lines)
     server.command('mcprobe generate')
     compare.collect_split_profile(server, 'generate', start)
@@ -73,7 +70,9 @@ def record(server, workers, windows):
     return sample
 
 
-def run(seed, jar, output, workers, windows):
+def run(seed, jar, output, workers, windows, *, fast=False):
+    if fast and windows:
+        raise ValueError('fast compression is only available in the separate worker trace')
     if windows != 0 and not 2 <= windows <= 100:
         raise ValueError('expected 2 to 100 windows or a separate trace')
     if output.exists():
@@ -83,17 +82,19 @@ def run(seed, jar, output, workers, windows):
     with tempfile.TemporaryDirectory(prefix='armora-workers-') as tmp:
         fixture = Path(tmp) / 'fixture'
         shutil.copytree(seed, fixture)
-        server = compare.Server(jar, fixture, 'DEFAULT', workers=workers, stages=not windows)
+        server = compare.Server(jar, fixture, 'FAST' if fast else 'DEFAULT', workers=workers, stages=not windows)
         try:
-            sample = record(server, workers, windows)
+            sample = record(server, workers, windows, fast=fast)
         finally:
             server.stop()
-        sample['regionUsage'] = region_usage.measure(fixture / 'world', False)
+        sample['regionUsage'] = region_usage.measure(fixture / 'world', fast)
+        sample['compression'] = 'FAST' if fast else 'DEFAULT'
         if windows:
             sample['reloadedBlocks'] = compare.verify_reload(jar, fixture, 'DEFAULT')
     if hashes != readout_compare.input_hashes(seed, jar):
         raise ValueError('artifacts changed during the run')
-    report = dict(schema='armoramc.worker-soak.v1' if windows else 'armoramc.worker-trace.v1',
+    schema = 'armoramc.fast-worker-trace.v1' if fast else ('armoramc.worker-soak.v1' if windows else 'armoramc.worker-trace.v1')
+    report = dict(schema=schema,
                   sha256=hashes, sample=sample)
     with output.open('x', encoding='utf-8') as stream:
         json.dump(report, stream, indent=2)
@@ -108,7 +109,8 @@ if __name__ == '__main__':
     parser.add_argument('--workers', type=int, required=True, choices=(1, 2))
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--trace', action='store_true', help='record one separate JFR window')
+    parser.add_argument('--fast', action='store_true', help='use level 1 compression for a separate trace')
     mode.add_argument('--windows', type=int, choices=range(2, 101), metavar='2..100')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    run(args.seed, args.jar, args.output, args.workers, args.windows or 0)
+    run(args.seed, args.jar, args.output, args.workers, args.windows or 0, fast=args.fast)

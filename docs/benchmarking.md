@@ -208,6 +208,52 @@ The `--trace` runs record a single 120-tick JFR storage window on varied chunks.
 
 The probe computes nearest-rank tick percentiles over all measured ticks in the sustained run. The summary also reports median save time per 12-save window, medians for the first and last fifths, and the largest end-of-window heap sample. That sample is not a process memory peak. The effective tick rate divides measured ticks by summed window durations. It excludes setup, reporting between windows and restart. Each worker setting contributes a single sustained JVM run. Consecutive windows share the same JVM and cannot count as independent pairs for activation.
 
+### Repeat the four worker and compression settings
+
+This experiment uses the same varied seed and 120-tick storage workload as the paired compression test. Each of the 16 trials starts a fresh JVM in a new disposable copy. Keep the CPU limit, available processors, I/O thread count and filesystem identical across all rounds. The runner checks the selected worker count, compression setting, specialized readout, normal flush polling and native OFF. It also checks the DEFLATE headers and allocation after shutdown. In round 1, it reopens each world with the default settings and verifies all 98,688 positions.
+
+Use Bash from the checkout root with the server JAR and matching Java-only seed. Use a new output directory for each experiment.
+
+```bash
+set -e
+seed=/srv/mcserver-tests/java-seed
+jar=build/mcserver/server.jar
+out=$(mktemp -d)
+for round in 1 2 3 4
+do
+  python3 tools/benchmark/worker_matrix.py "$seed" "$jar" --round "$round" --output "$out/round$round.json"
+done
+python3 tools/benchmark/matrix_summary.py "$out"/round*.json
+```
+
+D means default compression and F means level 1. The number is the Moonrise worker count. A balanced order puts each setting in each position once, with each other setting as its predecessor once within a round.
+
+| Round | First | Second | Third | Fourth |
+|---|---|---|---|---|
+| 1 | D1 | D2 | F2 | F1 |
+| 2 | D2 | F1 | D1 | F2 |
+| 3 | F1 | F2 | D2 | D1 |
+| 4 | F2 | D1 | F1 | D2 |
+
+The report checks hashes for the server, probe and full seed tree. It compares worker counts at each compression level, compression levels at each worker count, and the combined change against D1. Each comparison uses the paired save and p99 rule. The four measurements in a round are shared across comparisons. Interpret the results as exploratory. The script never changes defaults.
+
+### Trace ticks above 100 ms
+
+Use the updated MCProbe in a separate seed. Do not mix diagnostic reports into a timing comparison. The additional JFR recording can change latency.
+
+```bash
+for key in f1 d2 f2 d1
+do
+  fast=
+  case "$key" in f*) fast=--fast ;; esac
+  python3 tools/benchmark/worker_soak.py "$seed" "$jar" --trace --workers "${key#?}" $fast \
+    --output "$out/trace$key.json"
+done
+python3 tools/benchmark/tick_summary.py "$out"/trace*.json
+```
+
+The diagnostic matches all 120 tick durations to the profile percentiles. Tick numbers start at 1. Ticks 1, 11, …, 111 contain synchronous save commands. The probe anchors each tick duration at the tick-end callback to estimate wall-clock overlap with JFR GC pause events. Callback dispatch and clock differences can shift the boundaries slightly. Save-specific GC and full region flush waits come from the command interval. These durations can overlap. Never add them together or attribute a previous unrecorded tick to a later diagnostic.
+
 ## Java readout microbenchmark
 
 Run in a fresh disposable directory on Linux with the tested JAR and its Minecraft cache. Set `REPO` to the absolute source checkout. Paperclip extracts the runtime classpath with the following commands.

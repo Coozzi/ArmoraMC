@@ -203,6 +203,13 @@ def jar_hash(path: Path) -> str:
     return h.hexdigest()
 
 
+def check_workers(server, workers):
+    counts = [m.groups() for line in server.all_lines
+              for m in re.finditer(r'Paper is using (\d+) worker threads, (\d+) I/O threads', line)]
+    if counts != [(str(workers), '1')]:
+        raise ValueError(f'worker and I/O thread settings not confirmed: {counts}')
+
+
 def check_deflate(server, fast):
     server.command('mcprobe deflatemode')
     actual = server.wait(r'DEFLATE_MODE (?:fast=(?:true|false)|unavailable)', 20)
@@ -232,9 +239,11 @@ def verify_reload(jar: Path, fixture: Path, label: str, *, center=False) -> int:
 
 def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split: bool = False,
           *, trace_saves: bool = False, reload_world: bool = False, stages: bool = False,
-          center: bool = False, capture_region: Path | None = None) -> dict:
+          center: bool = False, capture_region: Path | None = None, workers: int | None = None) -> dict:
     control = label in JAVA_CONTROLS
     compression = label in DEFLATE_LABELS
+    if workers is not None and not compression:
+        raise ValueError('worker overrides require a compression control')
     if compression and (not split or trace_saves or expected != 'OFF'):
         raise ValueError('compression trials require split timing with native OFF and no tracing')
     if capture_region is not None and (not stages or not reload_world or capture_region.exists()):
@@ -255,7 +264,8 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
         if label == 'NATIVE':
             config = (fixture / 'mcserver.yml').read_text()
             (fixture / 'mcserver.yml').write_text(re.sub(r'mode:\s*["\']OFF["\']', 'mode: "NATIVE"', config, count=1))
-        server = Server(jar, fixture, label, stages=stages)
+        options = {} if workers is None else {'workers': workers}
+        server = Server(jar, fixture, label, stages=stages, **options)
         try:
             if label == 'PURPUR':
                 server.wait(r'\[bootstrap\] Loading Purpur 26\.3-2662-HEAD@f819952', 300)
@@ -263,6 +273,8 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
                 server.wait(r'\[bootstrap\] Loading ArmoraMC 26\.3-DEV-', 300)
             server.wait(r'Enabling MCProbe v1\.0\b', 300)
             server.wait(r'Done \(', 180)
+            if workers is not None:
+                check_workers(server, workers)
             if control:
                 server.command('mcprobe readout')
                 actual = server.wait(r'READOUT (?:specialized=(?:true|false)|unavailable)', 20)
@@ -329,6 +341,8 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
             if compression:
                 sample['regionUsage'] = region_usage.measure(fixture / 'world', label == 'FAST')
                 sample['preparedBlocks'] = 98304
+                if workers is not None:
+                    sample['workers'] = workers
             if reload_world or (compression and round_no == 1):
                 sample['reloadedBlocks'] = verify_reload(jar, fixture, label, center=center)
             if capture_region is not None:
