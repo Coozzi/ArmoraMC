@@ -12,7 +12,7 @@ Start with the [build instructions](docs/architecture.md). The project tracks [P
 4. Use a disposable world for [integration tests](docs/compatibility.md). Keep server files, private addresses, credentials, generated sources, and player data out of your commits.
 5. Open a pull request against ArmoraMC with a description of the change, the checks you ran, and any remaining limitations.
 
-For performance changes, report the hardware, workload, and results for each mode. Include both the operation being optimized and the effect on server behavior.
+Our top priority is sustained gameplay performance on ARM64. Follow the [benchmarking guide](docs/benchmarking.md#performance-priority) and report hardware, workload and results for each mode. Include tick p99, ticks over budget, the optimized operation's latency and resource use.
 
 ## Reporting a problem
 

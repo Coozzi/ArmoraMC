@@ -2,6 +2,15 @@
 
 The [split comparison](benchmark-v03.md) measures generation and storage in separate windows. The [earlier combined comparison](benchmark-v02.md) uses a single window. Both compare upstream Purpur with ArmoraMC OFF and NATIVE. Never point the runner at a production directory.
 
+## Performance priority
+
+ArmoraMC's primary optimization goal is sustained gameplay performance on physical ARM64 Linux. Start with a profile of the target workload and identify what makes players wait. Choose the optimization with the largest repeatable improvement under the same CPU, memory and storage constraints.
+
+1. Compare the current default and the candidate with the same world, plugins, JVM settings and workload. Repeat paired trials and vary execution order. Include upstream Purpur when evaluating a release.
+2. Report sustained TPS, tick p99, the longest tick and the number of ticks over budget (50 ms at 20 TPS). At the TPS cap, use these latency measures to distinguish candidates. For capacity claims, increase load and measure how much each candidate sustains at the same tick target.
+3. Report the affected operation's latency and throughput with JVM CPU time, memory and I/O. For asynchronous work, include queue age, final drain time and reload checks. Moving work outside a timing window can conceal a backlog.
+4. Prefer a repeatable gameplay gain within the resource budget, even if it costs some CPU. When results are indistinguishable, prefer lower resource use. Verify world and plugin behavior and apply the existing feature-specific activation checks before changing defaults.
+
 ## Build a disposable seed
 
 Use the tagged source checkout on Linux ARM64 with JDK 25, Python 3.10 or later, and Zig 0.15.2. Build the [ARM64 package](architecture.md). Obtain the exact Purpur 26.3 build 2662 Paperclip JAR from the upstream project. Confirm its SHA-256 matches `7de4b76859d6611764c250833d5f658166f8a756440c01a27904d2400cf7a1d3`. Keep it outside the seed directory.
