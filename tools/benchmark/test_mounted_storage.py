@@ -163,6 +163,34 @@ class MountedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pre-shutdown'):
             mounted_summary.summarize(reports, checkpoints=True)
 
+    def test_autosave_requires_effective_policy_and_consistent_counters(self):
+        fixed = self.sample()
+        fixed['schema'] = storage.AUTOSAVE_SCHEMA
+        fixed['sample'].update(checkpointBlocks=98688, checkpointRegionSha256='e' * 64,
+                               checkpointRegionBytes=214803, autosave=['OFF', 'OFF'], policy='fixed',
+                               checkpoint=dict(interval=5, cap=4, leadTicks=9, eligibleBefore=10, eligibleDuring=50))
+        adaptive = deepcopy(fixed)
+        baseline = 'decisions=3 limited=1 catchup=0 tickBusy=0 ioBusy=1 cpuBusy=0 peakTasks=5 peakDelay=0 cap=2'
+        final = 'decisions=8 limited=3 catchup=1 tickBusy=1 ioBusy=2 cpuBusy=0 peakTasks=6 peakDelay=22 cap=4'
+        adaptive['sample'].update(autosave=[baseline, final], policy='adaptive')
+        for reports in ([fixed, adaptive], [adaptive, fixed]):
+            result = mounted_summary.summarize(reports, autosave=True)
+            self.assertFalse(result['automaticEnable'])
+            counts = next(r['counters'] for r in result['runs'] if r['mode'] == 'adaptive')
+            self.assertEqual((counts['limited'], counts['decisions']), (2, 5))
+        for reports in ([fixed], [fixed, fixed], [adaptive, adaptive]):
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize(reports, autosave=True)
+        with self.assertRaises(ValueError):
+            mounted_summary.summarize([fixed, adaptive], checkpoints=True)
+        for status in ['OFF', baseline, final.replace('cap=4', 'cap=5'), final.replace('limited=3', 'limited=6'),
+                       final.replace('ioBusy=2', 'ioBusy=0'), final.replace('peakTasks=6', 'peakTasks=1')]:
+            adaptive['sample']['autosave'][1] = status
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize([fixed, adaptive], autosave=True)
+        with self.assertRaisesRegex(ValueError, 'spread'):
+            storage.run(None, None, None, 'deflate', 'zstd:-1', 3, checkpoint='control', autosave='adaptive')
+
     def test_checkpoint_is_reopened_in_a_fresh_copy_without_shutdown_data(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

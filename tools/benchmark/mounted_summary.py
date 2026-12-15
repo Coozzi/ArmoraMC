@@ -16,9 +16,13 @@ else:
 ORDER = (('deflate', 'lz4', 'none'), ('lz4', 'none', 'deflate'), ('none', 'deflate', 'lz4'))
 
 
-def summarize(reports, *, checkpoints=False):
+def summarize(reports, *, checkpoints=False, autosave=False):
     if not reports:
         raise ValueError('missing storage reports')
+    if autosave:
+        checkpoints = True
+        if len(reports) != 2:
+            raise ValueError('expected one fixed and one adaptive run')
     hashes = reports[0]['sha256']
     if any(not re.fullmatch('[0-9a-f]{64}', hashes.get(k, '')) for k in ('server', 'probe', 'seed')):
         raise ValueError('invalid artifact digest')
@@ -26,6 +30,8 @@ def summarize(reports, *, checkpoints=False):
     rows = []
     durations = set()
     schema = mounted_storage.CHECKPOINT_SCHEMA if checkpoints else mounted_storage.SCHEMA
+    if autosave:
+        schema = mounted_storage.AUTOSAVE_SCHEMA
     for report in reports:
         if report['schema'] != schema or report['sha256'] != hashes:
             raise ValueError('different schemas, artifacts or seeds')
@@ -38,6 +44,8 @@ def summarize(reports, *, checkpoints=False):
             raise ValueError('duplicate setting')
         settings.add((codec, level))
         sample = report['sample']
+        if ('autosave' in sample) != autosave or ('policy' in sample) != autosave:
+            raise ValueError('autosave data must be analyzed separately')
         if ('checkpoint' in sample) != checkpoints:
             raise ValueError('checkpoint data must be analyzed separately')
         worker_summary.validate_sample(sample, trace=False)
@@ -71,15 +79,22 @@ def summarize(reports, *, checkpoints=False):
                 raise ValueError('invalid checkpoint counters')
             config = (checkpoint['interval'], checkpoint['cap'])
             expected = list(mounted_storage.CHECKPOINTS)
-            if len(rows) > len(expected) or config != mounted_storage.CHECKPOINTS[expected[len(rows) - 1]]:
-                raise ValueError('expected control then spread settings')
+            if autosave:
+                mode = sample['policy']
+                if config != mounted_storage.CHECKPOINTS['spread'] or any(r.get('mode') == mode for r in rows):
+                    raise ValueError('expected different policies with identical spread settings')
+                rows[-1]['counters'] = mounted_storage.autosave_counts(sample, mode)
+            else:
+                if len(rows) > len(expected) or config != mounted_storage.CHECKPOINTS[expected[len(rows) - 1]]:
+                    raise ValueError('expected control then spread settings')
+                mode = expected[len(rows) - 1]
             delta = paired.status_counts(sample['status'])['eligible'] - sample['statusBeforeStorage']['eligible']
             if checkpoint['eligibleBefore'] + checkpoint['eligibleDuring'] > delta:
                 raise ValueError('checkpoint counters exceed total eligible repacks')
-            rows[-1].update(mode=expected[len(rows) - 1], checkpoint=checkpoint, eligibleTotal=delta)
+            rows[-1].update(mode=mode, checkpoint=checkpoint, eligibleTotal=delta)
     if len(durations) != 1:
         raise ValueError('mixed trial durations')
-    if checkpoints and len(rows) != len(mounted_storage.CHECKPOINTS):
+    if checkpoints and not autosave and len(rows) != len(mounted_storage.CHECKPOINTS):
         raise ValueError('incomplete checkpoint comparison')
     return dict(ticksPerRun=durations.pop(), runs=rows, automaticEnable=False)
 
@@ -118,7 +133,9 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--codec-rounds', action='store_true', help='nine Zstd -1 trials in rotating order')
     mode.add_argument('--checkpoints', action='store_true', help='control and spread trial, in that order')
+    mode.add_argument('--autosave', action='store_true', help='one fixed and one adaptive spread trial')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
     data = [json.loads(p.read_bytes()) for p in args.reports]
-    print(json.dumps(codec_rounds(data) if args.codec_rounds else summarize(data, checkpoints=args.checkpoints), indent=2))
+    print(json.dumps(codec_rounds(data) if args.codec_rounds else summarize(
+        data, checkpoints=args.checkpoints, autosave=args.autosave), indent=2))

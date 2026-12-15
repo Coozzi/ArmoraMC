@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 16 Dec 2026 10:00:00 +0900
+Subject: [PATCH] Bound incremental autosave work under pressure
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 4b9b5b4..9a12ee5 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -237,13 +237,34 @@ public final class ChunkHolderManager {
+             this.autoSaveQueue.add(holder);
+         }
+     }
+
++    private final org.mcserver.acceleration.AdaptiveAutosave adaptiveAutosave =
++        Boolean.getBoolean("armoramc.adaptiveAutosave") ? new org.mcserver.acceleration.AdaptiveAutosave() : null;
++
++    public String armora$autosaveStatus() {
++        return this.adaptiveAutosave == null ? "OFF" : this.adaptiveAutosave.status();
++    }
++
++    private int armora$autosaveBudget(final long maxSaveTime, final int maximum) {
++        if (this.adaptiveAutosave == null || maximum <= 1 || this.autoSaveQueue.isEmpty()) {
++            return maximum;
++        }
++        final long overdue = maxSaveTime - this.autoSaveQueue.first().lastAutoSave;
++        if (overdue < 0L) {
++            return maximum;
++        }
++        final long tasks = MoonriseRegionFileIO.getControllerFor(this.world, MoonriseRegionFileIO.RegionFileType.CHUNK_DATA).getTotalWorkingTasks();
++        final net.minecraft.server.MinecraftServer server = this.world.getServer();
++        return this.adaptiveAutosave.budget(this.currentTick, maximum, overdue, server.getAverageTickTimeNanos(),
++            server.tickRateManager().nanosecondsPerTick(), tasks);
++    }
++
+     public void autoSave() {
+         final List<NewChunkHolder> reschedule = new ArrayList<>();
+         final long currentTick = this.currentTick;
+         final long maxSaveTime = currentTick - Math.max(1L, PlatformHooks.get().configAutoSaveInterval(this.world));
+-        final int maxToSave = PlatformHooks.get().configMaxAutoSavePerTick(this.world);
++        final int maxToSave = this.armora$autosaveBudget(maxSaveTime, PlatformHooks.get().configMaxAutoSavePerTick(this.world));
+         for (int autoSaved = 0; autoSaved < maxToSave && !this.autoSaveQueue.isEmpty();) {
+             final NewChunkHolder holder = this.autoSaveQueue.first();
+
+             if (holder.lastAutoSave > maxSaveTime) {

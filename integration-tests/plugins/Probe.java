@@ -103,6 +103,16 @@ public final class Probe extends JavaPlugin implements Listener {
                 return true;
             }
             var world = Bukkit.getWorlds().getFirst();
+            if (args.length == 1 && args[0].equals("autosavestatus")) {
+                try {
+                    var manager = ((org.bukkit.craftbukkit.CraftWorld) world).getHandle()
+                            .moonrise$getChunkTaskScheduler().chunkHolderManager;
+                    getLogger().info("AUTOSAVE_STATUS " + manager.getClass().getMethod("armora$autosaveStatus").invoke(manager));
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    getLogger().severe("AUTOSAVE_STATUS unavailable: " + e.getClass().getSimpleName());
+                }
+                return true;
+            }
             boolean center = args.length == 2 && args[1].equals("center");
             boolean varied = args.length == 2 && args[1].equals("varied");
             if ((args.length == 1 || center || varied) && args[0].equals("verify-storage")) {

@@ -44,11 +44,18 @@ def check_startup(server, workers, *, fast=False):
     compare.check_deflate(server, fast)
 
 
-def record(server, workers, windows, *, fast=False, checkpoint=None):
+def autosave_status(server):
+    server.command('mcprobe autosavestatus')
+    return server.wait('AUTOSAVE_STATUS ', 20).split('AUTOSAVE_STATUS ', 1)[1]
+
+
+def record(server, workers, windows, *, fast=False, checkpoint=None, inspect_autosave=False):
     check_startup(server, workers, fast=fast)
     start = len(server.all_lines)
     server.command('mcprobe generate')
     compare.collect_split_profile(server, 'generate', start)
+    if inspect_autosave:
+        baseline = autosave_status(server)
     start = len(server.all_lines)
     mode = 'checkpoint' if checkpoint else 'soak'
     server.command('mcprobe storage ' + (f'{mode} {windows}' if windows else 'trace varied'))
@@ -76,6 +83,8 @@ def record(server, workers, windows, *, fast=False, checkpoint=None):
     paired.check_status('OFF', sample['status'], before)
     if checkpoint:
         sample['checkpoint'] = checkpoint_counts(server.all_lines[marker_start:], checkpoint, windows)
+    if inspect_autosave:
+        sample['autosave'] = [baseline, autosave_status(server)]
     lines = server.all_lines[start:]
     traces = [line.split('SAVE_TRACE ', 1)[1] for line in lines if 'SAVE_TRACE ' in line]
     if len(traces) != (0 if windows else 1) or sum('Saved the game' in line for line in lines) != 12 * len(rows):

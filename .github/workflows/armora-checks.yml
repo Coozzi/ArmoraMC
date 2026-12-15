@@ -28,6 +28,13 @@ jobs:
           .venv/bin/python -m unittest discover -s tools/benchmark -p 'test_*.py'
           .venv/bin/python tools/test_ops.py
 
+      - name: Check adaptive autosave bounds and recovery
+        run: |
+          javac -d .armora-autosave-classes \
+            purpur-server/src/main/java/org/mcserver/acceleration/AdaptiveAutosave.java \
+            integration-tests/native/AdaptiveAutosaveChecks.java
+          java -cp .armora-autosave-classes org.mcserver.acceleration.AdaptiveAutosaveChecks
+
       - name: Check region flush completion and interrupt handling
         run: |
           mkdir -p .armora-flush-classes

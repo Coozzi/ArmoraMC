@@ -41,3 +41,5 @@ Every timing world reopened under default settings and verified 98,688 positions
 ```bash
 python3 tools/benchmark/mounted_summary.py --checkpoints docs/results/zstd-fast/{control,spread}.json
 ```
+
+The [adaptive autosave experiment](adaptive-autosave.md) keeps the spread interval and configured cap constant while varying the scheduling policy.

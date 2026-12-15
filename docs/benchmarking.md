@@ -328,6 +328,28 @@ Both trials edit the same 16 chunks on tick 1 of each ten-tick cycle and issue t
 
 The probe reads the effective settings from the overworld. It samples the global eligible four-bit repack count after the edits, immediately before the command and after it returns. These counters indicate when repacks occurred. They do not identify individual chunks or measure time spent on I/O. The runner verifies the last flushed region in two ways. It reopens the normally stopped world, then loads a copy of the region captured before shutdown into a separate copy of the untouched seed. These checks verify the final region state. Power-loss durability requires separate testing.
 
+### Compare fixed and adaptive autosave
+
+Build a Java server with patch 0026 and rebuild MCProbe. Use the same checkpoint seed as above and four fresh [mounted fixtures](#compare-mounted-btrfs-storage) with `compress=zstd:-1`. Supply the path of the newly built Paperclip JAR. Run sequentially in Bash inside the isolated test environment.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d)
+for run in fixed1 adaptive1 adaptive2 fixed2; do
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" "$jar" \
+    "$root/$run" --codec deflate --level zstd:-1 --windows 3 --checkpoint spread \
+    --autosave "${run%?}" --output "$out/$run.json"
+done
+python3 tools/benchmark/mounted_summary.py --autosave "$out"/{fixed1,adaptive1}.json
+python3 tools/benchmark/mounted_summary.py --autosave "$out"/{adaptive2,fixed2}.json
+```
+
+Both policies request a five-tick interval and a cap of four chunks. The harness sets `-Darmoramc.adaptiveAutosave=true` only for the adaptive measurement JVM. MCProbe reads the actual manager state from the console before storage preparation and after the workload. Counter differences include preparation and warmup. Peaks are cumulative since world creation. Check the number of limited decisions before attributing a change to the governor. The summary rejects mixed binaries, settings, durations or mismatched runtime policies. Both reload checks use the default JVM options.
+
+See the [autosave experiment](adaptive-autosave.md) for interpretation and limits.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

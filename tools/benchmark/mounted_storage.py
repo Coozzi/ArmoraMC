@@ -21,6 +21,7 @@ else:
 SCHEMA = 'armoramc.mounted-storage.v1'
 TRACE_SCHEMA = 'armoramc.mounted-trace.v1'
 CHECKPOINT_SCHEMA = 'armoramc.checkpoint.v1'
+AUTOSAVE_SCHEMA = 'armoramc.autosave.v1'
 CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
@@ -92,13 +93,34 @@ def verify_checkpoint(seed, jar, data):
         return compare.verify_reload(jar, copy, 'DEFAULT')
 
 
-def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=None):
+def autosave_counts(sample, policy):
+    before, after = sample['autosave']
+    if policy == 'fixed' and before == after == 'OFF':
+        return {}
+    keys = ('decisions', 'limited', 'catchup', 'tickBusy', 'ioBusy', 'cpuBusy', 'peakTasks', 'peakDelay', 'cap')
+    pattern = ' '.join(k + r'=(\d+)' for k in keys)
+    start, end = (re.fullmatch(pattern, status) for status in (before, after))
+    if policy != 'adaptive' or not start or not end:
+        raise ValueError('unexpected autosave mode')
+    a, b = (dict(zip(keys, map(int, match.groups()))) for match in (start, end))
+    delta = {key: b[key] - a[key] for key in keys[:-3]}
+    if (delta['decisions'] <= 0 or any(v < 0 or v > delta['decisions'] for v in delta.values())
+            or delta['limited'] + delta['catchup'] > delta['decisions']
+            or not 1 <= b['cap'] <= CHECKPOINTS['spread'][1]
+            or any(b[k] < a[k] for k in ('peakTasks', 'peakDelay'))):
+        raise ValueError('invalid autosave counters')
+    return delta
+
+
+def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=None, autosave=None):
     if codec not in CODECS or level not in LEVELS or type(windows) is not int:
         raise ValueError('invalid trial settings')
     if (trace and (windows != 0 or codec != 'deflate')) or (not trace and not 2 <= windows <= 100):
         raise ValueError('invalid trial settings')
     if checkpoint is not None and (checkpoint not in CHECKPOINTS or trace):
         raise ValueError('invalid checkpoint mode')
+    if autosave is not None and (checkpoint != 'spread' or autosave not in ('fixed', 'adaptive')):
+        raise ValueError('autosave comparisons require the spread checkpoint')
     world = fixture / 'world'
     if (fixture.is_symlink() or set(fixture.iterdir()) != {world}
             or seed.resolve() in (fixture.resolve(), *fixture.resolve().parents)):
@@ -119,9 +141,11 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
             stream.write(f'_version: 31\nchunks:\n  auto-save-interval: {settings[0]}\n'
                          f'  max-auto-save-chunks-per-tick: {settings[1]}\n')
     initial = allocation(world)
-    server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace)
+    server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace, adaptive=autosave == 'adaptive')
     try:
-        sample = worker_soak.record(server, 1, windows, checkpoint=settings)
+        sample = worker_soak.record(server, 1, windows, checkpoint=settings, inspect_autosave=bool(autosave))
+        if autosave:
+            autosave_counts(sample, autosave)
         if settings:
             captured = capture_checkpoint(world)
     finally:
@@ -142,6 +166,9 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
     if hashes != worker_matrix.input_hashes(seed, jar):
         raise ValueError('seed or binaries changed during measurement')
     schema = CHECKPOINT_SCHEMA if settings else TRACE_SCHEMA if trace else SCHEMA
+    if autosave:
+        schema = AUTOSAVE_SCHEMA
+        sample['policy'] = autosave
     return dict(schema=schema, sha256=hashes, codec=codec, filesystemCompression=level,
                 initialDataBytes=initial, finalDataBytes=used, sample=sample)
 
@@ -157,13 +184,14 @@ if __name__ == '__main__':
     mode.add_argument('--windows', type=int, default=3)
     mode.add_argument('--trace', action='store_true', help='separate one-window JFR trace with deflate only')
     parser.add_argument('--checkpoint', choices=CHECKPOINTS, help='separate incremental save trial without tracing')
+    parser.add_argument('--autosave', choices=('fixed', 'adaptive'), help='compare policies with --checkpoint spread')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if (not args.output.parent.is_dir() or args.output.exists() or args.output.is_symlink()
             or any(parent.resolve() in args.output.resolve().parents for parent in (args.seed, args.fixture))):
         parser.error('use a new report path outside the seed and fixture')
     result = run(args.seed, args.jar, args.fixture, args.codec, args.level,
-                 0 if args.trace else args.windows, trace=args.trace, checkpoint=args.checkpoint)
+                 0 if args.trace else args.windows, trace=args.trace, checkpoint=args.checkpoint, autosave=args.autosave)
     with args.output.open('x', encoding='utf-8') as stream:
         json.dump(result, stream, indent=2)
         stream.write('\n')
