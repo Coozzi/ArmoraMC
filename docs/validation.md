@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [ARM64 tick budget test](arm64-tick-autosave.md) ran three paired trials on a KVM guest with ext4. Median JVM CPU time fell 5.26%, while tick p99 increased 9.39% and save time increased 1.58%. All six trials passed both world checks. Keep the fixed policy. The [x86-64 Btrfs comparison](tick-autosave.md) also passed zero of three timing pairs.
+
 The [Zstd fast trials](zstd-fast.md) repeated the MCA codecs three times each and compared two autosave configurations separately. All eleven disposable worlds and both pre-shutdown region captures passed the restart checks. The checkpoint experiment increased CPU time and the worst tick. No production configuration changed.
 
 The [mounted Btrfs comparison](mounted-storage.md) covered eight settings and a separate thread diagnostic under WSL2 on x64. All nine worlds reopened with default settings and passed the 98,688-position check. All nine images passed read-only filesystem checks. Each setting ran once. No live player or ARM64 Btrfs test was performed.

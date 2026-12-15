@@ -31,6 +31,8 @@ The [deterministic checks](../integration-tests/native/TickAutosaveChecks.java) 
 
 ## Local results
 
+The separate [ARM64 ext4 comparison](arm64-tick-autosave.md) used the same JAR, plugin and synthetic seed. Tick p99 increased in every ARM64 pair.
+
 **Keep the fixed policy.** The candidate passed zero of three pairs. Every candidate spent longer inside the blocking save commands and used more JVM CPU time. Comparing group medians, total time inside the commands increased 7.27%, tick p99 rose 3.91% and JVM CPU time rose 17.35%. Across 1,080 measured ticks per policy, 104 fixed ticks and 105 candidate ticks exceeded 50 ms.
 
 | Execution order | Save total (ms) | Tick p99 (ms) | Longest tick (ms) | Ticks over 50 ms | JVM CPU (ms) | Eligible repacks |

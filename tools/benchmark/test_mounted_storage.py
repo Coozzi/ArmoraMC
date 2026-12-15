@@ -12,6 +12,32 @@ import worker_soak
 
 
 class MountedTests(unittest.TestCase):
+    def test_ext4_only_uses_empty_private_directories_and_file_blocks(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(storage, 'command') as command:
+            world = Path(folder) / 'world'
+            world.mkdir()
+            with mock.patch.object(type(world), 'is_mount', return_value=True):
+                with self.assertRaises(ValueError):
+                    storage.check_ext4(world)
+            with mock.patch.object(type(world), 'is_mount', return_value=False):
+                command.return_value = 'btrfs\n'
+                with self.assertRaises(ValueError):
+                    storage.check_ext4(world)
+                command.return_value = 'ext4\n'
+                storage.check_ext4(world)
+                command.assert_called_with('findmnt', '-n', '-o', 'FSTYPE', '-T', world)
+                payload = world / 'chunk'
+                payload.write_bytes(b'abc')
+                with self.assertRaises(ValueError):
+                    storage.check_ext4(world)
+                if hasattr(payload.stat(), 'st_blocks'):
+                    with mock.patch.object(storage.subprocess, 'run', side_effect=AssertionError('unexpected sync')):
+                        self.assertEqual(storage.ext4_allocation(world), payload.stat().st_blocks * 512)
+        with self.assertRaisesRegex(ValueError, 'ext4'):
+            storage.run(None, None, None, 'deflate', 'off', 3, ext4=True)
+        with self.assertRaisesRegex(ValueError, 'ext4'):
+            storage.run(None, None, None, 'deflate', 'zstd:-1', 3, checkpoint='spread', autosave='tick', ext4=True)
+
     def test_check_actual_mount_and_level(self):
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(type(Path()), 'is_mount', return_value=True), \
@@ -179,6 +205,18 @@ class MountedTests(unittest.TestCase):
         tick['sample'].update(autosave=[baseline, final], policy='tick')
         trials = [fixed, tick, tick, fixed, fixed, tick]
         summary = mounted_summary.autosave_rounds(trials)
+        self.assertEqual(summary['filesystem'], 'btrfs')
+        ext4 = deepcopy(trials)
+        for report in ext4:
+            report['schema'] = storage.EXT4_AUTOSAVE_SCHEMA
+        self.assertEqual(mounted_summary.autosave_rounds(ext4)['filesystem'], 'ext4')
+        with self.assertRaisesRegex(ValueError, 'schema'):
+            mounted_summary.summarize([fixed, ext4[1]], autosave=True)
+        with self.assertRaisesRegex(ValueError, 'mixed inputs'):
+            mounted_summary.autosave_rounds(ext4[:2] + trials[2:])
+        ext4[0]['filesystemCompression'] = 'zstd:-1'
+        with self.assertRaisesRegex(ValueError, 'ext4 compression'):
+            mounted_summary.autosave_rounds(ext4)
         self.assertFalse(summary['automaticEnable'])
         self.assertEqual(summary['comparison']['pairsPassed'], 0)
         self.assertEqual(summary['runs'][1]['counters'], dict(windows=6, deferred=1, catchup=1, scans=5,

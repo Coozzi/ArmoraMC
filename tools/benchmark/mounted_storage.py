@@ -1,4 +1,4 @@
-"""Run one MCProbe trial with only the synthetic world on a private Btrfs mount."""
+"""Run one MCProbe trial on private Btrfs or an isolated ext4 autosave fixture."""
 import argparse
 import hashlib
 import json
@@ -22,6 +22,7 @@ SCHEMA = 'armoramc.mounted-storage.v1'
 TRACE_SCHEMA = 'armoramc.mounted-trace.v1'
 CHECKPOINT_SCHEMA = 'armoramc.checkpoint.v1'
 AUTOSAVE_SCHEMA = 'armoramc.autosave.v1'
+EXT4_AUTOSAVE_SCHEMA = 'armoramc.autosave-ext4.v1'
 CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
 POLICIES = ('fixed', 'adaptive', 'tick')
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
@@ -50,6 +51,17 @@ def allocation(world):
     if len(rows) != 1 or rows[0][0] != 'single':
         raise ValueError('expected a single data profile')
     return int(rows[0][1])
+
+
+def ext4_allocation(world):
+    # Count only fixture files. Never sync or measure the entire shared filesystem.
+    return sum(p.stat().st_blocks * 512 for p in world.rglob('*') if p.is_file() and not p.is_symlink())
+
+
+def check_ext4(world):
+    if (world.is_symlink() or not world.is_dir() or world.is_mount() or any(world.iterdir())
+            or command('findmnt', '-n', '-o', 'FSTYPE', '-T', world).strip() != 'ext4'):
+        raise ValueError('expected a new empty ext4 fixture directory')
 
 
 def capture_checkpoint(world):
@@ -124,7 +136,7 @@ def autosave_counts(sample, policy):
     return delta
 
 
-def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=None, autosave=None):
+def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=None, autosave=None, ext4=False):
     if codec not in CODECS or level not in LEVELS or type(windows) is not int:
         raise ValueError('invalid trial settings')
     if (trace and (windows != 0 or codec != 'deflate')) or (not trace and not 2 <= windows <= 100):
@@ -133,12 +145,18 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         raise ValueError('invalid checkpoint mode')
     if autosave is not None and (checkpoint != 'spread' or autosave not in POLICIES):
         raise ValueError('autosave comparisons require the spread checkpoint')
+    if ext4 and (not autosave or level != 'off'):
+        raise ValueError('ext4 requires an autosave comparison with --level off')
     world = fixture / 'world'
     if (fixture.is_symlink() or set(fixture.iterdir()) != {world}
             or seed.resolve() in (fixture.resolve(), *fixture.resolve().parents)):
         raise ValueError('expected a fresh fixture outside the seed')
-    check_mount(world, level)
-    if allocation(world) != 0:
+    if ext4:
+        check_ext4(world)
+    else:
+        check_mount(world, level)
+    measure = ext4_allocation if ext4 else allocation
+    if measure(world) != 0:
         raise ValueError('test filesystem already contains data')
     compare.validate_seed(seed, require_native=False)
     hashes = worker_matrix.input_hashes(seed, jar)
@@ -152,7 +170,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         with config.open('x', encoding='utf-8') as stream:
             stream.write(f'_version: 31\nchunks:\n  auto-save-interval: {settings[0]}\n'
                          f'  max-auto-save-chunks-per-tick: {settings[1]}\n')
-    initial = allocation(world)
+    initial = measure(world)
     server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace,
                             adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick')
     try:
@@ -163,7 +181,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
             captured = capture_checkpoint(world)
     finally:
         server.stop()
-    used = allocation(world)
+    used = measure(world)
     sample['regionUsage'] = region_usage.measure(world, False, codec=CODECS[codec])
     if settings:
         # This file was created exclusively above. Restart with normal Paper defaults.
@@ -180,7 +198,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         raise ValueError('seed or binaries changed during measurement')
     schema = CHECKPOINT_SCHEMA if settings else TRACE_SCHEMA if trace else SCHEMA
     if autosave:
-        schema = AUTOSAVE_SCHEMA
+        schema = EXT4_AUTOSAVE_SCHEMA if ext4 else AUTOSAVE_SCHEMA
         sample['policy'] = autosave
     return dict(schema=schema, sha256=hashes, codec=codec, filesystemCompression=level,
                 initialDataBytes=initial, finalDataBytes=used, sample=sample)
@@ -198,13 +216,15 @@ if __name__ == '__main__':
     mode.add_argument('--trace', action='store_true', help='separate one-window JFR trace with deflate only')
     parser.add_argument('--checkpoint', choices=CHECKPOINTS, help='separate incremental save trial without tracing')
     parser.add_argument('--autosave', choices=POLICIES, help='compare policies with --checkpoint spread')
+    parser.add_argument('--ext4', action='store_true', help='use an empty ext4 directory for autosave tests only')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if (not args.output.parent.is_dir() or args.output.exists() or args.output.is_symlink()
             or any(parent.resolve() in args.output.resolve().parents for parent in (args.seed, args.fixture))):
         parser.error('use a new report path outside the seed and fixture')
     result = run(args.seed, args.jar, args.fixture, args.codec, args.level,
-                 0 if args.trace else args.windows, trace=args.trace, checkpoint=args.checkpoint, autosave=args.autosave)
+                 0 if args.trace else args.windows, trace=args.trace, checkpoint=args.checkpoint,
+                 autosave=args.autosave, ext4=args.ext4)
     with args.output.open('x', encoding='utf-8') as stream:
         json.dump(result, stream, indent=2)
         stream.write('\n')

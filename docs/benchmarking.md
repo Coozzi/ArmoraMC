@@ -379,6 +379,26 @@ python3 tools/benchmark/mounted_summary.py --tick-rounds "$out"/{fixed1,tick1,ti
 
 The runner enables `-Darmoramc.tickBudgetAutosave=true` only in the tick candidate. Compare command time, p99, ticks over budget, worst stalls and CPU together. The [scheduler notes](tick-autosave.md) explain the counters. The paired timing check only screens for a faster save total and at most 2% p99 regression. A pass cannot change the default.
 
+### Repeat the tick budget comparison on ext4
+
+Use the same server, MCProbe and checkpoint seed as the Btrfs comparison. Use a new private directory on an ext4 test volume, keep the JVM temporary directory outside the seed and use an isolated network with loopback only. Start each trial only when the host has enough headroom. The [ARM64 test](arm64-tick-autosave.md) ran each timing JVM and its two reloads sequentially under a one-CPU quota and a 6 GB memory limit with swap disabled.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d "$root/ext4.XXXXXXXX")
+for run in fixed1 tick1 tick2 fixed2 fixed3 tick3; do
+  mkdir -p "$out/$run/world"
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" "$jar" \
+    "$out/$run" --ext4 --codec deflate --level off --windows 3 --checkpoint spread \
+    --autosave "${run%?}" --output "$out/$run.json"
+done
+python3 tools/benchmark/mounted_summary.py --tick-rounds "$out"/{fixed1,tick1,tick2,fixed2,fixed3,tick3}.json
+```
+
+The ext4 runner checks the filesystem type and requires a fresh empty world directory. It sums allocated blocks of regular files under that world only. It does not flush the host filesystem. Btrfs reports count allocated data on a dedicated filesystem. The two measurements have different meanings, so the summary rejects mixed reports.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

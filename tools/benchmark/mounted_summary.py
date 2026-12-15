@@ -1,4 +1,4 @@
-"""Compare observed Btrfs data use with tick and save times from independent test worlds."""
+"""Compare storage use and timings from independent test worlds on the same filesystem type."""
 import argparse
 import json
 from pathlib import Path
@@ -31,11 +31,15 @@ def summarize(reports, *, checkpoints=False, autosave=False):
     durations = set()
     schema = mounted_storage.CHECKPOINT_SCHEMA if checkpoints else mounted_storage.SCHEMA
     if autosave:
-        schema = mounted_storage.AUTOSAVE_SCHEMA
+        schema = reports[0]['schema']
+        if schema not in (mounted_storage.AUTOSAVE_SCHEMA, mounted_storage.EXT4_AUTOSAVE_SCHEMA):
+            raise ValueError('invalid autosave schema')
     for report in reports:
         if report['schema'] != schema or report['sha256'] != hashes:
             raise ValueError('different schemas, artifacts or seeds')
         codec, level = report['codec'], report['filesystemCompression']
+        if schema == mounted_storage.EXT4_AUTOSAVE_SCHEMA and level != 'off':
+            raise ValueError('unexpected ext4 compression setting')
         if codec not in mounted_storage.CODECS or level not in mounted_storage.LEVELS:
             raise ValueError('unknown setting')
         if checkpoints and settings and (codec, level) not in settings:
@@ -116,7 +120,8 @@ def autosave_rounds(reports):
         number = index // 2 + 1
         expected = ('fixed', 'tick') if number % 2 else ('tick', 'fixed')
         for mode, report, row in zip(expected, pair, result['runs']):
-            if (mode != row['mode'] or report['sha256'] != reports[0]['sha256']
+            if (mode != row['mode'] or report['schema'] != reports[0]['schema']
+                    or report['sha256'] != reports[0]['sha256']
                     or any(row[k] != reports[0][k] for k in ('codec', 'filesystemCompression'))):
                 raise ValueError('mixed inputs or incorrect autosave order')
             sample = report['sample']
@@ -127,6 +132,7 @@ def autosave_rounds(reports):
         raise ValueError('mixed trial durations')
     medians = {mode: {k: median(r[k] for r in runs if r['mode'] == mode) for k in fields} for mode in groups}
     return dict(ticksPerRun=durations.pop(), runs=runs, medians=medians, automaticEnable=False,
+                filesystem='ext4' if reports[0]['schema'] == mounted_storage.EXT4_AUTOSAVE_SCHEMA else 'btrfs',
                 comparison=paired.summarize(groups, 'fixed', 'tick'))
 
 
