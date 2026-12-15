@@ -17,6 +17,19 @@ else:
 
 
 DONE = re.compile(r'SOAK_DONE windows=(\d+) ticks=(\d+) p95Ns=(\d+) p99Ns=(\d+) maxNs=(\d+) overBudget=(\d+)$')
+CHECKPOINT = re.compile(r'CHECKPOINT interval=(\d+) cap=(\d+) lead=(\d+)$')
+CHECKPOINT_DONE = re.compile(r'CHECKPOINT_DONE saves=(\d+) before=(\d+) during=(\d+)$')
+
+
+def checkpoint_counts(lines, expected, windows):
+    settings = [m.groups() for m in map(CHECKPOINT.search, lines) if m]
+    totals = [m.groups() for m in map(CHECKPOINT_DONE.search, lines) if m]
+    if len(settings) != 1 or tuple(map(int, settings[0])) != (*expected, 9):
+        raise ValueError('unexpected autosave settings or checkpoint lead')
+    if len(totals) != 1 or int(totals[0][0]) != 12 * windows:
+        raise ValueError('missing or incomplete checkpoint counters')
+    return dict(interval=expected[0], cap=expected[1], leadTicks=9,
+                eligibleBefore=int(totals[0][1]), eligibleDuring=int(totals[0][2]))
 
 
 def check_startup(server, workers, *, fast=False):
@@ -31,13 +44,15 @@ def check_startup(server, workers, *, fast=False):
     compare.check_deflate(server, fast)
 
 
-def record(server, workers, windows, *, fast=False):
+def record(server, workers, windows, *, fast=False, checkpoint=None):
     check_startup(server, workers, fast=fast)
     start = len(server.all_lines)
     server.command('mcprobe generate')
     compare.collect_split_profile(server, 'generate', start)
     start = len(server.all_lines)
-    server.command('mcprobe storage ' + (f'soak {windows}' if windows else 'trace varied'))
+    mode = 'checkpoint' if checkpoint else 'soak'
+    server.command('mcprobe storage ' + (f'{mode} {windows}' if windows else 'trace varied'))
+    marker_start = start
     if not server.wait('STORAGE_READY', 180).endswith('STORAGE_READY offset=0 varied=98304'):
         raise ValueError('unexpected prepared workload')
     if sum('Saved the game' in line for line in server.all_lines[start:]) != 1:
@@ -59,6 +74,8 @@ def record(server, workers, windows, *, fast=False):
     server.command('mcserver native status')
     sample['status'] = paired.STATUS_RE.search(server.wait(paired.STATUS_RE.pattern, 30)).group()
     paired.check_status('OFF', sample['status'], before)
+    if checkpoint:
+        sample['checkpoint'] = checkpoint_counts(server.all_lines[marker_start:], checkpoint, windows)
     lines = server.all_lines[start:]
     traces = [line.split('SAVE_TRACE ', 1)[1] for line in lines if 'SAVE_TRACE ' in line]
     if len(traces) != (0 if windows else 1) or sum('Saved the game' in line for line in lines) != 12 * len(rows):

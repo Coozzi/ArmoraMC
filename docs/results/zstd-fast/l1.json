@@ -1,0 +1,111 @@
+{
+  "schema": "armoramc.mounted-storage.v1",
+  "sha256": {
+    "server": "5b931cf424c6d88292aeb9541feb72906b1921d80de8ec12015ea4fcd4dfe3d6",
+    "probe": "5e615aef388599bc106a0edd448083c381e6660ad58cf762305f8385a324ca67",
+    "seed": "a0ed754dacf6d59b2498316be4bb4c1f5ee0a126656153a7b6a2eb58e66df84a"
+  },
+  "codec": "lz4",
+  "filesystemCompression": "zstd:-1",
+  "initialDataBytes": 643072,
+  "finalDataBytes": 2080768,
+  "sample": {
+    "workers": 1,
+    "windows": [
+      {
+        "ticks": 120,
+        "saves": 12,
+        "chunks": 16,
+        "genNs": 0,
+        "editNs": 15802711,
+        "saveNs": 1447440312,
+        "tickMeanNs": 12888466,
+        "tickP95Ns": 96089334,
+        "tickP99Ns": 181310654,
+        "tickMaxNs": 240704144,
+        "elapsedNs": 6000011560,
+        "cpuNs": 3260000000,
+        "heapUsedBytes": 303212992,
+        "gcCount": 2,
+        "gcMs": 79
+      },
+      {
+        "ticks": 120,
+        "saves": 12,
+        "chunks": 16,
+        "genNs": 0,
+        "editNs": 14528420,
+        "saveNs": 1470433443,
+        "tickMeanNs": 13076864,
+        "tickP95Ns": 112309783,
+        "tickP99Ns": 175272569,
+        "tickMaxNs": 215713740,
+        "elapsedNs": 5999350810,
+        "cpuNs": 2150000000,
+        "heapUsedBytes": 299979352,
+        "gcCount": 3,
+        "gcMs": 202
+      },
+      {
+        "ticks": 120,
+        "saves": 12,
+        "chunks": 16,
+        "genNs": 0,
+        "editNs": 4817793,
+        "saveNs": 1140449097,
+        "tickMeanNs": 10014594,
+        "tickP95Ns": 94223892,
+        "tickP99Ns": 104275700,
+        "tickMaxNs": 121078852,
+        "elapsedNs": 5998830104,
+        "cpuNs": 1350000000,
+        "heapUsedBytes": 289924560,
+        "gcCount": 4,
+        "gcMs": 204
+      }
+    ],
+    "statusBeforeStorage": {
+      "mode": "OFF",
+      "kernel": "none",
+      "eligible": 88,
+      "calls": 0,
+      "nativeNs": 0,
+      "fallback": 0,
+      "mismatch": 0,
+      "bufferBytes": 0
+    },
+    "ticks": {
+      "count": 360,
+      "p95Ns": 98464487,
+      "p99Ns": 175272569,
+      "maxNs": 240704144,
+      "overBudget": 36
+    },
+    "status": "mode=OFF kernel=none eligible=7880 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0",
+    "regionUsage": {
+      "payloadBytes": 73356,
+      "chunkSectors": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "regionBytes": 1224704,
+      "worldBytes": 12040818,
+      "worldAllocatedBytes": 12234752
+    },
+    "reloadedBlocks": 98688
+  }
+}

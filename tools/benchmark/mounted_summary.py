@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+from statistics import median
 
 if __package__:
     from . import mounted_storage, paired, worker_summary
@@ -12,7 +13,10 @@ else:
     import worker_summary
 
 
-def summarize(reports):
+ORDER = (('deflate', 'lz4', 'none'), ('lz4', 'none', 'deflate'), ('none', 'deflate', 'lz4'))
+
+
+def summarize(reports, *, checkpoints=False):
     if not reports:
         raise ValueError('missing storage reports')
     hashes = reports[0]['sha256']
@@ -21,15 +25,21 @@ def summarize(reports):
     settings = set()
     rows = []
     durations = set()
+    schema = mounted_storage.CHECKPOINT_SCHEMA if checkpoints else mounted_storage.SCHEMA
     for report in reports:
-        if report['schema'] != mounted_storage.SCHEMA or report['sha256'] != hashes:
+        if report['schema'] != schema or report['sha256'] != hashes:
             raise ValueError('different schemas, artifacts or seeds')
         codec, level = report['codec'], report['filesystemCompression']
-        if (codec not in mounted_storage.CODECS or level not in mounted_storage.LEVELS
-                or (codec, level) in settings):
-            raise ValueError('unknown or duplicate setting')
+        if codec not in mounted_storage.CODECS or level not in mounted_storage.LEVELS:
+            raise ValueError('unknown setting')
+        if checkpoints and settings and (codec, level) not in settings:
+            raise ValueError('mixed checkpoint compression settings')
+        if not checkpoints and (codec, level) in settings:
+            raise ValueError('duplicate setting')
         settings.add((codec, level))
         sample = report['sample']
+        if ('checkpoint' in sample) != checkpoints:
+            raise ValueError('checkpoint data must be analyzed separately')
         worker_summary.validate_sample(sample, trace=False)
         if sample['workers'] != 1 or 'compression' in sample:
             raise ValueError('unexpected worker or DEFLATE override')
@@ -50,13 +60,65 @@ def summarize(reports):
                          maxSampledHeapMiB=max(w['heapUsedBytes'] for w in windows) / 1048576,
                          payloadBytes=usage['payloadBytes'], editedSectors=sum(usage['chunkSectors']),
                          worldFileBytes=usage['worldBytes'], dataKiB=report['finalDataBytes'] // 1024))
+        if checkpoints:
+            size = sample.get('checkpointRegionBytes')
+            if (sample.get('checkpointBlocks') != 98688 or type(size) is not int or not 8192 < size <= 32 << 20
+                    or not re.fullmatch('[0-9a-f]{64}', sample.get('checkpointRegionSha256', ''))):
+                raise ValueError('missing verified pre-shutdown checkpoint')
+            checkpoint = sample['checkpoint']
+            if (set(checkpoint) != {'interval', 'cap', 'leadTicks', 'eligibleBefore', 'eligibleDuring'}
+                    or any(type(v) is not int or v < 0 for v in checkpoint.values()) or checkpoint['leadTicks'] != 9):
+                raise ValueError('invalid checkpoint counters')
+            config = (checkpoint['interval'], checkpoint['cap'])
+            expected = list(mounted_storage.CHECKPOINTS)
+            if len(rows) > len(expected) or config != mounted_storage.CHECKPOINTS[expected[len(rows) - 1]]:
+                raise ValueError('expected control then spread settings')
+            delta = paired.status_counts(sample['status'])['eligible'] - sample['statusBeforeStorage']['eligible']
+            if checkpoint['eligibleBefore'] + checkpoint['eligibleDuring'] > delta:
+                raise ValueError('checkpoint counters exceed total eligible repacks')
+            rows[-1].update(mode=expected[len(rows) - 1], checkpoint=checkpoint, eligibleTotal=delta)
     if len(durations) != 1:
         raise ValueError('mixed trial durations')
+    if checkpoints and len(rows) != len(mounted_storage.CHECKPOINTS):
+        raise ValueError('incomplete checkpoint comparison')
     return dict(ticksPerRun=durations.pop(), runs=rows, automaticEnable=False)
+
+
+def codec_rounds(reports):
+    """Use one independent JVM per codec per round. Inputs are in execution order."""
+    if len(reports) != 9:
+        raise ValueError('expected three complete rounds')
+    groups = {codec: [] for codec in ORDER[0]}
+    runs = []
+    durations = set()
+    for index, codecs in enumerate(ORDER):
+        group = reports[3 * index:3 * index + 3]
+        result = summarize(group)
+        durations.add(result['ticksPerRun'])
+        for codec, report, row in zip(codecs, group, result['runs']):
+            if (report['sha256'] != reports[0]['sha256'] or row['codec'] != codec
+                    or row['filesystemCompression'] != 'zstd:-1'):
+                raise ValueError('different artifacts, seed, level or run order')
+            sample = report['sample']
+            metrics = dict(saveNs=sum(w['saveNs'] for w in sample['windows']), tickP99Ns=sample['ticks']['p99Ns'])
+            groups[codec].append(dict(round=index + 1, variant=codec, metrics=metrics))
+            runs.append(dict(row, round=index + 1))
+    if len(durations) != 1:
+        raise ValueError('mixed trial durations')
+    medians = {codec: {field: median(row[field] for row in runs if row['codec'] == codec)
+                       for field in ('saveMs', 'tickP99Ms', 'jvmCpuMs', 'dataKiB', 'worldFileBytes')}
+               for codec in groups}
+    return dict(ticksPerRun=durations.pop(), runs=runs, medians=medians,
+                comparisons=[paired.summarize(groups, 'deflate', codec) for codec in ('lz4', 'none')],
+                automaticEnable=False)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--codec-rounds', action='store_true', help='nine Zstd -1 trials in rotating order')
+    mode.add_argument('--checkpoints', action='store_true', help='control and spread trial, in that order')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
-    print(json.dumps(summarize([json.loads(p.read_bytes()) for p in args.reports]), indent=2))
+    data = [json.loads(p.read_bytes()) for p in args.reports]
+    print(json.dumps(codec_rounds(data) if args.codec_rounds else summarize(data, checkpoints=args.checkpoints), indent=2))

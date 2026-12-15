@@ -1,10 +1,12 @@
 """Run one MCProbe trial with only the synthetic world on a private Btrfs mount."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 
 if __package__:
     from . import compare, region_usage, worker_matrix, worker_soak, worker_summary
@@ -18,8 +20,11 @@ else:
 
 SCHEMA = 'armoramc.mounted-storage.v1'
 TRACE_SCHEMA = 'armoramc.mounted-trace.v1'
+CHECKPOINT_SCHEMA = 'armoramc.checkpoint.v1'
+CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
+PROBE_REGION = Path('dimensions/minecraft/overworld/region/r.50.50.mca')
 
 
 def command(*args):
@@ -45,10 +50,55 @@ def allocation(world):
     return int(rows[0][1])
 
 
-def run(seed, jar, fixture, codec, level, windows, *, trace=False):
-    if (codec not in CODECS or level not in LEVELS or type(windows) is not int
-            or not (windows == 0 and codec == 'deflate' if trace else 2 <= windows <= 100)):
+def capture_checkpoint(world):
+    # MCProbe has stopped editing. Capture only the private test region before a
+    # clean server shutdown could rewrite it and conceal an incomplete checkpoint.
+    path = world / PROBE_REGION
+    if path.is_symlink() or not path.is_file() or not 8192 <= path.stat().st_size <= 32 << 20:
+        raise ValueError('unexpected synthetic region')
+    data = path.read_bytes()
+    if data != path.read_bytes():
+        raise ValueError('unstable checkpoint region')
+    # RegionFile.close pads the last sector. An open file can end immediately
+    # after its final payload. Check every occupied slot before replaying as-is.
+    occupied = {0, 1}
+    for pos in range(0, 4096, 4):
+        slot = int.from_bytes(data[pos:pos + 4], 'big')
+        if slot == 0:
+            continue
+        start, count = slot >> 8, slot & 255
+        offset = start * 4096
+        length = int.from_bytes(data[offset:offset + 4], 'big')
+        sectors = range(start, start + count)
+        if (not occupied.isdisjoint(sectors) or not 2 <= length <= count * 4096 - 4
+                or offset + 4 + length > len(data) or data[offset + 4] not in CODECS.values()):
+            raise ValueError('invalid checkpoint allocation or payload')
+        occupied.update(sectors)
+    if len(occupied) == 2:
+        raise ValueError('empty checkpoint region')
+    return data
+
+
+def verify_checkpoint(seed, jar, data):
+    with tempfile.TemporaryDirectory(prefix='armora-checkpoint-') as tmp:
+        copy = Path(tmp) / 'fixture'
+        if seed.resolve() in copy.resolve().parents:
+            raise ValueError('checkpoint copy must be outside the seed')
+        shutil.copytree(seed, copy)
+        target = copy / 'world' / PROBE_REGION
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open('xb') as stream:
+            stream.write(data)
+        return compare.verify_reload(jar, copy, 'DEFAULT')
+
+
+def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=None):
+    if codec not in CODECS or level not in LEVELS or type(windows) is not int:
         raise ValueError('invalid trial settings')
+    if (trace and (windows != 0 or codec != 'deflate')) or (not trace and not 2 <= windows <= 100):
+        raise ValueError('invalid trial settings')
+    if checkpoint is not None and (checkpoint not in CHECKPOINTS or trace):
+        raise ValueError('invalid checkpoint mode')
     world = fixture / 'world'
     if (fixture.is_symlink() or set(fixture.iterdir()) != {world}
             or seed.resolve() in (fixture.resolve(), *fixture.resolve().parents)):
@@ -61,21 +111,38 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False):
     shutil.copytree(seed, fixture, dirs_exist_ok=True)
     with (fixture / 'server.properties').open('ab') as stream:
         stream.write(f'\nregion-file-compression={codec}\n'.encode('ascii'))
+    settings = CHECKPOINTS.get(checkpoint)
+    if settings:
+        config = fixture / 'config/paper-world-defaults.yml'
+        config.parent.mkdir(exist_ok=True)
+        with config.open('x', encoding='utf-8') as stream:
+            stream.write(f'_version: 31\nchunks:\n  auto-save-interval: {settings[0]}\n'
+                         f'  max-auto-save-chunks-per-tick: {settings[1]}\n')
     initial = allocation(world)
     server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace)
     try:
-        sample = worker_soak.record(server, 1, windows)
+        sample = worker_soak.record(server, 1, windows, checkpoint=settings)
+        if settings:
+            captured = capture_checkpoint(world)
     finally:
         server.stop()
     used = allocation(world)
     sample['regionUsage'] = region_usage.measure(world, False, codec=CODECS[codec])
+    if settings:
+        # This file was created exclusively above. Restart with normal Paper defaults.
+        config.unlink()
     sample['reloadedBlocks'] = compare.verify_reload(jar, fixture, 'DEFAULT')
+    if settings:
+        sample['checkpointRegionSha256'] = hashlib.sha256(captured).hexdigest()
+        sample['checkpointRegionBytes'] = len(captured)
+        sample['checkpointBlocks'] = verify_checkpoint(seed, jar, captured)
     worker_summary.validate_sample(sample, trace=trace)
     if trace and 'execution' not in sample['trace']['stages']['encode']:
         raise ValueError('rebuild MCProbe with the stage execution counters')
     if hashes != worker_matrix.input_hashes(seed, jar):
         raise ValueError('seed or binaries changed during measurement')
-    return dict(schema=TRACE_SCHEMA if trace else SCHEMA, sha256=hashes, codec=codec, filesystemCompression=level,
+    schema = CHECKPOINT_SCHEMA if settings else TRACE_SCHEMA if trace else SCHEMA
+    return dict(schema=schema, sha256=hashes, codec=codec, filesystemCompression=level,
                 initialDataBytes=initial, finalDataBytes=used, sample=sample)
 
 
@@ -89,13 +156,14 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--windows', type=int, default=3)
     mode.add_argument('--trace', action='store_true', help='separate one-window JFR trace with deflate only')
+    parser.add_argument('--checkpoint', choices=CHECKPOINTS, help='separate incremental save trial without tracing')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if (not args.output.parent.is_dir() or args.output.exists() or args.output.is_symlink()
             or any(parent.resolve() in args.output.resolve().parents for parent in (args.seed, args.fixture))):
         parser.error('use a new report path outside the seed and fixture')
     result = run(args.seed, args.jar, args.fixture, args.codec, args.level,
-                 0 if args.trace else args.windows, trace=args.trace)
+                 0 if args.trace else args.windows, trace=args.trace, checkpoint=args.checkpoint)
     with args.output.open('x', encoding='utf-8') as stream:
         json.dump(result, stream, indent=2)
         stream.write('\n')

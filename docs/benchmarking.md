@@ -285,6 +285,49 @@ The runner copies the seed, sets `region-file-compression` in the test copy and 
 
 The runner calls `sync -f` on the world mount before reading the Btrfs data profile with `btrfs filesystem df --raw`. This happens outside the timing window. Use `finalDataBytes` for filesystem data use. It excludes metadata. File lengths and the sum of file `st_blocks` have different meanings, particularly with compressed extents. JVM process CPU excludes work done by other kernel threads. The heap figure is the largest end-of-window sample. A single pass through the table cannot justify switching defaults.
 
+### Rotate MCA codecs under fast Zstd
+
+Follow the [mounted setup](#compare-mounted-btrfs-storage). Prepare nine fresh fixtures on separate filesystems with `compress=zstd:-1`. Use the same seed and MCProbe for all nine. The server verifies the codec of each of the 16 edited slots after shutdown. The summary expects the reports in execution order. Run in Bash from the checkout root.
+
+```bash
+set -e
+root=/srv/mcserver-tests
+out=$(mktemp -d)
+order=(d1 l1 n1 l2 n2 d2 n3 d3 l3)
+for id in "${order[@]}"; do
+  case "$id" in
+    d*) codec=deflate ;;
+    l*) codec=lz4 ;;
+    n*) codec=none ;;
+  esac
+  python3 tools/benchmark/mounted_storage.py "$root/java-seed" build/mcserver/server.jar \
+    "$root/$id" --codec "$codec" --level zstd:-1 --windows 3 --output "$out/$id.json"
+done
+python3 tools/benchmark/mounted_summary.py --codec-rounds "$out"/{d1,l1,n1,l2,n2,d2,n3,d3,l3}.json
+```
+
+Each codec occupies each position once. Each pair compares against DEFLATE in the same round. A passing pair requires a lower save total and no more than a 2% rise in tick p99. The timing rule requires the same conditions for group medians and at least two passing pairs out of three. Review the worst ticks, logical file sizes and CPU as well. No settings change automatically.
+
+### Measure incremental saves before a checkpoint
+
+Rebuild MCProbe from this checkout and use two new fixtures on `compress=zstd:-1`. The seed must omit `config/paper-world-defaults.yml` and the target region, and have no per-world autosave overrides. Keep the temporary directory outside the seed. The two reports use a separate schema. They cannot be compared to the immediate-flush workload above.
+
+```sh
+set -e
+root=/srv/mcserver-tests
+out=$(mktemp -d)
+for mode in control spread; do
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" build/mcserver/server.jar \
+    "$root/$mode" --codec deflate --level zstd:-1 --windows 3 --checkpoint "$mode" \
+    --output "$out/$mode.json"
+done
+python3 tools/benchmark/mounted_summary.py --checkpoints "$out/control.json" "$out/spread.json"
+```
+
+Both trials edit the same 16 chunks on tick 1 of each ten-tick cycle and issue the same blocking `save-all flush` on tick 10. The control sets Paper's autosave interval to 6,000 ticks with up to 24 chunks per tick. The spread experiment uses five ticks and four chunks per tick to expose autosave activity inside a short test. These are synthetic workload settings. Do not copy them into a production world.
+
+The probe reads the effective settings from the overworld. It samples the global eligible four-bit repack count after the edits, immediately before the command and after it returns. These counters indicate when repacks occurred. They do not identify individual chunks or measure time spent on I/O. The runner verifies the last flushed region in two ways. It reopens the normally stopped world, then loads a copy of the region captured before shutdown into a separate copy of the untouched seed. These checks verify the final region state. Power-loss durability requires separate testing.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

@@ -150,7 +150,8 @@ public final class Probe extends JavaPlugin implements Listener {
             boolean centerTrace = args.length == 3 && args[2].equals("center");
             boolean variedTrace = args.length == 3 && args[2].equals("varied");
             boolean traceSaves = storage && (args.length == 2 || centerTrace || variedTrace) && args[1].equals("trace");
-            boolean soak = storage && args.length == 3 && args[1].equals("soak");
+            boolean checkpoint = storage && args.length == 3 && args[1].equals("checkpoint");
+            boolean soak = checkpoint || (storage && args.length == 3 && args[1].equals("soak"));
             if (traceSaves || soak || (storage && (args.length == 1 || varied))) {
                 if (profile != null || !generateComplete || storageComplete)
                     throw new IllegalStateException("Storage requires a completed generate run and may run only once");
@@ -160,6 +161,7 @@ public final class Probe extends JavaPlugin implements Listener {
                 profile = new ProfileRun(world, RunKind.STORAGE);
                 profile.varied = varied || variedTrace || soak;
                 if (soak) profile.soakTicks = new long[windows * ProfileRun.MEASURED_TICKS];
+                if (checkpoint) profile.checkpoint = new Checkpoint(world);
                 if (centerTrace) profile.editOffset = 8;
                 if (traceSaves) profile.trace = new SaveTrace();
                 profile.start();
@@ -211,6 +213,41 @@ public final class Probe extends JavaPlugin implements Listener {
         return true;
     }
 
+    // Test-only ArmoraMC references stay out of the ordinary Purpur workload.
+    private final class Checkpoint {
+        private long start, beforeFlush, background, duringFlush;
+        private int saves;
+
+        Checkpoint(org.bukkit.World world) {
+            var chunks = ((org.bukkit.craftbukkit.CraftWorld) world).getHandle().paperConfig().chunks;
+            getLogger().info("CHECKPOINT interval=" + chunks.autoSaveInterval.value()
+                    + " cap=" + chunks.maxAutoSaveChunksPerTick + " lead=9");
+        }
+
+        private long eligible() {
+            String status = org.mcserver.acceleration.NativeEngine.INSTANCE.status();
+            return Long.parseLong(status.split(" eligible=")[1].split(" ")[0]);
+        }
+
+        void edited() {
+            start = eligible();
+        }
+
+        void flushing() {
+            beforeFlush = eligible();
+            background += beforeFlush - start;
+        }
+
+        void flushed() {
+            duringFlush += eligible() - beforeFlush;
+            ++saves;
+        }
+
+        void report() {
+            getLogger().info("CHECKPOINT_DONE saves=" + saves + " before=" + background + " during=" + duringFlush);
+        }
+    }
+
     private final class ProfileRun {
         private static final int WARMUP_TICKS = 100;
         private static final int MEASURED_TICKS = 120;
@@ -238,6 +275,7 @@ public final class Probe extends JavaPlugin implements Listener {
         private long gcCount;
         private long gcMs;
         private SaveTrace trace;
+        private Checkpoint checkpoint;
 
         private ProfileRun(org.bukkit.World world, RunKind kind) {
             this.world = world;
@@ -381,6 +419,10 @@ public final class Probe extends JavaPlugin implements Listener {
                     }
                 }
                 editNs += System.nanoTime() - editStart;
+                if (checkpoint != null) checkpoint.edited();
+            }
+            if (kind != RunKind.GENERATE && step % 10 == (checkpoint == null ? 0 : 9)) {
+                if (checkpoint != null) checkpoint.flushing();
                 if (trace != null) trace.begin();
                 long saveStart = System.nanoTime();
                 if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush")) {
@@ -391,6 +433,7 @@ public final class Probe extends JavaPlugin implements Listener {
                 long elapsed = System.nanoTime() - saveStart;
                 saveNs += elapsed;
                 if (trace != null) trace.end(elapsed);
+                if (checkpoint != null) checkpoint.flushed();
             }
         }
 
@@ -453,6 +496,7 @@ public final class Probe extends JavaPlugin implements Listener {
                 Arrays.sort(soakTicks);
                 int count = soakTicks.length;
                 long slow = Arrays.stream(soakTicks).filter(ns -> ns > 50_000_000L).count();
+                if (checkpoint != null) checkpoint.report();
                 getLogger().info("SOAK_DONE windows=" + completedWindows + " ticks=" + count
                         + " p95Ns=" + soakTicks[(95 * count - 1) / 100] + " p99Ns=" + soakTicks[(99 * count - 1) / 100]
                         + " maxNs=" + soakTicks[count - 1] + " overBudget=" + slow);

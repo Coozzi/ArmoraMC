@@ -8,6 +8,7 @@ from unittest import mock
 
 import mounted_storage as storage
 import mounted_summary
+import worker_soak
 
 
 class MountedTests(unittest.TestCase):
@@ -96,3 +97,94 @@ class MountedTests(unittest.TestCase):
             other['sample'].update(change)
             with self.assertRaises(ValueError):
                 mounted_summary.summarize([other])
+
+    def test_codec_rounds_count_jvms_and_pair_within_each_round(self):
+        source = self.sample()
+        data = []
+        for n, order in enumerate(mounted_summary.ORDER, 1):
+            for codec in order:
+                report = deepcopy(source)
+                report.update(codec=codec, filesystemCompression='zstd:-1')
+                if codec == 'lz4' and n != 2:
+                    for window in report['sample']['windows']:
+                        window['saveNs'] //= 2
+                data.append(report)
+        result = mounted_summary.codec_rounds(data)
+        self.assertFalse(result['automaticEnable'])
+        self.assertEqual(len(result['runs']), 9)
+        lz4, raw = result['comparisons']
+        self.assertEqual([p['bothPassed'] for p in lz4['pairs']], [True, False, True])
+        self.assertEqual(raw['pairsPassed'], 0)
+        self.assertEqual(result['medians']['none']['dataKiB'], 12)
+        with self.assertRaisesRegex(ValueError, 'complete'):
+            mounted_summary.codec_rounds(data[:-1])
+        with self.assertRaisesRegex(ValueError, 'order'):
+            mounted_summary.codec_rounds(data[3:6] + data[:3] + data[6:])
+        for row in data[-3:]:
+            row['sha256']['probe'] = 'a' * 64
+        with self.assertRaisesRegex(ValueError, 'artifacts'):
+            mounted_summary.codec_rounds(data)
+
+    def test_checkpoint_marker_requires_effective_settings_and_every_flush(self):
+        lines = ['[MCProbe] CHECKPOINT interval=5 cap=4 lead=9',
+                 '[MCProbe] CHECKPOINT_DONE saves=36 before=5000 during=200']
+        counts = worker_soak.checkpoint_counts(lines, (5, 4), 3)
+        self.assertEqual((counts['eligibleBefore'], counts['eligibleDuring']), (5000, 200))
+        for bad in [lines[:1], lines + lines, lines[1:], [lines[0].replace('lead=9', 'lead=0'), lines[1]]]:
+            with self.assertRaises(ValueError):
+                worker_soak.checkpoint_counts(bad, (5, 4), 3)
+        with self.assertRaises(ValueError):
+            worker_soak.checkpoint_counts(lines, (6000, 24), 3)
+        with self.assertRaises(ValueError):
+            worker_soak.checkpoint_counts(lines, (5, 4), 2)
+
+    def test_checkpoint_data_cannot_enter_normal_summary(self):
+        reports = []
+        for interval, cap in storage.CHECKPOINTS.values():
+            report = self.sample()
+            report['schema'] = storage.CHECKPOINT_SCHEMA
+            report['sample'].update(checkpointBlocks=98688, checkpointRegionSha256='f' * 64,
+                                    checkpointRegionBytes=214803)
+            report['sample']['checkpoint'] = dict(interval=interval, cap=cap, leadTicks=9,
+                                                 eligibleBefore=10, eligibleDuring=50)
+            reports.append(report)
+        result = mounted_summary.summarize(reports, checkpoints=True)
+        self.assertEqual(len(result['runs']), 2)
+        with self.assertRaises(ValueError):
+            mounted_summary.summarize(reports)
+        with self.assertRaises(ValueError):
+            mounted_summary.summarize(reports[::-1], checkpoints=True)
+        with self.assertRaises(ValueError):
+            mounted_summary.summarize(reports[:1], checkpoints=True)
+        reports[1]['sample']['checkpoint']['eligibleDuring'] = 10**9
+        with self.assertRaisesRegex(ValueError, 'exceed'):
+            mounted_summary.summarize(reports, checkpoints=True)
+        reports[1]['sample']['checkpointBlocks'] = 0
+        with self.assertRaisesRegex(ValueError, 'pre-shutdown'):
+            mounted_summary.summarize(reports, checkpoints=True)
+
+    def test_checkpoint_is_reopened_in_a_fresh_copy_without_shutdown_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            seed = root / 'seed'
+            seed.mkdir()
+            region = root / 'world' / storage.PROBE_REGION
+            region.parent.mkdir(parents=True)
+            # An inline chunk ending mid-sector before RegionFile.close() adds padding.
+            data = b'\x00\x00\x02\x01' + bytes(8188) + b'\x00\x00\x00\x03\x03\x0a\x00'
+            region.write_bytes(data[:-1])
+            with self.assertRaisesRegex(ValueError, 'payload'):
+                storage.capture_checkpoint(root / 'world')
+            region.write_bytes(data)
+            captured = storage.capture_checkpoint(root / 'world')
+            region.write_bytes(b'y' * 8192)
+
+            def verify(jar, fixture, mode):
+                self.assertEqual((fixture / 'world' / storage.PROBE_REGION).read_bytes(), data)
+                self.assertEqual(mode, 'DEFAULT')
+                return 98688
+
+            with mock.patch.object(storage.compare, 'verify_reload', side_effect=verify):
+                self.assertEqual(storage.verify_checkpoint(seed, Path('server.jar'), captured), 98688)
+            self.assertEqual(list(seed.iterdir()), [])
+            self.assertEqual(region.read_bytes(), b'y' * 8192)
