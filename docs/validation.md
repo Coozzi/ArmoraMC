@@ -1,5 +1,13 @@
 # ArmoraMC validation record
 
+## v0.4.0-alpha development
+
+Runtime commit `c8ced7c` adds the opt-in region flush signal. The Paperclip JAR has SHA-256 `2a6487c7126dd5e2aa853ee1dcb1019c538a5330cd4c61dc1861c5b6608c6b85`. The normal full flush loop remains the default. See the [ARM64 controls and diagnostics](arm64-save-controls.md) for the two separate experiments.
+
+- The offline Gradle build passed, including the Zig tests. Applying patch 0024 to its parent reproduced the built Java source. RegionFlushChecks passed 2,000 completion races per JVM at 1, 4 and 16 processor slots, plus interrupted waiters, multiple waiters and early notifications.
+- Windows x64 passed plugin-free startup with the default flush loop. With signaling enabled, a three-stage LuckPerms 5.5.96 run in scalar SHADOW mode passed permissions, reconnect, save and restart checks. A missing required plugin blocked startup.
+- Separate Windows fixtures using native OFF with polling and signaling each verified 384 edited positions in 16 chunks after a clean restart. These tests do not cover abrupt power loss. Linux passed 33 benchmark and nine operations tests. The ARM64 trials used no LuckPerms or real players.
+
 ## v0.3.0-alpha
 
 The tested Paperclip JAR was built from runtime commit `04940e8` with JDK 25 and Zig 0.15.2. Reapplying feature patch 0023 to its parent produced the same Java source. The follow-up patch formatting and benchmark changes leave the runtime unchanged.

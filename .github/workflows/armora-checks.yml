@@ -28,6 +28,14 @@ jobs:
           .venv/bin/python -m unittest discover -s tools/benchmark -p 'test_*.py'
           .venv/bin/python tools/test_ops.py
 
+      - name: Check region flush completion and interrupt handling
+        run: |
+          mkdir -p .armora-flush-classes
+          javac -d .armora-flush-classes \
+            purpur-server/src/main/java/org/mcserver/acceleration/RegionFlushSignal.java \
+            integration-tests/native/RegionFlushChecks.java
+          java -cp .armora-flush-classes org.mcserver.acceleration.RegionFlushChecks
+
       - name: Install Zig 0.15.2
         run: python3 -m pip install ziglang==0.15.2
 

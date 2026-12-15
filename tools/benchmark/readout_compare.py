@@ -1,4 +1,4 @@
-"""Compare the two Java readout paths in the same ArmoraMC JAR, with native OFF."""
+"""Compare Java readout or region flush variants in one ArmoraMC JAR, with native OFF."""
 import argparse
 import json
 from pathlib import Path
@@ -13,14 +13,14 @@ def input_hashes(seed, jar):
     return {'server': compare.jar_hash(jar), 'probe': compare.jar_hash(seed / 'plugins/MCProbe.jar')}
 
 
-def run(seed: Path, jar: Path, rounds: int, output: Path):
+def run(seed: Path, jar: Path, rounds: int, output: Path, *, flush=False):
     if rounds < 4 or rounds % 2:
         raise ValueError('use an even number of rounds, at least four')
     if output.exists():
         raise ValueError('refusing to overwrite output: ' + str(output))
     compare.validate_seed(seed, require_native=False)
     hashes = input_hashes(seed, jar)
-    labels = ('GENERAL', 'SPECIALIZED')
+    labels = ('POLL', 'SIGNAL') if flush else ('GENERAL', 'SPECIALIZED')
     samples = {label: [] for label in labels}
     for index in range(rounds):
         order = labels if index % 2 == 0 else labels[::-1]
@@ -31,7 +31,7 @@ def run(seed: Path, jar: Path, rounds: int, output: Path):
             print(json.dumps({'sample': row}, separators=(',', ':')), flush=True)
     if hashes != input_hashes(seed, jar):
         raise ValueError('the server or probe changed during the comparison')
-    report = {'schema': 'armoramc.readout.server.v1', 'rounds': rounds,
+    report = {'schema': 'armoramc.flush.server.v1' if flush else 'armoramc.readout.server.v1', 'rounds': rounds,
               'sha256': hashes, 'samples': samples}
     with output.open('x', encoding='utf-8') as stream:
         json.dump(report, stream, indent=2)
@@ -43,9 +43,10 @@ if __name__ == '__main__':
     parser.add_argument('seed', type=Path)
     parser.add_argument('jar', type=Path)
     parser.add_argument('--rounds', type=int, default=4)
+    parser.add_argument('--flush', action='store_true', help='compare region flush polling with completion signals')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     try:
-        run(args.seed, args.jar, args.rounds, args.output)
+        run(args.seed, args.jar, args.rounds, args.output, flush=args.flush)
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))

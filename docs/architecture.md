@@ -46,10 +46,18 @@ Patch 0023 runs before the packing decision. For a full 4,096-entry section stor
 
 The specialized loop runs in all three native modes. To compare it with the general Java loop, add `-Darmoramc.disableUniformReadout=true` **before** `-jar` and restart. The switch is read once when the class loads. See the [test procedure](benchmarking.md).
 
+## Experimental completion signal
+
+Patch 0024 adds a JVM startup option, `-Darmoramc.signalRegionFlush=true`, for isolated full-flush tests. Its default is false. Remove the flag and restart to return to Moonrise polling. This experiment uses Java and runs independently of native acceleration.
+
+When enabled, a full flush waits on a per-controller monitor while the existing atomic task count is nonzero. The last task wakes registered waiters. Each waiter rechecks the count after notification, interruption or a five-millisecond timeout. It restores interrupt status after the work drains. No pending write is skipped. Partial flushes, region file format, and the subsequent storage flush are unchanged.
+
+See [profiling and verification](benchmarking.md#diagnose-region-flush-waits) before evaluating this option.
+
 ## Updating Upstream
 
 1. Merge upstream changes in a separate branch and review `paperCommit` in `gradle.properties` alongside the baseline version.
-2. Check Minecraft patches 0022 and 0023 in `purpur-server/minecraft-patches/features` and Paper patch 0005 in `purpur-server/paper-patches/features` at their call sites. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
+2. Check Minecraft patches 0022–0024 in `purpur-server/minecraft-patches/features` and Paper patch 0005 in `purpur-server/paper-patches/features` at their call sites. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
 3. Run `applyAllPatches` again. Changes made only in generated paths such as `paper-server` and `purpur-server/src/minecraft` will not be retained.
 4. Repeat validation starting with Java-only checks. Do not reuse native-enablement approval from a previous release.
 

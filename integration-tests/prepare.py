@@ -59,7 +59,7 @@ jars = sorted((root / 'versions').rglob('*.jar')) + sorted((root / 'libraries').
 cp = os.pathsep.join(j.as_posix() for j in jars)
 (root / 'classpath.args').write_text('-cp "' + cp + '"', encoding='utf8')
 src = repo / 'integration-tests/plugins'
-subprocess.run(['javac', '-proc:none', '-d', 'probe', '@classpath.args', str(src / 'Probe.java')],
+subprocess.run(['javac', '-proc:none', '-d', 'probe', '@classpath.args', str(src / 'Probe.java'), str(src / 'SaveTrace.java')],
                cwd=root, check=True)
 subprocess.run(['jar', 'cf', 'plugins/MCProbe.jar', '-C', 'probe', '.', '-C', str(src), 'plugin.yml'],
                cwd=root, check=True)

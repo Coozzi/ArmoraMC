@@ -54,7 +54,7 @@ The v0.3 group medians were 681.29 ms for OFF and 627.25 ms for NATIVE, a 7.9% d
 
 ## Isolate Java readout on a server
 
-See the [four-round Windows control experiment](readout-windows.md) for an example using the released v0.3.0-alpha runtime.
+Compare the [Windows control experiment](readout-windows.md) with the [ARM64 follow-up](arm64-save-controls.md). Both used the same v0.3.0-alpha runtime for readout.
 
 Use a fresh MCProbe built from this checkout and a server containing patch 0023. The test-only console command `mcprobe readout` checks the setting loaded by the server class. A missing or unexpected setting aborts the trial. This comparison uses the same server JAR and native mode OFF for both variants. It can run without Zig or an ARM processor.
 
@@ -66,6 +66,33 @@ python3 tools/benchmark/paired.py readout-server.json
 ```
 
 The runner also accepts a standard comparison seed. Each round measures two fresh JVMs. Odd rounds run GENERAL first and even rounds run SPECIALIZED first. The runner sets `armoramc.disableUniformReadout` to true for GENERAL and false for SPECIALIZED. It checks the server and probe hashes before and after the run. Use an even number of rounds, at least four. The paired analysis uses the storage window and treats GENERAL as the baseline. It makes no decision about NEON.
+
+## Diagnose region flush waits
+
+Build the candidate JAR with patches 0023 and 0024 and prepare a Java-only seed using the new MCProbe. For the timed comparison, both variants use the specialized readout and native OFF. POLL keeps the original full flush loop. SIGNAL enables `-Darmoramc.signalRegionFlush=true`. The probe checks both settings in the running JVM.
+
+```sh
+python3 tools/benchmark/readout_compare.py /srv/mcserver-tests/java-seed build/mcserver/server.jar \
+  --flush --rounds 4 --output flush-server.json
+python3 tools/benchmark/paired.py flush-server.json
+```
+
+Run Java Flight Recorder (JFR) separately. These runs include instrumentation overhead. Each starts a fresh server on a disposable copy and records only the storage phase after the setup flush. The optional restart reads back 384 block positions in the 16 edited chunks after clean shutdown.
+
+```sh
+for mode in POLL SIGNAL
+do
+  python3 tools/benchmark/trace_saves.py /srv/mcserver-tests/java-seed build/mcserver/server.jar \
+    --mode "$mode" --verify-reload --output "trace-$mode.json"
+done
+```
+
+- `wallNs` measures each synchronous save command. `serverCpuNs` uses the JVM thread CPU clock, which can have coarse resolution.
+- `waitNs` counts the overlap of server-thread park and monitor-wait events with those commands. `flushWaitNs` is the subset with a full Moonrise region flush on the stack. These waits include real work by other threads.
+- `monitorNs` covers server-thread monitor contention. These three JFR event types use a 100 µs threshold. `gcPauseNs` counts overlapping GC pauses. Do not add the fields together. For example, GC can occur while the server thread is parked.
+- `samples` groups Java execution samples from any thread during the save windows by the first recognized stack frame. The requested sampling interval is 2 ms. Counts are approximate and do not assign elapsed time to a method.
+
+The probe deletes its temporary recording after analysis. Reports contain counters and categories only. A diagnostic report cannot enter the paired timing gate.
 
 ## Java readout microbenchmark
 

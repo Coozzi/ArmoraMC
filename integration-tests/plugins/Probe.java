@@ -16,6 +16,8 @@ import com.sun.management.OperatingSystemMXBean;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 
 public final class Probe extends JavaPlugin implements Listener {
+    private static final int CHUNK_MIN = 1600;
+    private static final int CHUNK_SIDE = 4;
     private int hits;
     private final long[] sample = new long[120];
     private int sampleIndex = sample.length;
@@ -43,6 +45,17 @@ public final class Probe extends JavaPlugin implements Listener {
             if (allowed) hits++;
             getLogger().info("PROBE allowed=" + allowed + " op=" + p.isOp() + " hits=" + hits);
         } else if (sender == Bukkit.getConsoleSender()) {
+            if (args.length == 1 && args[0].equals("flushmode")) {
+                try {
+                    var type = Class.forName("ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO$RegionDataController");
+                    var enabled = type.getDeclaredField("SIGNAL_FLUSH");
+                    enabled.setAccessible(true);
+                    getLogger().info("FLUSH_MODE signal=" + enabled.getBoolean(null));
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    getLogger().severe("FLUSH_MODE unavailable: " + e.getClass().getSimpleName());
+                }
+                return true;
+            }
             if (args.length == 1 && args[0].equals("readout")) {
                 // Only the Java control experiment uses this ArmoraMC-specific test hook.
                 try {
@@ -56,6 +69,30 @@ public final class Probe extends JavaPlugin implements Listener {
                 return true;
             }
             var world = Bukkit.getWorlds().getFirst();
+            if (args.length == 1 && args[0].equals("verify-storage")) {
+                if (profile != null || generateComplete || storageComplete)
+                    throw new IllegalStateException("Verification requires a restarted fixture");
+                int checked = 0;
+                for (int cx = CHUNK_MIN; cx < CHUNK_MIN + CHUNK_SIDE; cx++) {
+                    for (int cz = CHUNK_MIN; cz < CHUNK_MIN + CHUNK_SIDE; cz++) {
+                        if (!world.isChunkGenerated(cx, cz)) {
+                            getLogger().severe("RELOAD failed: missing chunk " + cx + "," + cz);
+                            return true;
+                        }
+                        for (int layer = 0; layer < 12; layer++) {
+                            int y = 112 + 16 * layer;
+                            if (world.getBlockAt(cx * 16, y, cz * 16).getType() != Material.AIR
+                                    || world.getBlockAt(cx * 16, y, cz * 16 + 1).getType() != Material.STONE) {
+                                getLogger().severe("RELOAD failed: incorrect blocks at " + cx + "," + y + "," + cz);
+                                return true;
+                            }
+                            checked += 2;
+                        }
+                    }
+                }
+                getLogger().info("RELOAD blocks=" + checked);
+                return true;
+            }
             var marker = world.getBlockAt(2, 100, 2);
             if (args.length == 1 && args[0].equals("profile")) {
                 if (profile != null) throw new IllegalStateException("Profile already running");
@@ -70,10 +107,12 @@ public final class Probe extends JavaPlugin implements Listener {
                 profile.start();
                 return true;
             }
-            if (args.length == 1 && args[0].equals("storage")) {
+            boolean traceSaves = args.length == 2 && args[0].equals("storage") && args[1].equals("trace");
+            if (traceSaves || (args.length == 1 && args[0].equals("storage"))) {
                 if (profile != null || !generateComplete || storageComplete)
                     throw new IllegalStateException("Storage requires a completed generate run and may run only once");
                 profile = new ProfileRun(world, RunKind.STORAGE);
+                if (traceSaves) profile.trace = new SaveTrace();
                 profile.start();
                 return true;
             }
@@ -126,8 +165,6 @@ public final class Probe extends JavaPlugin implements Listener {
     private final class ProfileRun {
         private static final int WARMUP_TICKS = 100;
         private static final int MEASURED_TICKS = 120;
-        private static final int CHUNK_MIN = 1600;
-        private static final int CHUNK_SIDE = 4;
         private final RunKind kind;
         private final org.bukkit.World world;
         private final long[] tickNs = new long[MEASURED_TICKS];
@@ -147,6 +184,7 @@ public final class Probe extends JavaPlugin implements Listener {
         private long heapUsed;
         private long gcCount;
         private long gcMs;
+        private SaveTrace trace;
 
         private ProfileRun(org.bukkit.World world, RunKind kind) {
             this.world = world;
@@ -162,6 +200,15 @@ public final class Probe extends JavaPlugin implements Listener {
                             return;
                         }
                         storagePrepared = true;
+                        if (trace != null) {
+                            try {
+                                trace.startRecording();
+                            } catch (RuntimeException e) {
+                                finishWithError("Recording unavailable: " + e.getClass().getSimpleName());
+                                cancel();
+                                return;
+                            }
+                        }
                         getLogger().info("STORAGE_READY");
                     }
                     if (kind == RunKind.GENERATE && warmup == WARMUP_TICKS - 1) {
@@ -273,13 +320,16 @@ public final class Probe extends JavaPlugin implements Listener {
                     }
                 }
                 editNs += System.nanoTime() - editStart;
+                if (trace != null) trace.begin();
                 long saveStart = System.nanoTime();
                 if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush")) {
                     finishWithError("save-all failed");
                     runner.cancel();
                     return;
                 }
-                saveNs += System.nanoTime() - saveStart;
+                long elapsed = System.nanoTime() - saveStart;
+                saveNs += elapsed;
+                if (trace != null) trace.end(elapsed);
             }
         }
 
@@ -296,6 +346,7 @@ public final class Probe extends JavaPlugin implements Listener {
         }
 
         private void finishWithError(String message) {
+            if (trace != null) trace.close();
             measuring = false;
             profile = null;
             if (kind == RunKind.GENERATE || kind == RunKind.STORAGE) releaseTickets();
@@ -319,6 +370,14 @@ public final class Probe extends JavaPlugin implements Listener {
             for (long value : tickNs) sum += value;
             long mean = sum / MEASURED_TICKS;
             long cpu = cpuStart >= 0 && cpuEnd >= 0 ? cpuEnd - cpuStart : -1L;
+            if (trace != null) {
+                try (SaveTrace active = trace) {
+                    getLogger().info("SAVE_TRACE " + active.finish());
+                } catch (java.io.IOException | RuntimeException ex) {
+                    finishWithError("Recording failed: " + ex.getClass().getSimpleName());
+                    return;
+                }
+            }
             getLogger().info("PROFILE ticks=120 saves=" + (kind == RunKind.GENERATE ? 0 : 12) + " chunks=" + chunks + " genNs=" + genNs + " editNs=" + editNs + " saveNs=" + saveNs
                     + " tickMeanNs=" + mean + " tickP95Ns=" + tickNs[113] + " tickP99Ns=" + tickNs[118] + " tickMaxNs=" + tickNs[119]
                     + " elapsedNs=" + elapsed + " cpuNs=" + cpu + " heapUsedBytes=" + heapUsed + " gcCount=" + gcCount + " gcMs=" + gcMs);

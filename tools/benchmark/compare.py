@@ -117,8 +117,9 @@ class Server:
                 '--enable-native-access=ALL-UNNAMED']
         if mode == 'NATIVE':
             args.append('-Dmcserver.approved=true')
-        if mode in ('GENERAL', 'SPECIALIZED'):
+        if mode in ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL'):
             args.append('-Darmoramc.disableUniformReadout=' + ('true' if mode == 'GENERAL' else 'false'))
+            args.append('-Darmoramc.signalRegionFlush=' + ('true' if mode == 'SIGNAL' else 'false'))
         args += ['-jar', str(jar.resolve()), '--nogui']
         self.proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
@@ -191,8 +192,29 @@ def jar_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split: bool = False) -> dict:
-    control = label in ('GENERAL', 'SPECIALIZED')
+def verify_reload(jar: Path, fixture: Path, label: str) -> int:
+    # Restore the exact loopback test settings after the first JVM has stopped.
+    shutil.copyfile(PROPERTIES, fixture / 'server.properties')
+    server = Server(jar, fixture, label)
+    try:
+        server.wait(r'Enabling MCProbe v1\.0\b', 300)
+        server.wait(r'Done \(', 180)
+        server.command('mcprobe verify-storage')
+        result = server.wait(r'RELOAD (?:blocks=|failed)', 120)
+        if not result.endswith('RELOAD blocks=384'):
+            raise ValueError('world reload verification failed: ' + result)
+        return 384
+    finally:
+        server.stop()
+
+
+def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split: bool = False,
+          *, trace_saves: bool = False, reload_world: bool = False) -> dict:
+    control = label in ('GENERAL', 'SPECIALIZED', 'POLL', 'SIGNAL')
+    if reload_world and not trace_saves:
+        raise ValueError('reload checks belong to a separate diagnostic')
+    if trace_saves and not control:
+        raise ValueError('save trace is only for a separate Java diagnostic')
     if (control and (expected != 'OFF' or not split)) or (not control and expected != label):
         raise ValueError('inconsistent trial mode')
     with tempfile.TemporaryDirectory(prefix='mcserver-compare-') as temp:
@@ -212,15 +234,20 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
             if control:
                 server.command('mcprobe readout')
                 actual = server.wait(r'READOUT (?:specialized=(?:true|false)|unavailable)', 20)
-                if 'READOUT specialized=' + str(label == 'SPECIALIZED').lower() not in actual:
+                if 'READOUT specialized=' + str(label != 'GENERAL').lower() not in actual:
                     raise ValueError('Java readout setting not confirmed: ' + actual)
+                if label in ('POLL', 'SIGNAL'):
+                    server.command('mcprobe flushmode')
+                    flush = server.wait(r'FLUSH_MODE (?:signal=(?:true|false)|unavailable)', 20)
+                    if 'FLUSH_MODE signal=' + str(label == 'SIGNAL').lower() not in flush:
+                        raise ValueError('region flush setting not confirmed: ' + flush)
             started = time.monotonic()
             if split:
                 generate_start = len(server.all_lines)
                 server.command('mcprobe generate')
                 generate = collect_split_profile(server, 'generate', generate_start)
                 after_generate = len(server.all_lines)
-                server.command('mcprobe storage')
+                server.command('mcprobe storage trace' if trace_saves else 'mcprobe storage')
                 server.wait(r'STORAGE_READY', 180)
                 storage_start = len(server.all_lines)
                 setup_saves = sum(bool(re.search(r'Saved the game', item))
@@ -251,7 +278,15 @@ def trial(label: str, jar: Path, seed: Path, expected: str, round_no: int, split
             if split:
                 sample['phaseMetrics'] = {'generate': generate, 'storage': storage}
                 sample['statusBeforeStorage'] = status_before
+                if trace_saves:
+                    records = [line.split('SAVE_TRACE ', 1)[1] for line in server.all_lines[storage_start:]
+                               if 'SAVE_TRACE ' in line]
+                    if len(records) != 1:
+                        raise ValueError('expected one save trace from MCProbe')
+                    sample['trace'] = json.loads(records[0])
             server.stop()
+            if reload_world:
+                sample['reloadedBlocks'] = verify_reload(jar, fixture, label)
             return sample
         except Exception as exc:
             tail = server.all_lines[-10:]

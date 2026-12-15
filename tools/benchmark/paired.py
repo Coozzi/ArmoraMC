@@ -99,12 +99,13 @@ def analyze(report):
         'mcserver.compare.v0.3.0-alpha': ('OFF', 'NATIVE'),
         'mcserver.compare.v0.4.0-alpha': ('OFF', 'NATIVE'),
         'armoramc.readout.server.v1': ('GENERAL', 'SPECIALIZED'),
+        'armoramc.flush.server.v1': ('POLL', 'SIGNAL'),
     }
     if schema not in labels:
         raise ValueError('unknown comparison schema')
-    control = schema == 'armoramc.readout.server.v1'
+    control = schema in ('armoramc.readout.server.v1', 'armoramc.flush.server.v1')
     if control and (report['rounds'] < 4 or report['rounds'] % 2):
-        raise ValueError('readout requires complete, balanced rounds')
+        raise ValueError('Java controls require complete, balanced rounds')
     split = schema != 'mcserver.compare.v0.2.0-alpha'
     if schema == 'mcserver.compare.v0.4.0-alpha':
         if report['workload'] not in ('combined', 'split'):
@@ -116,7 +117,7 @@ def analyze(report):
             raise ValueError('unexpected round count')
         for row in rows:
             if control:
-                first = 'GENERAL' if row['round'] % 2 else 'SPECIALIZED'
+                first = labels[schema][0 if row['round'] % 2 else 1]
                 if row['position'] != (1 if label == first else 2):
                     raise ValueError('incorrect Java control run order')
             before = row['statusBeforeStorage'] if split else None
