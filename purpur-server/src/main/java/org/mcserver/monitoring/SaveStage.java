@@ -2,6 +2,7 @@ package org.mcserver.monitoring;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 import jdk.jfr.Enabled;
 import jdk.jfr.Event;
@@ -15,6 +16,7 @@ import jdk.jfr.Timespan;
 @StackTrace(false)
 public final class SaveStage extends Event implements AutoCloseable {
     public static final boolean PROFILE = Boolean.getBoolean("armoramc.profileSaveStages");
+    public static final boolean FAST_DEFLATE = Boolean.getBoolean("armoramc.fastRegionDeflate");
     private static final ThreadLocal<SaveStage> ENCODING = new ThreadLocal<>();
 
     public String stage;
@@ -50,11 +52,19 @@ public final class SaveStage extends Event implements AutoCloseable {
         commit();
     }
 
-    /** Preserve the normal outer buffer and time the inner DEFLATE stream, including finalization. */
+    private static class RegionStream extends DeflaterOutputStream {
+        RegionStream(OutputStream target) {
+            // Let the JDK own and release the compressor, including on a failed finish.
+            super(target);
+            if (FAST_DEFLATE) def.setLevel(Deflater.BEST_SPEED);
+        }
+    }
+
+    /** Preserve the outer buffer and the region format. Only region DEFLATE writes use this factory. */
     public static DeflaterOutputStream deflater(OutputStream target) {
         SaveStage event = PROFILE ? ENCODING.get() : null;
-        if (event == null) return new DeflaterOutputStream(target);
-        return new DeflaterOutputStream(target) {
+        if (event == null) return FAST_DEFLATE ? new RegionStream(target) : new DeflaterOutputStream(target);
+        return new RegionStream(target) {
             @Override public void write(byte[] bytes, int offset, int length) throws IOException {
                 long start = System.nanoTime();
                 try {
