@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 
 if __package__:
+    from . import world_flush
     from . import compare, region_usage, worker_matrix, worker_soak, worker_summary
 else:
+    import world_flush
     import compare
     import region_usage
     import worker_matrix
@@ -31,7 +33,7 @@ QUEUE_POLICIES = ('default', 'queue')
 COMPRESSION_POLICIES = ('default', 'fast', 'queue')
 TICKET_POLICIES = ('ticket-control', 'ticket-skip')
 TICKET_MODES = (*TICKET_POLICIES, 'ticket-observe')
-POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES, *COMPRESSION_POLICIES, *TICKET_MODES)
+POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES, *COMPRESSION_POLICIES, *TICKET_MODES, *world_flush.MODES)
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
 PROBE_REGION = Path('dimensions/minecraft/overworld/region/r.50.50.mca')
@@ -100,7 +102,7 @@ def capture_checkpoint(world):
     return data
 
 
-def verify_checkpoint(seed, jar, data):
+def verify_checkpoint(seed, jar, data, markers=None):
     with tempfile.TemporaryDirectory(prefix='armora-checkpoint-') as tmp:
         copy = Path(tmp) / 'fixture'
         if seed.resolve() in copy.resolve().parents:
@@ -110,7 +112,12 @@ def verify_checkpoint(seed, jar, data):
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open('xb') as stream:
             stream.write(data)
-        return compare.verify_reload(jar, copy, 'DEFAULT')
+        if markers:
+            for name, contents in markers.items():
+                path = copy / 'world' / world_flush.marker_path(name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(contents)
+        return compare.verify_reload(jar, copy, 'DEFAULT', markers=bool(markers))
 
 
 def counter_deltas(before, after, policy, keys):
@@ -161,6 +168,8 @@ def ticket_counts(before, after, mode, minimum=1):
 
 
 def autosave_counts(sample, policy):
+    if policy in world_flush.MODES:
+        return world_flush.counts(sample, policy)
     before, after = sample['autosave']
     if policy in TICKET_MODES:
         return ticket_counts(before, after, policy.removeprefix('ticket-'), 36 * len(sample['windows']))
@@ -202,6 +211,9 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         raise ValueError('flush tracing requires the ext4 default control')
     if autosave in TICKET_MODES and (not ext4 or codec != 'deflate'):
         raise ValueError('ticket comparisons require the ext4 deflate control')
+    worlds = autosave in world_flush.MODES
+    if worlds and (not ext4 or codec != 'deflate'):
+        raise ValueError('world flush comparisons require the ext4 deflate control')
     if codec not in CODECS or level not in LEVELS or type(windows) is not int:
         raise ValueError('invalid trial settings')
     if (trace and (windows != 0 or codec != 'deflate')) or (not trace and not 2 <= windows <= 100):
@@ -249,14 +261,16 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
                             chunk_saves=autosave if autosave in BATCH_POLICIES else None,
                             queue_policy=autosave if autosave in COMPRESSION_POLICIES else None,
                             ticket_policy=autosave.removeprefix('ticket-') if autosave in TICKET_MODES else None,
+                            world_flush=autosave if worlds else None,
                             flush_agent=flush_agent)
     try:
         sample = worker_soak.record(server, 1, windows, fast=fast, checkpoint=settings,
-                                    inspect_autosave=bool(autosave))
-        if autosave:
-            autosave_counts(sample, autosave)
+                                    inspect_autosave=bool(autosave) and not worlds)
         if settings:
             captured = capture_checkpoint(world)
+        markers = world_flush.capture(server, world, sample) if worlds else None
+        if autosave:
+            autosave_counts(sample, autosave)
     finally:
         server.stop()
     if flush_agent is not None:
@@ -273,11 +287,13 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
     if settings:
         # This file was created exclusively above. Restart with normal Paper defaults.
         config.unlink()
-    sample['reloadedBlocks'] = compare.verify_reload(jar, fixture, 'DEFAULT')
+    sample['reloadedBlocks'] = compare.verify_reload(jar, fixture, 'DEFAULT', markers=worlds)
     if settings:
         sample['checkpointRegionSha256'] = hashlib.sha256(captured).hexdigest()
         sample['checkpointRegionBytes'] = len(captured)
-        sample['checkpointBlocks'] = verify_checkpoint(seed, jar, captured)
+        sample['checkpointBlocks'] = verify_checkpoint(seed, jar, captured, markers)
+        if worlds:
+            sample['markerReloads'] = 2
     worker_summary.validate_sample(sample, trace=trace)
     if trace and 'execution' not in sample['trace']['stages']['encode']:
         raise ValueError('rebuild MCProbe with the stage execution counters')

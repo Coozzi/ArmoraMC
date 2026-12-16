@@ -519,6 +519,33 @@ The benchmark enables `-Darmoramc.trackTicketWrites=true` for all three modes. `
 
 The recovery runner copies only pre-shutdown ticket files into fresh copies of the seed. It queries forced chunk state in all three dimensions after addition and removal. The expiry check derives a temporary Nether portal ticket from one synthetic forced ticket and verifies that its saved countdown decreases and expires. Never use these checks on a live world.
 
+### Compare forced world save completion
+
+Use patch 0031 and rebuild MCProbe from the same checkout. Prepare a new checkpoint seed on private ext4 with the updated MCProbe as its only plugin. Keep the server, probe and seed unchanged across the six trials. Use the same isolation limits as the ticket experiment. Leave ticket skipping, the profiler agent, adaptive autosave, compression overrides and native acceleration off.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+seed="$root/checkpoint-seed"
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d "$root/world-flush.XXXXXXXX")
+export TMPDIR="$out"
+for run in serial1 parallel1 parallel2 serial2 serial3 parallel3; do
+  mkdir -p "$out/$run/world"
+  python3 tools/benchmark/mounted_storage.py "$seed" "$jar" "$out/$run" \
+    --ext4 --codec deflate --level off --windows 10 --checkpoint spread \
+    --autosave "${run%?}" --output "$out/$run.json"
+done
+python3 tools/benchmark/mounted_summary.py --world-rounds \
+  "$out"/{serial1,parallel1,parallel2,serial2,serial3,parallel3}.json
+```
+
+Both variants enable `-Darmoramc.trackWorldFlush=true`. The serial control waits immediately after each saved-data submission. The candidate sets `-Darmoramc.parallelWorldFlush=true` and waits at the end of the world loop. Timing starts before the global save. The probe records 12 commands in each 120-tick window, with tick numbers starting at one. It links each command to its enclosing tick before sorting percentiles. Check `slowSaves` for ticks over 50 ms containing a measured save and `otherSlowTicks` for the remaining over-budget ticks.
+
+The `overlap` counter counts submissions where the new future and at least one prior world's future were both observed unfinished. A zero count is possible when saved data finishes during chunk work. The counter does not measure device concurrency.
+
+After measurement MCProbe issues a separate flush from a scheduled main-thread task. Its world save listener stores a distinct marker in each world's persistent data. The runner captures those files before shutdown. Both a normal restart and a fresh seed with the captured files and region must recover all three markers and 98,688 block positions. Compare event order across modes and retain outliers when reviewing the aggregate results.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

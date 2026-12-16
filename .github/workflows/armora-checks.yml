@@ -51,6 +51,19 @@ jobs:
             integration-tests/native/RegionFlushChecks.java
           java -cp .armora-flush-classes org.mcserver.acceleration.RegionFlushChecks
 
+      - name: Check forced world flush completion
+        run: |
+          mkdir -p .armora-world-classes
+          javac -d .armora-world-classes \
+            purpur-server/src/main/java/org/mcserver/acceleration/WorldFlush.java \
+            integration-tests/native/WorldFlushChecks.java
+          for enabled in false true; do
+            for track in false true; do
+              java -Darmoramc.parallelWorldFlush="$enabled" -Darmoramc.trackWorldFlush="$track" \
+                -cp .armora-world-classes org.mcserver.acceleration.WorldFlushChecks
+            done
+          done
+
       - name: Check chunk ticket comparisons and failed writes
         run: |
           mkdir -p .armora-ticket-classes

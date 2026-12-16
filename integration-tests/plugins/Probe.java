@@ -49,6 +49,33 @@ public final class Probe extends JavaPlugin implements Listener {
     private ProfileRun profile;
     private boolean generateComplete;
     private boolean storageComplete;
+    private static final boolean TRACK_FLUSH = Boolean.getBoolean("armoramc.trackWorldFlush");
+    private boolean marking;
+    private int eventOrder;
+
+    @EventHandler
+    public void worldSaved(org.bukkit.event.world.WorldSaveEvent event) {
+        if (!marking && (!TRACK_FLUSH || profile == null || !profile.inFlush)) return;
+        var world = event.getWorld();
+        int digit = switch (world.getEnvironment()) {
+            case NORMAL -> 1;
+            case NETHER -> 2;
+            case THE_END -> 3;
+            default -> 9;
+        };
+        eventOrder = Bukkit.isPrimaryThread() && eventOrder < 1000 ? eventOrder * 10 + digit : 9999;
+        if (marking) {
+            world.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(this, "flush_marker"),
+                    org.bukkit.persistence.PersistentDataType.STRING, "saved-" + world.getEnvironment().name());
+        }
+    }
+
+    private boolean checkMarkers() {
+        var worlds = Bukkit.getWorlds();
+        var key = new org.bukkit.NamespacedKey(this, "flush_marker");
+        return worlds.size() == 3 && worlds.stream().allMatch(w -> ("saved-" + w.getEnvironment().name())
+                .equals(w.getPersistentDataContainer().get(key, org.bukkit.persistence.PersistentDataType.STRING)));
+    }
     @EventHandler public void tick(ServerTickEndEvent event) {
         if (profile != null) profile.collectTick(event);
         else if (sampleIndex < sample.length) sample[sampleIndex++] = Math.round(event.getTickDuration() * 1e6);
@@ -70,6 +97,24 @@ public final class Probe extends JavaPlugin implements Listener {
             if (allowed) hits++;
             getLogger().info("PROBE allowed=" + allowed + " op=" + p.isOp() + " hits=" + hits);
         } else if (sender == Bukkit.getConsoleSender()) {
+            if (args.length == 1 && args[0].equals("flush-marker") && TRACK_FLUSH && profile == null) {
+                // Nested command dispatch can queue the save until this handler returns.
+                Bukkit.getScheduler().runTask(this, () -> {
+                    eventOrder = 0;
+                    marking = true;
+                    try {
+                        boolean ok = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush");
+                        getLogger().info("FLUSH_MARKER saved=" + (ok && checkMarkers()) + " order=" + eventOrder);
+                    } finally {
+                        marking = false;
+                    }
+                });
+                return true;
+            }
+            if (args.length == 1 && args[0].equals("flush-verify")) {
+                getLogger().info("FLUSH_VERIFY restored=" + checkMarkers());
+                return true;
+            }
             if (args.length == 1 && args[0].equals("deflatemode")) {
                 try {
                     var type = Class.forName("org.mcserver.monitoring.SaveStage");
@@ -286,6 +331,8 @@ public final class Probe extends JavaPlugin implements Listener {
         private long gcMs;
         private SaveTrace trace;
         private Checkpoint checkpoint;
+        private boolean inFlush;
+        private final long[][] flushes = TRACK_FLUSH ? new long[12][] : null;
 
         private ProfileRun(org.bukkit.World world, RunKind kind) {
             this.world = world;
@@ -434,6 +481,10 @@ public final class Probe extends JavaPlugin implements Listener {
             if (kind != RunKind.GENERATE && step % 10 == (checkpoint == null ? 0 : 9)) {
                 if (checkpoint != null) checkpoint.flushing();
                 if (trace != null) trace.begin();
+                if (TRACK_FLUSH) {
+                    eventOrder = 0;
+                    inFlush = true;
+                }
                 long saveStart = System.nanoTime();
                 if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush")) {
                     finishWithError("save-all failed");
@@ -441,6 +492,15 @@ public final class Probe extends JavaPlugin implements Listener {
                     return;
                 }
                 long elapsed = System.nanoTime() - saveStart;
+                if (TRACK_FLUSH) {
+                    inFlush = false;
+                    long[] counters = org.mcserver.acceleration.WorldFlush.lastSample();
+                    if (counters == null || checkpoint == null) throw new IllegalStateException("Missing world flush timing");
+                    long[] row = Arrays.copyOf(counters, 11);
+                    row[8] = eventOrder;
+                    row[9] = elapsed;
+                    flushes[step / 10] = row;
+                }
                 saveNs += elapsed;
                 if (trace != null) trace.end(elapsed);
                 if (checkpoint != null) checkpoint.flushed();
@@ -480,6 +540,10 @@ public final class Probe extends JavaPlugin implements Listener {
                 if (time >= 0 && gcTimes[i] >= 0) gcMs += time - gcTimes[i];
             }
             if (soakTicks != null) System.arraycopy(tickNs, 0, soakTicks, completedWindows * MEASURED_TICKS, MEASURED_TICKS);
+            if (TRACK_FLUSH && checkpoint != null) {
+                for (int i = 0; i < flushes.length; i++) flushes[i][10] = tickNs[10 * i + 9];
+                getLogger().info("WORLD_FLUSH " + Arrays.deepToString(flushes));
+            }
             Arrays.sort(tickNs);
             long sum = 0;
             for (long value : tickNs) sum += value;

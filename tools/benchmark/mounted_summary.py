@@ -6,11 +6,12 @@ import re
 from statistics import median
 
 if __package__:
-    from . import mounted_storage, paired, worker_summary
+    from . import mounted_storage, paired, worker_summary, world_flush
 else:
     import mounted_storage
     import paired
     import worker_summary
+    import world_flush
 
 
 ORDER = (('deflate', 'lz4', 'none'), ('lz4', 'none', 'deflate'), ('none', 'deflate', 'lz4'))
@@ -94,6 +95,18 @@ def summarize(reports, *, checkpoints=False, autosave=False, compression_soak=Fa
                 if config != mounted_storage.CHECKPOINTS['spread'] or any(r.get('mode') == mode for r in rows):
                     raise ValueError('expected different policies with identical spread settings')
                 rows[-1]['counters'] = mounted_storage.autosave_counts(sample, mode)
+                if mode in world_flush.MODES:
+                    if (schema != mounted_storage.EXT4_AUTOSAVE_SCHEMA or codec != 'deflate'
+                            or sample.get('markerReloads') != 2 or not rows[-1]['counters']['waitNs']):
+                        raise ValueError('world flush trial requires both marker reloads and measured waits')
+                    if (reports[0]['sample']['policy'] not in world_flush.MODES
+                            or sample['autosave']['order'] != reports[0]['sample']['autosave']['order']):
+                        raise ValueError('WorldSaveEvent order changed')
+                    timings = world_flush.commands(sample, mode)
+                    rows[-1]['slowSaves'] = [c for c in timings if c['tickNs'] > 50_000_000]
+                    rows[-1]['otherSlowTicks'] = ticks['overBudget'] - len(rows[-1]['slowSaves'])
+                    if rows[-1]['otherSlowTicks'] < 0:
+                        raise ValueError('slow saves exceed slow ticks')
                 if mode in mounted_storage.TICKET_MODES and (
                         codec != 'deflate' or schema != mounted_storage.EXT4_AUTOSAVE_SCHEMA):
                     raise ValueError('invalid ticket comparison settings')
@@ -122,7 +135,7 @@ def summarize(reports, *, checkpoints=False, autosave=False, compression_soak=Fa
         policies = {row['mode'] for row in rows}
         if policies not in ({'fixed', 'tick'}, {'fixed', 'adaptive'}, set(mounted_storage.BATCH_POLICIES),
                             set(mounted_storage.QUEUE_POLICIES), set(mounted_storage.TICKET_POLICIES),
-                            {'ticket-control', 'ticket-observe'}):
+                            {'ticket-control', 'ticket-observe'}, set(world_flush.MODES)):
             raise ValueError('missing matching autosave baseline')
     if checkpoints and not autosave and len(rows) != len(mounted_storage.CHECKPOINTS):
         raise ValueError('incomplete checkpoint comparison')
@@ -154,18 +167,20 @@ def soak_metrics(sample, counts):
                 fastStreamPercent=100 * counts['fast'] / counts['streams'])
 
 
-def autosave_rounds(reports, *, batch=False, queue=False, tickets=False):
+def autosave_rounds(reports, *, batch=False, queue=False, tickets=False, worlds=False):
     """Compare independent JVM pairs in the order they ran."""
     if len(reports) < 6 or len(reports) % 2:
         raise ValueError('expected at least three complete autosave pairs')
     runs = []
-    if sum((batch, queue, tickets)) > 1:
+    if sum((batch, queue, tickets, worlds)) > 1:
         raise ValueError('choose one comparison')
     modes = mounted_storage.BATCH_POLICIES if batch else ('fixed', 'tick')
     if queue:
         modes = mounted_storage.QUEUE_POLICIES
     if tickets:
         modes = mounted_storage.TICKET_POLICIES
+    if worlds:
+        modes = world_flush.MODES
     groups = {mode: [] for mode in modes}
     durations = set()
     fields = ('saveMs', 'tickP99Ms', 'maxTickMs', 'ticksOver50ms', 'jvmCpuMs', 'maxSampledHeapMiB')
@@ -183,7 +198,9 @@ def autosave_rounds(reports, *, batch=False, queue=False, tickets=False):
             sample = report['sample']
             metrics = dict(saveNs=sum(w['saveNs'] for w in sample['windows']), tickP99Ns=sample['ticks']['p99Ns'])
             groups[mode].append(dict(round=number, variant=mode, metrics=metrics))
-            if tickets:
+            if worlds and sample['autosave']['order'] != reports[0]['sample']['autosave']['order']:
+                raise ValueError('WorldSaveEvent order differs across rounds')
+            if tickets or worlds:
                 windows = sample['windows']
                 row['elapsedNs'] = sum(w['elapsedNs'] for w in windows)
                 row['slowWindows'] = [
@@ -197,13 +214,13 @@ def autosave_rounds(reports, *, batch=False, queue=False, tickets=False):
     if len(durations) != 1:
         raise ValueError('mixed trial durations')
     medians = {mode: {k: median(r[k] for r in runs if r['mode'] == mode) for k in fields} for mode in groups}
-    if batch or queue or tickets:
+    if batch or queue or tickets or worlds:
         for mode in modes:
             rows = [r['counters'] for r in runs if r['mode'] == mode]
             medians[mode]['counters'] = {key: median(row[key] for row in rows) for key in rows[0]}
     ticks_per_run = durations.pop()
     comparison = paired.summarize(groups, *modes)
-    if tickets:
+    if tickets or worlds:
         # A median can conceal isolated long stalls. Preserve all trials for review.
         totals = {}
         for mode in modes:
@@ -212,9 +229,9 @@ def autosave_rounds(reports, *, batch=False, queue=False, tickets=False):
                                 ticksOver50ms=sum(r['ticksOver50ms'] for r in rows),
                                 saveMs=sum(r['saveMs'] for r in rows),
                                 jvmCpuMs=sum(r['jvmCpuMs'] for r in rows),
-                                effectiveTps=len(rows) * ticks_per_run * 1e9 / sum(r['elapsedNs'] for r in rows),
-                                written=sum(r['counters']['written'] for r in rows),
-                                skipped=sum(r['counters']['skipped'] for r in rows))
+                                effectiveTps=len(rows) * ticks_per_run * 1e9 / sum(r['elapsedNs'] for r in rows))
+            for key in (('written', 'skipped') if tickets else ('overlap', 'worlds', 'waitNs')):
+                totals[mode][key] = sum(r['counters'][key] for r in rows)
         comparison['allRuns'] = totals
         comparison['worstTickRegressed'] = totals[modes[1]]['worstTickMs'] > totals[modes[0]]['worstTickMs']
     return dict(ticksPerRun=ticks_per_run, runs=runs, medians=medians, automaticEnable=False,
@@ -260,13 +277,15 @@ if __name__ == '__main__':
     mode.add_argument('--batch-rounds', action='store_true', help='at least three alternating observe and batch pairs')
     mode.add_argument('--queue-rounds', action='store_true', help='at least three alternating default and queue pairs')
     mode.add_argument('--ticket-rounds', action='store_true', help='at least three alternating ticket-control and ticket-skip pairs')
+    mode.add_argument('--world-rounds', action='store_true', help='at least three alternating serial and parallel flush pairs')
     mode.add_argument('--compression-soak', action='store_true', help='default, fast and queue with 50+ windows each')
     mode.add_argument('--tick-rounds', action='store_true', help='at least three alternating fixed and tick pairs')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
     data = [json.loads(p.read_bytes()) for p in args.reports]
-    if args.tick_rounds or args.batch_rounds or args.queue_rounds or args.ticket_rounds:
-        result = autosave_rounds(data, batch=args.batch_rounds, queue=args.queue_rounds, tickets=args.ticket_rounds)
+    if args.tick_rounds or args.batch_rounds or args.queue_rounds or args.ticket_rounds or args.world_rounds:
+        result = autosave_rounds(data, batch=args.batch_rounds, queue=args.queue_rounds,
+                                 tickets=args.ticket_rounds, worlds=args.world_rounds)
     elif args.codec_rounds:
         result = codec_rounds(data)
     else:

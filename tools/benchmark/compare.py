@@ -118,7 +118,7 @@ class Server:
     def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False, workers: int | None = None,
                  adaptive: bool = False, tick_budget: bool = False, chunk_saves: str | None = None,
                  queue_policy: str | None = None, flush_agent: Path | None = None,
-                 ticket_policy: str | None = None):
+                 ticket_policy: str | None = None, world_flush: str | None = None):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
@@ -129,9 +129,15 @@ class Server:
             args.extend([f'-Xbootclasspath/a:{path}', f'-javaagent:{path}'])
         if stages:
             args.append('-Darmoramc.profileSaveStages=true')
-        if (sum((adaptive, tick_budget, chunk_saves is not None, queue_policy is not None, ticket_policy is not None)) > 1
+        if (sum((adaptive, tick_budget, chunk_saves is not None, queue_policy is not None,
+                 ticket_policy is not None, world_flush is not None)) > 1
                 or chunk_saves not in (None, 'observe', 'batch')):
             raise ValueError('choose one autosave policy')
+        if world_flush is not None:
+            if world_flush not in ('serial', 'parallel') or mode != 'DEFAULT' or stages:
+                raise ValueError('invalid world flush comparison')
+            args.extend(['-Darmoramc.trackWorldFlush=true',
+                         '-Darmoramc.parallelWorldFlush=' + str(world_flush == 'parallel').lower()])
         if ticket_policy is not None:
             if ticket_policy not in ('control', 'observe', 'skip') or mode != 'DEFAULT' or stages:
                 raise ValueError('invalid ticket write comparison')
@@ -245,7 +251,7 @@ def check_deflate(server, fast):
         raise ValueError('region compression setting not confirmed: ' + actual)
 
 
-def verify_reload(jar: Path, fixture: Path, label: str, *, center=False) -> int:
+def verify_reload(jar: Path, fixture: Path, label: str, *, center=False, markers=False) -> int:
     # Restore the exact loopback test settings after the first JVM has stopped.
     shutil.copyfile(PROPERTIES, fixture / 'server.properties')
     varied = label in DEFLATE_LABELS
@@ -255,6 +261,10 @@ def verify_reload(jar: Path, fixture: Path, label: str, *, center=False) -> int:
         server.wait(r'Done \(', 180)
         if varied:
             check_deflate(server, False)
+        if markers:
+            server.command('mcprobe flush-verify')
+            if not server.wait('FLUSH_VERIFY ', 30).endswith('FLUSH_VERIFY restored=true'):
+                raise ValueError('missing WorldSaveEvent marker after restart')
         server.command('mcprobe verify-storage' + (' varied' if varied else ' center' if center else ''))
         expected = 98688 if varied else 384
         result = server.wait(r'RELOAD (?:blocks=|failed)', 120)

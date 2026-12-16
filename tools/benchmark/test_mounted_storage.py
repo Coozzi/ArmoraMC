@@ -422,12 +422,18 @@ class MountedTests(unittest.TestCase):
             captured = storage.capture_checkpoint(root / 'world')
             region.write_bytes(b'y' * 8192)
 
-            def verify(jar, fixture, mode):
+            def verify(jar, fixture, mode, *, markers=False):
                 self.assertEqual((fixture / 'world' / storage.PROBE_REGION).read_bytes(), data)
                 self.assertEqual(mode, 'DEFAULT')
+                if markers:
+                    for world in storage.world_flush.WORLDS:
+                        path = fixture / 'world' / storage.world_flush.marker_path(world)
+                        self.assertEqual(path.read_bytes(), world.encode())
                 return 98688
 
             with mock.patch.object(storage.compare, 'verify_reload', side_effect=verify):
                 self.assertEqual(storage.verify_checkpoint(seed, Path('server.jar'), captured), 98688)
+                files = {name: name.encode() for name in storage.world_flush.WORLDS}
+                self.assertEqual(storage.verify_checkpoint(seed, Path('server.jar'), captured, files), 98688)
             self.assertEqual(list(seed.iterdir()), [])
             self.assertEqual(region.read_bytes(), b'y' * 8192)

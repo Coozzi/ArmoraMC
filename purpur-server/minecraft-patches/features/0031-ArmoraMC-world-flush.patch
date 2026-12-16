@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 16 Dec 2026 23:45:00 +0900
+Subject: [PATCH] Await forced world data saves together
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 26eb287..ff5ccaa 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -935,20 +935,21 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+     }
+     public boolean saveAllChunks(final boolean silent, final boolean flush, final boolean force, final boolean close) {
+         // Paper end - add close param
+-        this.saveGlobalData(flush); // Paper - move to saveGlobalData()
+-        boolean result = false;
++        try (var batch = org.mcserver.acceleration.WorldFlush.open(flush, force, close)) {
++            this.saveGlobalData(flush); // Paper - move to saveGlobalData()
++            if (batch != null) batch.globalDone();
++            boolean result = false;
+
+-        for (ServerLevel level : this.getAllLevels()) {
+-            if (!silent) {
+-                LOGGER.info("Saving chunks for level '{}'/{}", level, level.dimension().identifier());
+-            }
++            for (ServerLevel level : this.getAllLevels()) {
++                if (!silent) {
++                    LOGGER.info("Saving chunks for level '{}'/{}", level, level.dimension().identifier());
++                }
+
+-            level.save(null, flush, SharedConstants.DEBUG_DONT_SAVE_WORLD || level.noSave && !force, close); // Paper - add close param
+-            result = true;
++                level.save(null, flush, SharedConstants.DEBUG_DONT_SAVE_WORLD || level.noSave && !force, close, batch);
++                result = true;
++            }
++            return result;
+         }
+-
+-        // Paper start - split out global level data
+-        return result;
+     }
+
+     public void saveGlobalData(final boolean flush) {
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index d785c63..2d7191b 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1549,7 +1549,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     public void saveIncrementally(final boolean doFull) {
+         if (doFull) {
+             org.bukkit.Bukkit.getPluginManager().callEvent(new org.bukkit.event.world.WorldSaveEvent(this.getWorld()));
+-            this.saveLevelData(false);
++            this.saveLevelData(false, null);
+         }
+         // chunk autosave is already called by the ChunkSystem during unload processing (ChunkMap#processUnloads)
+     }
+@@ -1561,6 +1561,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+     public void save(final @Nullable ProgressListener progressListener, final boolean flush, final boolean noSave, final boolean close) {
+         // Paper end - add close param
++        this.save(progressListener, flush, noSave, close, null);
++    }
++
++    public void save(final @Nullable ProgressListener progressListener, final boolean flush, final boolean noSave,
++                     final boolean close, final org.mcserver.acceleration.@Nullable WorldFlush batch) {
+         ServerChunkCache chunkSource = this.getChunkSource();
+         if (!noSave) {
+             new org.bukkit.event.world.WorldSaveEvent(this.getWorld()).callEvent(); // CraftBukkit
+@@ -1568,12 +1573,18 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+                 progressListener.progressStartNoAbort(Component.translatable("menu.savingLevel"));
+             }
+
+-            this.saveLevelData(flush);
++            final long dataStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
++            this.saveLevelData(flush, batch);
++            if (batch != null) batch.dataDone(dataStart);
+             if (progressListener != null) {
+                 progressListener.progressStage(Component.translatable("menu.savingChunks"));
+             }
+
+-            if (!close) { chunkSource.save(flush); } // Paper - add close param
++            if (!close) {
++                final long chunkStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
++                chunkSource.save(flush);
++                if (batch != null) batch.chunksDone(chunkStart);
++            }
+             // Paper - rewrite chunk system
+         }
+         // Paper start - add close param
+@@ -1587,10 +1598,12 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         // Paper end - add close param
+     }
+
+-    private void saveLevelData(final boolean sync) {
++    private void saveLevelData(final boolean sync, final org.mcserver.acceleration.@Nullable WorldFlush batch) {
+         SavedDataStorage savedDataStorage = this.getChunkSource().getDataStorage();
+         savedDataStorage.computeIfAbsent(io.papermc.paper.world.saveddata.PaperWorldPDC.TYPE).setFrom(this.persistentDataContainer); // Paper
+-        if (sync) {
++        if (batch != null) {
++            batch.submit(savedDataStorage.armora$scheduleFlush());
++        } else if (sync) {
+             savedDataStorage.saveAndJoin();
+         } else {
+             savedDataStorage.scheduleSave();
+diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
+index a9afcd2..dd1036b 100644
+--- a/net/minecraft/world/level/storage/SavedDataStorage.java
++++ b/net/minecraft/world/level/storage/SavedDataStorage.java
+@@ -233,6 +233,12 @@ public class SavedDataStorage implements AutoCloseable {
+         this.scheduleSave().join();
+     }
+
++    public CompletableFuture<?> armora$scheduleFlush() {
++        this.scheduleSave();
++        // An empty snapshot returns a completed sentinel even if an earlier write is pending.
++        return this.pendingWriteFuture;
++    }
++
+     @Override
+     public void close() {
+         if (this.closed) {
