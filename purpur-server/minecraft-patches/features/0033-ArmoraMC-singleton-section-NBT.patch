@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 17 Dec 2026 07:51:15 +0900
+Subject: [PATCH] Reuse singleton section NBT within one chunk
+
+
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+index 84a92dc..9fb4de3 100644
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -3,6 +3,7 @@ package net.minecraft.world.level.chunk.storage;
+ import com.google.common.collect.Maps;
+ import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Codec;
++import org.mcserver.acceleration.SectionPalettes;
+ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+ import it.unimi.dsi.fastutil.longs.LongSet;
+ import it.unimi.dsi.fastutil.shorts.ShortArrayList;
+@@ -181,6 +182,8 @@ public record SerializableChunkData(
+         List<SerializableChunkData.SectionData> sectionData = new ArrayList<>(sectionTags.size());
+         Codec<PalettedContainer<Holder<Biome>>> biomesCodec = containerFactory.biomeContainerRWCodec(); // CraftBukkit - read/write
+         Codec<PalettedContainer<BlockState>> blockStatesCodec = containerFactory.blockStatesContainerCodec();
++        final var blockReader = SectionPalettes.ENABLED ? new SectionPalettes.Reader<>(blockStatesCodec) : null;
++        final var biomeReader = SectionPalettes.ENABLED ? new SectionPalettes.Reader<>(biomesCodec) : null;
+
+         for (int i = 0; i < sectionTags.size(); i++) {
+             Optional<CompoundTag> maybeSectionTag = sectionTags.getCompound(i);
+@@ -193,14 +196,15 @@ public record SerializableChunkData(
+                     final Codec<PalettedContainer<BlockState>> antiXrayBlockStateCodec = presetBlockStates == null ? blockStatesCodec : PalettedContainer.codecRW(BlockState.CODEC, containerFactory.blockStatesStrategy(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), presetBlockStates); // Paper - Anti-Xray
+                     PalettedContainer<BlockState> blocks = sectionTag.getCompound("block_states")
+                         .map(
+-                            container -> antiXrayBlockStateCodec.parse(NbtOps.INSTANCE, container) // Paper - Anti-Xray
++                            container -> (blockReader != null && presetBlockStates == null
++                                ? blockReader.parse(container) : antiXrayBlockStateCodec.parse(NbtOps.INSTANCE, container))
+                                 .promotePartial(msg -> logErrors(chunkPos, y, msg))
+                                 .getOrThrow(SerializableChunkData.ChunkReadException::new)
+                         )
+                         .orElseGet(containerFactory::createForBlockStates);
+                     PalettedContainer<Holder<Biome>> biomes = sectionTag.getCompound("biomes") // CraftBukkit - read/write
+                         .map(
+-                            container -> biomesCodec.parse(NbtOps.INSTANCE, container)
++                            container -> (biomeReader != null ? biomeReader.parse(container) : biomesCodec.parse(NbtOps.INSTANCE, container))
+                                 .promotePartial(msg -> logErrors(chunkPos, y, msg))
+                                 .getOrThrow(SerializableChunkData.ChunkReadException::new)
+                         )
+@@ -540,13 +544,20 @@ public record SerializableChunkData(
+         ListTag sectionTags = new ListTag();
+         Codec<PalettedContainer<BlockState>> blockStatesCodec = this.containerFactory.blockStatesContainerCodec();
+         Codec<PalettedContainerRO<Holder<Biome>>> biomeCodec = this.containerFactory.biomeContainerCodec();
++        final var blockWriter = SectionPalettes.ENABLED ? new SectionPalettes.Writer<>(blockStatesCodec) : null;
++        final var biomeWriter = SectionPalettes.ENABLED ? new SectionPalettes.Writer<>(biomeCodec) : null;
+
+         for (SerializableChunkData.SectionData section : this.sectionData) {
+             CompoundTag sectionTag = new CompoundTag();
+             LevelChunkSection chunkSection = section.chunkSection;
+             if (chunkSection != null) {
+-                sectionTag.store("block_states", blockStatesCodec, chunkSection.getStates());
+-                sectionTag.store("biomes", biomeCodec, chunkSection.getBiomes());
++                if (blockWriter != null && biomeWriter != null) {
++                    blockWriter.store(sectionTag, "block_states", chunkSection.getStates());
++                    biomeWriter.store(sectionTag, "biomes", chunkSection.getBiomes());
++                } else {
++                    sectionTag.store("block_states", blockStatesCodec, chunkSection.getStates());
++                    sectionTag.store("biomes", biomeCodec, chunkSection.getBiomes());
++                }
+             }
+
+             if (section.blockLight != null) {

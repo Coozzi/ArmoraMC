@@ -33,6 +33,10 @@ public final class ReadoutChecks {
         long checks = correctness(cache, random, quick ? 10000 : 25000, fourBitOnly);
         // Keep timed data independent of the number and widths of correctness cases.
         Corpus[] corpora = corpora(new Random(seed));
+        if (Arrays.asList(args).contains("--steady")) {
+            sustained(cache, corpora, checks);
+            return;
+        }
         int warmup = quick ? 120 : 6000;
         int iterations = quick ? 500 : 2500;
         for (Corpus c : corpora) {
@@ -49,6 +53,28 @@ public final class ReadoutChecks {
             System.out.print((ci == 0 ? "" : ",") + "\"" + c.name + "\":" + (elapsed / (double)n));
         }
         System.out.println("},\"sink\":" + blackhole + "}");
+    }
+
+    // Rotate corpus order and keep each sample to distinguish short JIT or
+    // host scheduling stalls from a repeated regression in a specific kernel.
+    private static void sustained(PaletteReadoutCache cache, Corpus[] corpora, long checks) {
+        int calls = 20000;
+        long[][] elapsed = new long[corpora.length][9];
+        for (int round = 0; round < 15; ++round) {
+            for (int slot = 0; slot < corpora.length; ++slot) {
+                int index = (round + slot) % corpora.length;
+                var samples = corpora[index].samples;
+                long start = System.nanoTime();
+                for (int i = 0; i < calls; ++i)
+                    blackhole += runOne(cache, samples[i % samples.length]);
+                long nanos = System.nanoTime() - start;
+                if (round >= 6) elapsed[index][round - 6] = nanos;
+            }
+        }
+        System.out.print("{\"checks\":" + checks + ",\"calls\":" + calls + ",\"sink\":" + blackhole);
+        for (int i = 0; i < corpora.length; ++i)
+            System.out.print(",\"" + corpora[i].name + "\":" + Arrays.toString(elapsed[i]));
+        System.out.println("}");
     }
 
     private static long correctness(PaletteReadoutCache cache, Random random, int cases, boolean fourBitOnly) {

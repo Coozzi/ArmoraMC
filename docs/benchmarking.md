@@ -599,6 +599,46 @@ python3 tools/benchmark/first_edit.py "$out/seed" "$ARMORA" "$out/first.jar" "$o
 python3 tools/benchmark/first_edit.py "$out/seed" "$PURPUR" "$out/first.jar" "$out/purpurEdit.json"
 ```
 
+### Compare normal terrain generation and NBT reload
+
+Use the private Linux namespace and CPU, memory and I/O limits of the [mixed test](#compare-concurrent-chunk-reads-and-forced-saves). Set `ARMORA` to the absolute Paperclip path with patch 0033, `CACHE` to the matching cache and `SCRATCH` to an empty private directory. Run from the checkout after accepting the Minecraft EULA. Only use a dedicated test server and synthetic data. Do not install the terrain probe on live worlds.
+
+```bash
+set -eu
+repo=$PWD
+out=$(mktemp -d "$SCRATCH/sections.XXXXXXXX")
+export TMPDIR="$out" PYTHONDONTWRITEBYTECODE=1
+mkdir -p "$out/seed/plugins" "$out/seed/cache" "$out/classes" "$out/plugin"
+cp integration-tests/server.properties deployment/mcserver.yml "$out/seed/"
+cp "$CACHE/mojang_26.3.jar" "$out/seed/cache/"
+printf 'eula=true\n' >"$out/seed/eula.txt"
+printf '[]' >"$out/seed/whitelist.json"
+(
+  cd "$out"
+  cp -r seed/cache .
+  java -Dpaperclip.patchonly=true -jar "$ARMORA"
+  cp=$(find versions libraries -name '*.jar' | tr '\n' :)
+  javac -proc:none -cp "$cp" -d classes "$repo/integration-tests/native/SectionPaletteChecks.java"
+  java -Darmoramc.trackSectionNbt=true -cp "classes:$cp" org.mcserver.acceleration.SectionPaletteChecks
+  javac -proc:none -cp "$cp" -d plugin "$repo/integration-tests/terrain/TerrainProbe.java" \
+    "$repo/integration-tests/plugins/SaveTrace.java"
+  jar cf seed/plugins/MCProbe.jar -C plugin . -C "$repo/integration-tests/terrain" plugin.yml
+)
+reports=()
+for name in base1 reuse1 reuse2 base2 base3 reuse3; do
+  python3 tools/benchmark/terrain.py "$out/seed" "$ARMORA" "$name" "$out/$name.json"
+  reports+=("$out/$name.json")
+done
+python3 tools/benchmark/terrain_summary.py "${reports[@]}"
+python3 tools/benchmark/terrain.py "$out/seed" "$ARMORA" base1 "$out/profile.json" --profile
+```
+
+Use a fresh world for each trial. The runner changes the test fixture's flat preset to normal terrain, retaining seed 2662, structures off and loopback binding. The first JVM requests 96 chunks on a three-chunk grid in one MCA region. It issues at most one async request every two ticks with up to four in flight. Each completed request gets a plugin ticket and a marker at Y=304. The last measured tick includes a blocking flush. After sampling the runner takes two matching reads of the region before stopping the server. It restores this capture into the same disposable world and starts a fresh JVM with generation disabled on the 96 requests. The new JVM must read every marker. The CRC32 covers one block type and biome per vertical section in each chunk. The pooled analysis checks the same sample across both phases and all six runs. It does not prove whole-world equality.
+
+Both arms use one Moonrise worker and `-Darmoramc.trackSectionNbt=true`. Only the candidate adds `-Darmoramc.sectionNbt=true`. The helper is scoped to a single parse or write and separate for blocks and biomes. For reads, a single-entry palette must have the same shallow tag as a previously successful zero-bit decode. Block reads with preset values always call the original codec. For writes, only zero-bit storage with the same value object and a simple prior encoding can hit. Cached tags and containers are private, and each hit returns an independent copy or a fresh singleton container. No native mode is required.
+
+The timing window includes callback drain and the final save. `preFlushMaxMs` and `preFlushOver50` exclude only the final tick. Keep watchdog events and full elapsed time in the primary report. Linux process I/O counters include buffering and filesystem caching. Compare chunk latency, flush time, tick budget and resource cost together.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

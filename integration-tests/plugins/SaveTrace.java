@@ -121,7 +121,8 @@ final class SaveTrace implements AutoCloseable {
             var method = frame.getMethod();
             if (method == null) continue;
             String type = method.getType().getName();
-            if (type.endsWith(".MoonriseRegionFileIO") && method.getName().equals("flush")) return "flush";
+            if (type.endsWith(".MoonriseRegionFileIO")
+                    && (method.getName().equals("flush") || method.getName().equals("partialFlush"))) return "flush";
             if (type.endsWith(".PaletteReadoutCache")) return "readout";
             if (type.endsWith(".SimpleBitStorage") || type.endsWith(".NativeEngine")) return "packing";
             if (type.startsWith("java.util.zip.")) return "compression";
@@ -130,6 +131,18 @@ final class SaveTrace implements AutoCloseable {
             if (type.endsWith(".RegionFile")) return "region";
             if (type.endsWith(".SerializableChunkData")) return "chunk";
             if (type.endsWith(".NewChunkHolder")) return "holder";
+        }
+        // Keep the existing codec and storage attribution above. Classify the
+        // remaining samples from neighbour generation without exporting stacks.
+        for (var frame : event.getStackTrace().getFrames()) {
+            var method = frame.getMethod();
+            if (method == null) continue;
+            String type = method.getType().getName();
+            if (type.startsWith("net.minecraft.world.level.levelgen.")) return "worldgen";
+            if (type.contains(".starlight.") || type.startsWith("net.minecraft.world.level.lighting.")) return "lighting";
+            if (type.startsWith("ca.spottedleaf.moonrise.patches.chunk_system.")) return "chunkSystem";
+            if (type.startsWith("net.minecraft.world.level.chunk.")) return "chunk";
+            if (type.startsWith("net.minecraft.world.entity.")) return "entity";
         }
         return "other";
     }

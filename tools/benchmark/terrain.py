@@ -1,0 +1,156 @@
+"""Paired normal-terrain trials on fresh, private Linux fixtures."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import tempfile
+import time
+
+if __package__:
+    from . import compare, mixed, worker_matrix
+else:
+    import compare, mixed, worker_matrix
+
+
+ORDER = ('base1', 'reuse1', 'reuse2', 'base2', 'base3', 'reuse3')
+SCHEMA = 'armoramc.section-nbt.v1'
+
+
+def parse(lines, phase, enabled):
+    def records(key):
+        return [line.split(key, 1)[1] for line in lines if key in line]
+    done, = records('TERRAIN_DONE ')
+    generated, cached, elapsed, cpu, heap, save, reads, writes, sample = done.split()
+    if (generated != str(phase == 'generate').lower() or cached != str(enabled).lower()
+            or not re.fullmatch('[0-9a-f]{1,8}', sample)
+            or sum('Saved the game' in line for line in lines) != 1):
+        raise ValueError('unexpected terrain mode, sample or flush count')
+    latency, = records('TERRAIN_LATENCY ')
+    watchdog = sum('The server has not responded for' in l for l in lines)
+    return dict(elapsedNs=int(elapsed), cpuNs=int(cpu), heapBytes=int(heap), flushNs=int(save), watchdog=watchdog,
+                decodeHits=int(reads), encodeHits=int(writes), fingerprint=sample,
+                chunkNs=json.loads(latency), tickNs=[n for row in records('TERRAIN_TICKS ') for n in json.loads(row)])
+
+
+def validate(report):
+    if report['schema'] != SCHEMA or report['name'] not in ORDER:
+        raise ValueError('unknown terrain trial')
+    if set(report['sha256']) != {'probe', 'server', 'seed'} or any(
+            not re.fullmatch('[0-9a-f]{64}', h) for h in report['sha256'].values()):
+        raise ValueError('missing artifact identity')
+    enabled = report['name'].startswith('reuse')
+    if (report['generate']['fingerprint'] != report['load']['fingerprint']
+            or not re.fullmatch('[0-9a-f]{1,8}', report['load']['fingerprint'])
+            or report['capturedBytes'] <= 8192):
+        raise ValueError('pre-shutdown sample mismatch or missing region')
+    for phase in ('generate', 'load'):
+        r = report[phase]
+        if (not 192 <= len(r['tickNs']) <= 6000 or len(r['chunkNs']) != 96
+                or any(type(n) is not int or n <= 0 for n in r['chunkNs'] + r['tickNs'])
+                or not 0 < r['flushNs'] <= r['tickNs'][-1] <= r['elapsedNs']
+                or any(r[k] <= 0 for k in ('cpuNs', 'heapBytes', 'rssBytes'))
+                or set(r['io']) != {'rchar', 'wchar', 'read_bytes', 'write_bytes', 'cancelled_write_bytes'}
+                or min(r['io'].values()) < 0 or min(r['decodeHits'], r['encodeHits']) < 0):
+            raise ValueError('invalid timings or resources')
+        if not enabled and (r['decodeHits'] or r['encodeHits']):
+            raise ValueError('control reused palettes')
+    if enabled and (not report['generate']['encodeHits'] or not report['load']['decodeHits']):
+        raise ValueError('candidate did not exercise both paths')
+
+
+def properties():
+    lines = compare.PROPERTIES.read_text().splitlines()
+    lines = [s for s in lines if not s.startswith(('level-type=', 'generator-settings='))]
+    return '\n'.join(lines + ['level-type=minecraft:normal', ''])
+
+
+def wait(server, marker, timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            line = server.wait(marker + r'|MCProbe.*generated an exception', deadline - time.monotonic())
+            if marker not in line:
+                raise RuntimeError('terrain probe task failed')
+            return
+        except RuntimeError:
+            # The shared reader treats any ERROR line mentioning MCProbe as a
+            # plugin failure. A watchdog stack frame identifies the caller only.
+            recent = server.all_lines[-100:]
+            if (recent and re.search(r'\sMCProbe\.jar//org\.mcserver\.test\.TerrainProbe\$1\.run\(TerrainProbe\.java:\d+\)$', recent[-1])
+                    and any('The server has not responded for' in s for s in recent)
+                    and any('SaveAllCommand.saveAll(' in s for s in recent)):
+                continue
+            for item in recent:
+                if 'ERROR' in item or 'Exception' in item:
+                    print(item, flush=True)
+            raise
+
+
+def run(seed, jar, name, output, profile=False):
+    compare.validate_seed(seed, require_native=False, new_world=True)
+    if name not in ORDER or output.exists():
+        raise ValueError('expected a new, named trial')
+    enabled = name.startswith('reuse')
+    options = os.environ.get('JAVA_TOOL_OPTIONS', '') + ' -Darmoramc.trackSectionNbt=true'
+    if enabled:
+        options += ' -Darmoramc.sectionNbt=true'
+    if profile:
+        options += ' -Darmoramc.profileSaveStages=true'
+    report = dict(name=name, schema=SCHEMA, sha256=worker_matrix.input_hashes(seed, jar))
+    with tempfile.TemporaryDirectory(prefix='terrain-') as tmp:
+        fixture = Path(tmp) / 'server'
+        shutil.copytree(seed, fixture)
+        region = fixture / 'world' / mixed.REGION
+        for phase in ('generate', 'load'):
+            (fixture / 'server.properties').write_text(properties())
+            server = compare.Server(jar, fixture, 'OFF', workers=1, env=dict(os.environ, JAVA_TOOL_OPTIONS=options))
+            try:
+                server.wait(r'Done \(', 300)
+                compare.check_workers(server, 1)
+                offset = len(server.all_lines)
+                pid = server.proc.pid
+                server.command('mcprobe ' + phase)
+                wait(server, 'TERRAIN_START', 60)
+                initial = mixed.io(pid)
+                print(phase, 'ready', flush=True)
+                wait(server, 'TERRAIN_DONE ', 360)
+                after = mixed.io(pid)
+                row = parse(server.all_lines[offset:], phase, enabled)
+                if profile:
+                    raw, = (s.split('TERRAIN_TRACE ', 1)[1] for s in server.all_lines[offset:] if 'TERRAIN_TRACE ' in s)
+                    trace = json.loads(raw)
+                    if (len(trace['saves']) != 1 or trace['saves'][0]['wallNs'] != row['flushNs']
+                            or set(trace['stages']) != {'snapshot', 'serialize', 'encode', 'write'}):
+                        raise ValueError('incomplete save trace')
+                    row['trace'] = trace
+                row.update(io={k: after[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
+                report[phase] = row
+                if phase == 'generate':
+                    captured = region.read_bytes()
+                    if captured != region.read_bytes():
+                        raise ValueError('region still changing after flush')
+                    report['capturedBytes'] = len(captured)
+                print(phase, 'complete', row['fingerprint'], flush=True)
+            finally:
+                server.stop()
+            if phase == 'generate':
+                # Only replace our stopped disposable copy. Retain the neighbouring regions.
+                region.write_bytes(captured)
+    validate(report)
+    if profile:
+        report['schema'] = 'armoramc.section-nbt-profile.v1'
+    with output.open('x') as stream:
+        json.dump(report, stream)
+        stream.write('\n')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('seed', type=Path)
+    parser.add_argument('jar', type=Path)
+    parser.add_argument('name', choices=ORDER)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--profile', action='store_true', help='separate JFR diagnostic, excluded from timing pairs')
+    run(**vars(parser.parse_args()))

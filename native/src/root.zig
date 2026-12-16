@@ -111,6 +111,8 @@ test "palette readout preserves first appearance, including last nibble" {
                 0 => 15,
                 1 => if (j == 4095) 15 else 7,
                 2 => @intCast(15 - (j / 256)),
+                3 => if (j < 16) 5 else if (j < 32) @intCast(j & 15) else 5,
+                4 => if (j < 4080) 0 else 1,
                 else => @intCast(prng.random().int(u32) % limit),
             };
             if (seen[id] == 16) {

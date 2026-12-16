@@ -1,0 +1,33 @@
+diff --git a/native/src/readout.zig b/native/src/readout.zig
+index cd8c73db5..faf1b5503 100644
+--- a/native/src/readout.zig
++++ b/native/src/readout.zig
+@@ -14,13 +14,24 @@ fn lookup(ids: Bytes, table: Bytes) Bytes {
+ pub fn read(comptime neon: bool, src: *const [256]u64, dst: *[4096]u32, order: *[16]u8) u8 {
+     var mapping = [_]u8{255} ** 16;
+     var count: u8 = 0;
+-    for (src, 0..) |word, i| {
+-        const out = dst[i * 16 ..][0..16];
++    var next: usize = 0;
++    while (next < src.len) {
++        const i = next;
++        next += 1;
++        const word = src[i];
+         const first = word & 15;
+-        if (word == first * 0x1111111111111111 and mapping[first] != 255) {
+-            @memset(out, mapping[first]);
++        if (word == first * 0x1111111111111111) {
++            if (mapping[first] == 255) {
++                order[count] = @intCast(first);
++                mapping[first] = count;
++                count += 1;
++            }
++            // Fill a contiguous run once. Never look past the final packed word.
++            while (next < src.len and src[next] == word) next += 1;
++            @memset(dst[i * 16 .. next * 16], mapping[first]);
+             continue;
+         }
++        const out = dst[i * 16 ..][0..16];
+         if (neon) {
+             const bytes: Half = @bitCast(word);
+             const lo = bytes & @as(Half, @splat(15));

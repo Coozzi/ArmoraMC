@@ -1,0 +1,151 @@
+package org.mcserver.test;
+
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import com.sun.management.OperatingSystemMXBean;
+import java.lang.management.ManagementFactory;
+import java.util.Arrays;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.mcserver.acceleration.SectionPalettes;
+
+/** One bounded sequence per JVM on a disposable normal Overworld. */
+public final class TerrainProbe extends JavaPlugin implements Listener {
+    private static final int COUNT = 96;
+    private final long[] latency = new long[COUNT];
+    private final long[] ticks = new long[6000];
+    private final Chunk[] chunks = new Chunk[COUNT];
+    private final OperatingSystemMXBean os = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+    private boolean measuring, busy;
+    private int submitted, complete, count;
+    private long peakHeap, begin, cpu;
+    private long[] before;
+    private SaveTrace trace;
+
+    @Override public void onEnable() {
+        Bukkit.getPluginManager().registerEvents(this, this);
+    }
+
+    @Override public void onDisable() {
+        if (trace != null) trace.close();
+    }
+
+    @EventHandler public void tick(ServerTickEndEvent event) {
+        if (measuring) ticks[count++] = Math.round(event.getTickDuration() * 1e6);
+    }
+
+    private static Material marker(int i) {
+        return (i & 1) == 0 ? Material.GRANITE : Material.BRICKS;
+    }
+
+    private void request(World world, boolean generate) {
+        int i = submitted++;
+        // Plugin tickets also load neighbours. Leave two intervening chunks.
+        int x = 1601 + 3 * (i % 10), z = 1601 + 3 * (i / 10);
+        if (world.isChunkLoaded(x, z)) throw new IllegalStateException("Unexpected hot chunk " + i);
+        long start = System.nanoTime();
+        world.getChunkAtAsync(x, z, generate).whenComplete((chunk, error) -> {
+            long elapsed = System.nanoTime() - start;
+            if (error != null || chunk == null || !Bukkit.isPrimaryThread()
+                    || chunk.getX() != x || chunk.getZ() != z || !chunk.addPluginChunkTicket(this)) {
+                getLogger().severe("Invalid terrain callback " + i);
+                return;
+            }
+            if (generate) chunk.getBlock(5, 304, 7).setType(marker(i), false);
+            if (chunk.getBlock(5, 304, 7).getType() != marker(i)) {
+                getLogger().severe("Missing terrain marker " + i);
+                return;
+            }
+            latency[i] = elapsed;
+            chunks[i] = chunk;
+            complete++;
+        });
+    }
+
+    // Outside the timed window. Sample every section, including air and underground biomes.
+    private String fingerprint(World world) {
+        var digest = new java.util.zip.CRC32();
+        for (Chunk chunk : chunks) {
+            for (int y = world.getMinHeight(); y < world.getMaxHeight(); y += 16) {
+                var block = chunk.getBlock(5, y + 1, 7);
+                var value = block.getType().name() + "/" + block.getBiome().getKey() + "\n";
+                digest.update(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        return Long.toHexString(digest.getValue());
+    }
+
+    @Override public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        if (sender != Bukkit.getConsoleSender() || busy || args.length != 1) return false;
+        boolean generate = args[0].equals("generate");
+        if (!generate && !args[0].equals("load")) return false;
+        busy = true;
+        World world = Bukkit.getWorlds().getFirst();
+        marker(0).createBlockData();
+        new BukkitRunnable() {
+            private long save;
+
+            @Override public void run() {
+                if (save != 0) {
+                    measuring = false;
+                    long elapsed = System.nanoTime() - begin;
+                    long used = os.getProcessCpuTime() - cpu;
+                    long[] after = SectionPalettes.counters();
+                    if (trace != null) {
+                        try {
+                            getLogger().info("TERRAIN_TRACE " + trace.finish());
+                        } catch (java.io.IOException error) {
+                            throw new java.io.UncheckedIOException(error);
+                        } finally {
+                            trace.close();
+                            trace = null;
+                        }
+                    }
+                    getLogger().info("TERRAIN_LATENCY " + Arrays.toString(latency));
+                    for (int i = 0; i < count; i += 100)
+                        getLogger().info("TERRAIN_TICKS " + Arrays.toString(Arrays.copyOfRange(ticks, i, Math.min(count, i + 100))));
+                    getLogger().info("TERRAIN_DONE " + generate + " " + SectionPalettes.ENABLED + " "
+                            + elapsed + " " + used + " " + peakHeap + " " + save + " " + (after[0] - before[0])
+                            + " " + (after[1] - before[1]) + " " + fingerprint(world));
+                    cancel();
+                    return;
+                }
+                if (!measuring) {
+                    if (Boolean.getBoolean("armoramc.profileSaveStages")) {
+                        trace = new SaveTrace();
+                        trace.startRecording();
+                    }
+                    before = SectionPalettes.counters();
+                    cpu = os.getProcessCpuTime();
+                    begin = System.nanoTime();
+                    measuring = true;
+                    getLogger().info("TERRAIN_START");
+                }
+                if (count >= ticks.length - 1) {
+                    measuring = false;
+                    cancel();
+                    throw new IllegalStateException("Terrain timeout");
+                }
+                peakHeap = Math.max(peakHeap, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
+                if (complete == COUNT) {
+                    if (trace != null) trace.begin();
+                    long start = System.nanoTime();
+                    if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush"))
+                        throw new IllegalStateException("Flush failed");
+                    save = System.nanoTime() - start;
+                    if (trace != null) trace.end(save);
+                } else if (submitted < COUNT && submitted - complete < 4 && count % 2 == 0) {
+                    request(world, generate);
+                }
+            }
+        }.runTaskTimer(this, 60L, 1L);
+        return true;
+    }
+}
