@@ -1,0 +1,126 @@
+{
+  "schema": "armoramc.autosave-ext4.v1",
+  "sha256": {
+    "server": "ac33038e30833d51df5ff297eade77b460ccf3c5489354d35a534a4984a8a6e1",
+    "probe": "fefe2d3569f18657cd4033615a1e5556fa729380ccff6c2a7f796bc25d5a766b",
+    "seed": "ad00df9c9af88edcb919b98b7e6cdd6fd48aeb4e781a54acd02351efd50fad95"
+  },
+  "codec": "deflate",
+  "filesystemCompression": "off",
+  "initialDataBytes": 8482816,
+  "finalDataBytes": 12234752,
+  "sample": {
+    "workers": 1,
+    "windows": [
+      {
+        "ticks": 120,
+        "saves": 12,
+        "chunks": 16,
+        "genNs": 0,
+        "editNs": 21463090,
+        "saveNs": 502688535,
+        "tickMeanNs": 5607792,
+        "tickP95Ns": 36489726,
+        "tickP99Ns": 45517586,
+        "tickMaxNs": 102325040,
+        "elapsedNs": 5999986760,
+        "cpuNs": 2480000000,
+        "heapUsedBytes": 368712720,
+        "gcCount": 1,
+        "gcMs": 65
+      },
+      {
+        "ticks": 120,
+        "saves": 12,
+        "chunks": 16,
+        "genNs": 0,
+        "editNs": 7838016,
+        "saveNs": 325415562,
+        "tickMeanNs": 3613422,
+        "tickP95Ns": 27654744,
+        "tickP99Ns": 31759914,
+        "tickMaxNs": 32354996,
+        "elapsedNs": 5999590882,
+        "cpuNs": 1570000000,
+        "heapUsedBytes": 323609040,
+        "gcCount": 2,
+        "gcMs": 77
+      },
+      {
+        "ticks": 120,
+        "saves": 12,
+        "chunks": 16,
+        "genNs": 0,
+        "editNs": 6111375,
+        "saveNs": 326607604,
+        "tickMeanNs": 3509641,
+        "tickP95Ns": 27266464,
+        "tickP99Ns": 34105800,
+        "tickMaxNs": 34490920,
+        "elapsedNs": 5999818888,
+        "cpuNs": 800000000,
+        "heapUsedBytes": 414881464,
+        "gcCount": 2,
+        "gcMs": 77
+      }
+    ],
+    "statusBeforeStorage": {
+      "mode": "OFF",
+      "kernel": "none",
+      "eligible": 101,
+      "calls": 0,
+      "nativeNs": 0,
+      "fallback": 0,
+      "mismatch": 0,
+      "bufferBytes": 0
+    },
+    "ticks": {
+      "count": 360,
+      "p95Ns": 29316029,
+      "p99Ns": 42734980,
+      "maxNs": 102325040,
+      "overBudget": 1
+    },
+    "status": "mode=OFF kernel=none eligible=9068 calls=0 nativeNs=0 fallback=0 mismatch=0 bufferBytes=0",
+    "checkpoint": {
+      "interval": 5,
+      "cap": 4,
+      "leadTicks": 9,
+      "eligibleBefore": 8622,
+      "eligibleDuring": 280
+    },
+    "autosave": [
+      "default serializations=64 serializeWaitNs=1103361221 encodes=64 encodeWaitNs=3103647 busy=26 streams=64 fast=0 flushes=3 drainNs=1576684",
+      "default serializations=1328 serializeWaitNs=3868159049 encodes=1305 encodeWaitNs=436719909 busy=573 streams=1305 fast=0 flushes=114 drainNs=133329269"
+    ],
+    "regionUsage": {
+      "payloadBytes": 57381,
+      "chunkSectors": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "regionBytes": 1224704,
+      "worldBytes": 12040824,
+      "worldAllocatedBytes": 12234752
+    },
+    "reloadedBlocks": 98688,
+    "checkpointRegionSha256": "da519414bc6f31dfda5f8784896cd4584d0ad5279e6ff11c628f5975bcf70988",
+    "checkpointRegionBytes": 210932,
+    "checkpointBlocks": 98688,
+    "policy": "default"
+  }
+}

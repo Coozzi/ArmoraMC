@@ -59,6 +59,8 @@ def summarize(reports, *, checkpoints=False, autosave=False):
         durations.add(ticks['count'])
         usage = sample['regionUsage']
         paired.check_region_sizes(usage)
+        if ('fastSlots' in usage) != (sample.get('policy') == 'queue'):
+            raise ValueError('unexpected mixed header evidence')
         for key in ('initialDataBytes', 'finalDataBytes'):
             value = report[key]
             if type(value) is not int or value <= 0 or value % 4096:
@@ -88,6 +90,11 @@ def summarize(reports, *, checkpoints=False, autosave=False):
                 if config != mounted_storage.CHECKPOINTS['spread'] or any(r.get('mode') == mode for r in rows):
                     raise ValueError('expected different policies with identical spread settings')
                 rows[-1]['counters'] = mounted_storage.autosave_counts(sample, mode)
+                if mode in mounted_storage.QUEUE_POLICIES:
+                    slots = usage.get('fastSlots', 0)
+                    if codec != 'deflate' or type(slots) is not int or not 0 <= slots <= 16:
+                        raise ValueError('invalid queue compression evidence')
+                    rows[-1]['fastSlots'] = slots
             else:
                 if len(rows) > len(expected) or config != mounted_storage.CHECKPOINTS[expected[len(rows) - 1]]:
                     raise ValueError('expected control then spread settings')
@@ -100,19 +107,24 @@ def summarize(reports, *, checkpoints=False, autosave=False):
         raise ValueError('mixed trial durations')
     if autosave:
         policies = {row['mode'] for row in rows}
-        if policies not in ({'fixed', 'tick'}, {'fixed', 'adaptive'}, set(mounted_storage.BATCH_POLICIES)):
+        if policies not in ({'fixed', 'tick'}, {'fixed', 'adaptive'}, set(mounted_storage.BATCH_POLICIES),
+                            set(mounted_storage.QUEUE_POLICIES)):
             raise ValueError('missing matching autosave baseline')
     if checkpoints and not autosave and len(rows) != len(mounted_storage.CHECKPOINTS):
         raise ValueError('incomplete checkpoint comparison')
     return dict(ticksPerRun=durations.pop(), runs=rows, automaticEnable=False)
 
 
-def autosave_rounds(reports, *, batch=False):
+def autosave_rounds(reports, *, batch=False, queue=False):
     """Compare independent JVM pairs in the order they ran."""
     if len(reports) < 6 or len(reports) % 2:
         raise ValueError('expected at least three complete autosave pairs')
     runs = []
+    if batch and queue:
+        raise ValueError('choose one comparison')
     modes = mounted_storage.BATCH_POLICIES if batch else ('fixed', 'tick')
+    if queue:
+        modes = mounted_storage.QUEUE_POLICIES
     groups = {mode: [] for mode in modes}
     durations = set()
     fields = ('saveMs', 'tickP99Ms', 'maxTickMs', 'ticksOver50ms', 'jvmCpuMs', 'maxSampledHeapMiB')
@@ -134,7 +146,7 @@ def autosave_rounds(reports, *, batch=False):
     if len(durations) != 1:
         raise ValueError('mixed trial durations')
     medians = {mode: {k: median(r[k] for r in runs if r['mode'] == mode) for k in fields} for mode in groups}
-    if batch:
+    if batch or queue:
         for mode in modes:
             rows = [r['counters'] for r in runs if r['mode'] == mode]
             medians[mode]['counters'] = {key: median(row[key] for row in rows) for key in rows[0]}
@@ -179,12 +191,13 @@ if __name__ == '__main__':
     mode.add_argument('--checkpoints', action='store_true', help='control and spread trial, in that order')
     mode.add_argument('--autosave', action='store_true', help='one matching baseline and candidate spread trial')
     mode.add_argument('--batch-rounds', action='store_true', help='at least three alternating observe and batch pairs')
+    mode.add_argument('--queue-rounds', action='store_true', help='at least three alternating default and queue pairs')
     mode.add_argument('--tick-rounds', action='store_true', help='at least three alternating fixed and tick pairs')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
     data = [json.loads(p.read_bytes()) for p in args.reports]
-    if args.tick_rounds or args.batch_rounds:
-        result = autosave_rounds(data, batch=args.batch_rounds)
+    if args.tick_rounds or args.batch_rounds or args.queue_rounds:
+        result = autosave_rounds(data, batch=args.batch_rounds, queue=args.queue_rounds)
     elif args.codec_rounds:
         result = codec_rounds(data)
     else:

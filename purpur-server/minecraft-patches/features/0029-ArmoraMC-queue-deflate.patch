@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 16 Dec 2026 13:00:00 +0900
+Subject: [PATCH] Select faster DEFLATE under save worker pressure
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+index 559c28e..34ddd81 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+@@ -1,7 +1,8 @@
+ package ca.spottedleaf.moonrise.patches.chunk_system.io;
+
+ import org.mcserver.monitoring.SaveStage;
++import org.mcserver.monitoring.SaveQueue;
+ import ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue;
+ import ca.spottedleaf.concurrentutil.completable.CallbackCompletable;
+ import ca.spottedleaf.concurrentutil.completable.Completable;
+ import ca.spottedleaf.concurrentutil.executor.Cancellable;
+@@ -1215,19 +1216,23 @@ public final class MoonriseRegionFileIO {
+
+         public void scheduleWriteCompress() {
+             final InProgressWrite inProgressWrite = this.inProgressWrite;
+             final SaveStage encode = this.regionDataController.type == RegionFileType.CHUNK_DATA ? SaveStage.create("encode") : null;
++            final SaveQueue.Timer wait = SaveQueue.TRACK && this.regionDataController.type == RegionFileType.CHUNK_DATA
++                ? new SaveQueue.Timer() : null;
+
+             final PrioritisedExecutor.PrioritisedTask task;
+             synchronized (this) {
+                 task = this.regionDataController.compressionExecutor.createTask(() -> {
++                    if (wait != null) wait.started(false);
+                     ChunkIOTask.this.performWriteCompress(inProgressWrite, encode);
+                 }, this.priority);
+                 this.currentTask = task;
+             }
+
+             inProgressWrite.addToWaiters(this, (BiConsumer<CompoundTag, Throwable> & NoCopyNBTData) (final CompoundTag data, final Throwable throwable) -> {
+                 SaveStage.queued(encode);
++                if (wait != null) wait.queued();
+                 task.queue();
+             });
+         }
+
+@@ -1257,8 +1262,16 @@ public final class MoonriseRegionFileIO {
+
+             return false;
+         }
+
++        private SaveQueue armora$compressionScope(final InProgressWrite write) {
++            if (!SaveQueue.ACTIVE || this.regionDataController.type != RegionFileType.CHUNK_DATA || write.value == null) {
++                return null;
++            }
++            final PrioritisedExecutor saves = this.world.moonrise$getChunkTaskScheduler().saveExecutor;
++            return SaveQueue.enter(saves.getTotalTasksScheduled(), saves.getTotalTasksExecuted());
++        }
++
+         private void performWriteCompress(final InProgressWrite inProgressWrite, final SaveStage encode) {
+             if (!inProgressWrite.isComplete()) {
+                 throw new IllegalStateException("Should be writable");
+             }
+@@ -1268,9 +1281,10 @@ public final class MoonriseRegionFileIO {
+
+             if (inProgressWrite.throwable != null) {
+                 LOGGER.error("Serialization task for chunk data failed: " + this.toString(), inProgressWrite.throwable);
+             } else {
+-                try (SaveStage ignored = SaveStage.start(encode)) {
++                try (SaveQueue scope = this.armora$compressionScope(inProgressWrite);
++                     SaveStage ignored = SaveStage.start(encode)) {
+                     writeData = this.regionDataController.startWrite(this.chunkX, this.chunkZ, inProgressWrite.value);
+                     if (org.mcserver.acceleration.ChunkSaveBatch.TRACK && this.regionDataController.type == RegionFileType.CHUNK_DATA
+                         && inProgressWrite.value != null && writeData != null) {
+                         org.mcserver.acceleration.ChunkSaveBatch.encoded();
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 4cc6edf..7ebec65 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -243,8 +243,11 @@ public final class ChunkHolderManager {
+     private final org.mcserver.acceleration.AdaptiveAutosave adaptiveAutosave =
+         this.tickAutosave == null && Boolean.getBoolean("armoramc.adaptiveAutosave") ? new org.mcserver.acceleration.AdaptiveAutosave() : null;
+
+     public String armora$autosaveStatus() {
++        if (org.mcserver.monitoring.SaveQueue.ACTIVE) {
++            return org.mcserver.monitoring.SaveQueue.status();
++        }
+         if (org.mcserver.acceleration.ChunkSaveBatch.TRACK) {
+             return org.mcserver.acceleration.ChunkSaveBatch.status();
+         }
+         if (this.tickAutosave != null) {
+@@ -390,9 +393,11 @@ public final class ChunkHolderManager {
+                 }
+             }
+         }
+         if (flush) {
++            final long drainStart = org.mcserver.monitoring.SaveQueue.TRACK ? System.nanoTime() : 0L;
+             MoonriseRegionFileIO.flush(this.world);
++            if (org.mcserver.monitoring.SaveQueue.TRACK) org.mcserver.monitoring.SaveQueue.drained(drainStart);
+             try {
+                 MoonriseRegionFileIO.flushRegionStorages(this.world);
+             } catch (final IOException ex) {
+                 LOGGER.error("Exception when flushing regions in world '" + WorldUtil.getWorldName(this.world) + "'", ex);
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+index c3ac55f..54d6561 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -1,7 +1,8 @@
+ package ca.spottedleaf.moonrise.patches.chunk_system.scheduling;
+
+ import org.mcserver.monitoring.SaveStage;
++import org.mcserver.monitoring.SaveQueue;
+ import ca.spottedleaf.concurrentutil.completable.CallbackCompletable;
+ import ca.spottedleaf.concurrentutil.completable.Completable;
+ import ca.spottedleaf.concurrentutil.executor.Cancellable;
+ import ca.spottedleaf.concurrentutil.executor.PrioritisedExecutor;
+@@ -1743,9 +1744,11 @@ public final class NewChunkHolder {
+
+             final Completable<CompoundTag> completable = new Completable<>();
+
+             final SaveStage serialization = SaveStage.create("serialize");
++            final SaveQueue.Timer wait = SaveQueue.TRACK ? new SaveQueue.Timer() : null;
+             final Runnable run = () -> {
++                if (wait != null) wait.started(true);
+                 final CompoundTag data;
+                 try (SaveStage ignored = SaveStage.start(serialization)) {
+                     data = chunkData.write();
+                 } catch (final Throwable thr) {
+@@ -1766,8 +1769,9 @@ public final class NewChunkHolder {
+                 task = this.scheduler.saveExecutor.createTask(run);
+             }
+
+             SaveStage.queued(serialization);
++            if (wait != null) wait.queued();
+             task.queue();
+
+             MoonriseRegionFileIO.scheduleSave(
+                 this.world, this.chunkX, this.chunkZ, completable, task, MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, Priority.NORMAL

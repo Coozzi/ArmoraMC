@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [ARM64 queue-based DEFLATE experiment](arm64-save-queue.md) passed two of three timing pairs. Median save time fell 4.95% and tick p99 fell 11.19%, with a 2.75% increase in JVM CPU time. All six worlds passed both reload checks. The experimental policy remains off by default.
+
 The [ARM64 chunk batching comparison](arm64-chunk-batch.md) reduced median full chunk snapshots by 7.34% and encodes by 5.75%. Tick p99 increased 23.63%. All six trials passed both reload checks, but only one pair passed the timing screen. The delay and its counters remain off by default.
 
 The [ARM64 tick budget test](arm64-tick-autosave.md) ran three paired trials on a KVM guest with ext4. Median JVM CPU time fell 5.26%, while tick p99 increased 9.39% and save time increased 1.58%. All six trials passed both world checks. Keep the fixed policy. The [x86-64 Btrfs comparison](tick-autosave.md) also passed zero of three timing pairs.

@@ -56,7 +56,13 @@ jobs:
           mkdir -p .armora-stage-classes
           javac -d .armora-stage-classes \
             purpur-server/src/main/java/org/mcserver/monitoring/SaveStage.java \
+            purpur-server/src/main/java/org/mcserver/monitoring/SaveQueue.java \
+            integration-tests/native/SaveQueueChecks.java \
             integration-tests/native/SaveStageChecks.java
+          for queue in false true; do
+            java -Darmoramc.trackSaveQueue=true -Darmoramc.queueDeflate="$queue" \
+              -cp .armora-stage-classes org.mcserver.monitoring.SaveQueueChecks
+          done
           for fast in false true; do
             for enabled in false true; do
               java -Darmoramc.fastRegionDeflate="$fast" -Darmoramc.profileSaveStages="$enabled" \

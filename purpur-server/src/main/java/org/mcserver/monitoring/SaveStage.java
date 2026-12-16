@@ -53,18 +53,19 @@ public final class SaveStage extends Event implements AutoCloseable {
     }
 
     private static class RegionStream extends DeflaterOutputStream {
-        RegionStream(OutputStream target) {
+        RegionStream(OutputStream target, boolean fast) {
             // Let the JDK own and release the compressor, including on a failed finish.
             super(target);
-            if (FAST_DEFLATE) def.setLevel(Deflater.BEST_SPEED);
+            if (fast) def.setLevel(Deflater.BEST_SPEED);
         }
     }
 
     /** Preserve the outer buffer and the region format. Only region DEFLATE writes use this factory. */
     public static DeflaterOutputStream deflater(OutputStream target) {
         SaveStage event = PROFILE ? ENCODING.get() : null;
-        if (event == null) return FAST_DEFLATE ? new RegionStream(target) : new DeflaterOutputStream(target);
-        return new RegionStream(target) {
+        boolean fast = SaveQueue.fastDeflate(FAST_DEFLATE);
+        if (event == null) return fast ? new RegionStream(target, true) : new DeflaterOutputStream(target);
+        return new RegionStream(target, fast) {
             @Override public void write(byte[] bytes, int offset, int length) throws IOException {
                 long start = System.nanoTime();
                 try {

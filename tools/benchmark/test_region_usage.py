@@ -41,6 +41,19 @@ class RegionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'flags'):
                 region_usage.measure(self.root, not fast)
 
+    def test_queue_accepts_only_default_and_fast_zlib_streams(self):
+        normal = self.write_region(-1)
+        fast = self.write_region(1)
+        normal[8192:12288] = fast[8192:12288]
+        self.file.write_bytes(normal)
+        self.assertEqual(region_usage.measure(self.root, False, mixed=True)['fastSlots'], 1)
+        for mode in (True, False):
+            with self.assertRaisesRegex(ValueError, 'flags'):
+                region_usage.measure(self.root, mode)
+        self.write_region(9)
+        with self.assertRaisesRegex(ValueError, 'flags'):
+            region_usage.measure(self.root, False, mixed=True)
+
     def test_raw_and_lz4_require_all_sixteen_matching_slots(self):
         for codec, prefix in [(3, b'\x0a'), (4, b'LZ4Block')]:
             region = self.write_region(-1)

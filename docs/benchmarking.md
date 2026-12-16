@@ -420,6 +420,27 @@ python3 tools/benchmark/mounted_summary.py --batch-rounds \
 
 Check that the candidate actually deferred work. Compare snapshots, repeat counts, encodes and writes together with the timing results. The [measurement notes](arm64-chunk-batch.md) describe the populations and time windows of these counters.
 
+### Compare compression under save queue pressure
+
+Build patch 0029 and use the same disposable [ext4 fixtures](#repeat-the-tick-budget-comparison-on-ext4) and isolation limits. Use Bash with a new output directory. The two policies use fixed autosave scheduling, standard DEFLATE MCA files, one worker, native OFF and identical queue counters.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d "$root/queue.XXXXXXXX")
+for run in default1 queue1 queue2 default2 default3 queue3; do
+  mkdir -p "$out/$run/world"
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" "$jar" \
+    "$out/$run" --ext4 --codec deflate --level off --windows 3 --checkpoint spread \
+    --autosave "${run%?}" --output "$out/$run.json"
+done
+python3 tools/benchmark/mounted_summary.py --queue-rounds \
+  "$out"/{default1,queue1,queue2,default2,default3,queue3}.json
+```
+
+The baseline requires default zlib flags in all 16 edited slots. The candidate accepts both default and level 1 flags and reports how many of the final slots carry the fast header. Both checks also inflate each slot. Check the [queue counters](arm64-save-queue.md) to confirm whether the threshold was reached.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

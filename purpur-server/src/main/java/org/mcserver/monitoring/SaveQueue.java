@@ -1,0 +1,79 @@
+package org.mcserver.monitoring;
+
+import java.util.concurrent.atomic.LongAdder;
+
+/** Save worker pressure and optional counters. No world, chunk or NBT references. */
+public final class SaveQueue implements AutoCloseable {
+    public static final boolean ENABLED = Boolean.getBoolean("armoramc.queueDeflate");
+    public static final boolean TRACK = Boolean.getBoolean("armoramc.trackSaveQueue");
+    public static final boolean ACTIVE = ENABLED || TRACK;
+    private static final ThreadLocal<SaveQueue> CURRENT = new ThreadLocal<>();
+    private static final LongAdder serializations = new LongAdder();
+    private static final LongAdder serializeWait = new LongAdder();
+    private static final LongAdder encodes = new LongAdder();
+    private static final LongAdder encodeWait = new LongAdder();
+    private static final LongAdder busy = new LongAdder();
+    private static final LongAdder streams = new LongAdder();
+    private static final LongAdder fastStreams = new LongAdder();
+    private static final LongAdder flushes = new LongAdder();
+    private static final LongAdder drain = new LongAdder();
+
+    private final SaveQueue previous;
+    private final boolean fast;
+
+    private SaveQueue(boolean pressure) {
+        previous = CURRENT.get();
+        fast = ENABLED && pressure;
+        CURRENT.set(this);
+    }
+
+    /** Scheduled and executed are separate snapshots. Only use the difference as a hint. */
+    public static SaveQueue enter(long scheduled, long executed) {
+        boolean pressure = scheduled - executed >= 2;
+        if (TRACK && pressure) busy.increment();
+        return new SaveQueue(pressure);
+    }
+
+    @Override public void close() {
+        if (previous == null) CURRENT.remove();
+        else CURRENT.set(previous);
+    }
+
+    static boolean fastDeflate(boolean forced) {
+        if (!ACTIVE) return forced;
+        SaveQueue scope = CURRENT.get();
+        if (scope == null) return forced;
+        boolean useFast = forced || scope.fast;
+        if (TRACK) {
+            streams.increment();
+            if (useFast) fastStreams.increment();
+        }
+        return useFast;
+    }
+
+    /** One timestamp per submitted task, published before queueing. */
+    public static final class Timer {
+        private volatile long queued;
+        public void queued() {
+            queued = System.nanoTime();
+        }
+        public void started(boolean serialization) {
+            long wait = System.nanoTime() - queued;
+            (serialization ? serializeWait : encodeWait).add(wait);
+            (serialization ? serializations : encodes).increment();
+        }
+    }
+
+    public static void drained(long start) {
+        drain.add(System.nanoTime() - start);
+        flushes.increment();
+    }
+
+    public static String status() {
+        return (ENABLED ? "queue" : "default") + " serializations=" + serializations.sum()
+            + " serializeWaitNs=" + serializeWait.sum() + " encodes=" + encodes.sum()
+            + " encodeWaitNs=" + encodeWait.sum() + " busy=" + busy.sum()
+            + " streams=" + streams.sum() + " fast=" + fastStreams.sum()
+            + " flushes=" + flushes.sum() + " drainNs=" + drain.sum();
+    }
+}

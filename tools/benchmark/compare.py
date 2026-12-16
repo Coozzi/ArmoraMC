@@ -116,14 +116,21 @@ def validate_seed(seed: Path, *, require_native: bool = True) -> None:
 
 class Server:
     def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False, workers: int | None = None,
-                 adaptive: bool = False, tick_budget: bool = False, chunk_saves: str | None = None):
+                 adaptive: bool = False, tick_budget: bool = False, chunk_saves: str | None = None,
+                 queue_policy: str | None = None):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
         if stages:
             args.append('-Darmoramc.profileSaveStages=true')
-        if sum((adaptive, tick_budget, chunk_saves is not None)) > 1 or chunk_saves not in (None, 'observe', 'batch'):
+        if (sum((adaptive, tick_budget, chunk_saves is not None, queue_policy is not None)) > 1
+                or chunk_saves not in (None, 'observe', 'batch')):
             raise ValueError('choose one autosave policy')
+        if queue_policy is not None:
+            if queue_policy not in ('default', 'queue') or mode != 'DEFAULT' or stages:
+                raise ValueError('invalid queue comparison')
+            args.append('-Darmoramc.trackSaveQueue=true')
+            args.append('-Darmoramc.queueDeflate=' + str(queue_policy == 'queue').lower())
         if chunk_saves:
             args.append('-Darmoramc.trackChunkSaves=true')
             args.append('-Darmoramc.coalesceChunkSaves=' + str(chunk_saves == 'batch').lower())

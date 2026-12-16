@@ -232,6 +232,37 @@ class MountedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'choose one'):
             storage.compare.Server(None, None, 'DEFAULT', adaptive=True, tick_budget=True)
 
+    def test_queue_rounds_require_observed_levels_and_a_matched_control(self):
+        def report(mode):
+            item = self.fixed_report()
+            first = mode + ' serializations=2 serializeWaitNs=10 encodes=2 encodeWaitNs=5 busy=0 streams=2 fast=0 flushes=1 drainNs=7'
+            last = mode + ' serializations=9 serializeWaitNs=80 encodes=9 encodeWaitNs=30 busy=3 streams=9 fast='
+            if mode == 'queue':
+                item['sample']['regionUsage']['fastSlots'] = 4
+            last += ('3' if mode == 'queue' else '0') + ' flushes=3 drainNs=77'
+            item['sample'].update(autosave=[first, last], policy=mode)
+            return item
+
+        a, b = report('default'), report('queue')
+        trials = [a, b, b, a, a, b]
+        summary = mounted_summary.autosave_rounds(trials, queue=True)
+        self.assertEqual(summary['medians']['queue']['counters']['fast'], 3)
+        self.assertEqual(summary['medians']['default']['counters']['drainNs'], 70)
+        self.assertFalse(summary['automaticEnable'])
+        for key, val in [('fast=3', 'fast=1'), ('encodes=9', 'encodes=1'), ('queue', 'default')]:
+            other = deepcopy(b)
+            other['sample']['autosave'][1] = other['sample']['autosave'][1].replace(key, val)
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize([a, other], autosave=True)
+        with self.assertRaises(ValueError):
+            storage.run(None, None, None, 'lz4', 'off', 3, checkpoint='spread', autosave='queue')
+        with self.assertRaises(ValueError):
+            storage.compare.Server(None, None, 'FAST', queue_policy='queue')
+        for bad in (-1, 17, False):
+            b['sample']['regionUsage']['fastSlots'] = bad
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize([a, b], autosave=True)
+
     def test_chunk_save_rounds_require_matching_instrumentation(self):
         def report(mode):
             item = self.fixed_report()

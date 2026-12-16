@@ -25,7 +25,8 @@ AUTOSAVE_SCHEMA = 'armoramc.autosave.v1'
 EXT4_AUTOSAVE_SCHEMA = 'armoramc.autosave-ext4.v1'
 CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
 BATCH_POLICIES = ('observe', 'batch')
-POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES)
+QUEUE_POLICIES = ('default', 'queue')
+POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES, *QUEUE_POLICIES)
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
 PROBE_REGION = Path('dimensions/minecraft/overworld/region/r.50.50.mca')
@@ -107,14 +108,32 @@ def verify_checkpoint(seed, jar, data):
         return compare.verify_reload(jar, copy, 'DEFAULT')
 
 
-def batch_counts(before, after, policy):
-    keys = ('snapshots', 'repeats', 'recent', 'delayed', 'encodes', 'writes')
+def counter_deltas(before, after, policy, keys):
     pattern = policy + ' ' + ' '.join(key + r'=(\d+)' for key in keys)
     start, end = (re.fullmatch(pattern, status) for status in (before, after))
     if not start or not end:
         raise ValueError('unexpected chunk save policy')
     counts = {k: int(b) - int(a) for k, a, b in zip(keys, start.groups(), end.groups())}
-    if (min(counts.values()) < 0 or counts['repeats'] > counts['snapshots']
+    if min(counts.values()) < 0:
+        raise ValueError('decreasing counters')
+    return counts
+
+
+def queue_counts(before, after, policy):
+    keys = ('serializations', 'serializeWaitNs', 'encodes', 'encodeWaitNs', 'busy', 'streams', 'fast',
+            'flushes', 'drainNs')
+    c = counter_deltas(before, after, policy, keys)
+    if (not all(c[k] for k in ('serializations', 'encodes', 'streams', 'flushes'))
+            or c['fast'] > c['streams'] or c['busy'] > c['encodes']
+            or c['fast'] != (c['busy'] if policy == 'queue' else 0)):
+        raise ValueError('invalid compression queue counters')
+    return c
+
+
+def batch_counts(before, after, policy):
+    keys = ('snapshots', 'repeats', 'recent', 'delayed', 'encodes', 'writes')
+    counts = counter_deltas(before, after, policy, keys)
+    if (counts['repeats'] > counts['snapshots']
             or not all(counts[k] for k in ('snapshots', 'encodes', 'writes'))
             or counts['delayed'] != (counts['recent'] if policy == 'batch' else 0)):
         raise ValueError('invalid chunk save counters')
@@ -123,6 +142,8 @@ def batch_counts(before, after, policy):
 
 def autosave_counts(sample, policy):
     before, after = sample['autosave']
+    if policy in QUEUE_POLICIES:
+        return queue_counts(before, after, policy)
     if policy in BATCH_POLICIES:
         return batch_counts(before, after, policy)
     if policy == 'fixed' and before == after == 'OFF':
@@ -162,6 +183,8 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         raise ValueError('invalid checkpoint mode')
     if autosave is not None and (checkpoint != 'spread' or autosave not in POLICIES):
         raise ValueError('autosave comparisons require the spread checkpoint')
+    if autosave in QUEUE_POLICIES and codec != 'deflate':
+        raise ValueError('queue comparisons require deflate')
     if ext4 and (not autosave or level != 'off'):
         raise ValueError('ext4 requires an autosave comparison with --level off')
     world = fixture / 'world'
@@ -190,7 +213,8 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
     initial = measure(world)
     server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace,
                             adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick',
-                            chunk_saves=autosave if autosave in BATCH_POLICIES else None)
+                            chunk_saves=autosave if autosave in BATCH_POLICIES else None,
+                            queue_policy=autosave if autosave in QUEUE_POLICIES else None)
     try:
         sample = worker_soak.record(server, 1, windows, checkpoint=settings, inspect_autosave=bool(autosave))
         if autosave:
@@ -200,7 +224,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
     finally:
         server.stop()
     used = measure(world)
-    sample['regionUsage'] = region_usage.measure(world, False, codec=CODECS[codec])
+    sample['regionUsage'] = region_usage.measure(world, False, codec=CODECS[codec], mixed=autosave == 'queue')
     if settings:
         # This file was created exclusively above. Restart with normal Paper defaults.
         config.unlink()
