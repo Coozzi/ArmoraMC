@@ -39,12 +39,17 @@ public final class FlushAgent implements ClassFileTransformer {
         MOONRISE + "scheduling/ChunkHolderManager", Map.of(
             "saveAllChunks", Map.of("flush", 13, "flushRegionStorages", 14)),
         MOONRISE + "io/MoonriseRegionFileIO", Map.of("flushRegionStorages", Map.of("flush", 15)),
-        STORAGE + "chunk/storage/RegionFile", Map.of("flush", Map.of("force", 16))
+        STORAGE + "chunk/storage/RegionFile", Map.of("flush", Map.of("force", 16)),
+        STORAGE + "storage/SavedDataStorage", Map.of(
+            "saveAndJoin", Map.of("scheduleSave", 19, "join", 20),
+            "scheduleSave", Map.of("collectDirtyTagsToSave", 21),
+            "encodeUnchecked", Map.of("encodeStart", 22))
     );
     private static final String[] LABELS = {
         "dispatch", "saveEverything", "players", "diskCheck", "global", "world", "levelDat", "globalJoin",
         "writeLevel", "replaceLevel", "worldData", "chunks", "worldEvent", "drain", "storage", "cache",
-        "chunkForce", "poiForce", "entityForce"
+        "chunkForce", "poiForce", "entityForce", "schedule", "join", "collect",
+        "clocks", "weather", "overrides", "random", "raids", "dragon", "timers", "border", "other"
     };
     private static final int WIDTH = LABELS.length;
     private static final int MAX = 1200;
@@ -55,6 +60,7 @@ public final class FlushAgent implements ClassFileTransformer {
     private static volatile int completed;
     private static volatile boolean invalid;
     private static int force = -1;
+    private static int tag = -1;
 
     public static void premain(String args, Instrumentation instrumentation) {
         if (FlushAgent.class.getClassLoader() != null) throw new IllegalStateException("use -Xbootclasspath/a");
@@ -93,6 +99,11 @@ public final class FlushAgent implements ClassFileTransformer {
                     if (id == 15) {
                         // Static flushRegionStorages(world, type) selects one of three caches.
                         code.aload(1).invokestatic(SELF, "cache", MethodTypeDesc.of(CD_void, ClassDesc.of("java.lang.Enum")));
+                    } else if (id == 22) {
+                        // encodeUnchecked(type, data, ops) has the type in local 1.
+                        code.aload(1).invokevirtual(ClassDesc.of("net.minecraft.world.level.saveddata.SavedDataType"),
+                            "id", MethodTypeDesc.of(ClassDesc.of("net.minecraft.resources.Identifier")))
+                            .invokestatic(SELF, "tag", MethodTypeDesc.of(CD_void, CD_Object));
                     }
                     var signature = MethodTypeDesc.of(CD_void, CD_int);
                     code.loadConstant(id).invokestatic(SELF, "begin", signature);
@@ -115,6 +126,22 @@ public final class FlushAgent implements ClassFileTransformer {
         };
     }
 
+    public static void tag(Object identifier) {
+        if (Thread.currentThread() != owner || start[10] == 0) return;
+        // Only emit fixed categories. Do not retain game objects or custom data keys.
+        tag = switch (identifier.toString()) {
+            case "minecraft:world_clocks" -> 22;
+            case "minecraft:weather" -> 23;
+            case "minecraft:level_overrides" -> 24;
+            case "minecraft:random_sequences" -> 25;
+            case "minecraft:raids" -> 26;
+            case "minecraft:ender_dragon_fight" -> 27;
+            case "minecraft:scheduled_events" -> 28;
+            case "minecraft:world_border" -> 29;
+            default -> 30;
+        };
+    }
+
     public static void begin(int id) {
         if (id == 0) {
             if (owner != null || completed >= MAX || !Thread.currentThread().getName().equals("Server thread")) {
@@ -124,6 +151,9 @@ public final class FlushAgent implements ClassFileTransformer {
             owner = Thread.currentThread();
         }
         if (Thread.currentThread() != owner || invalid) return;
+        // The global data save also uses SavedDataStorage. Keep it in globalJoin.
+        if (id >= 19 && start[10] == 0) return;
+        if (id == 22) id = tag;
         if (id == 16) id = force;
         if (id < 0 || start[id] != 0) {
             invalid = true;
@@ -134,7 +164,9 @@ public final class FlushAgent implements ClassFileTransformer {
 
     public static void end(int id) {
         if (Thread.currentThread() != owner || invalid) return;
+        if (id >= 19 && start[10] == 0) return;
         long now = System.nanoTime();
+        if (id == 22) id = tag;
         if (id == 16) id = force;
         if (start[id] == 0) {
             invalid = true;
@@ -145,6 +177,7 @@ public final class FlushAgent implements ClassFileTransformer {
         calls[index]++;
         start[id] = 0;
         if (id == 15) force = -1;
+        if (id >= 22) tag = -1;
         if (id == 0) {
             completed++;
             owner = null;

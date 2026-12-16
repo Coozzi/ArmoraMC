@@ -24,14 +24,18 @@ CHILDREN = {
     'storage': ('cache',),
     'cache': ('chunkForce', 'poiForce', 'entityForce'),
 }
-PHASES = ['dispatch', *(name for children in CHILDREN.values() for name in children)]
-PER_WORLD = {'world', 'worldData', 'worldEvent', 'chunks', 'drain', 'storage'}
-COLUMNS = {'save', *(name + suffix for name in PHASES for suffix in ('Ns', 'Calls'))}
+WORLD_DATA = {
+    'worldData': ('schedule', 'join'),
+    'schedule': ('collect',),
+    'collect': ('clocks', 'weather', 'overrides', 'random', 'raids', 'dragon', 'timers', 'border', 'other'),
+}
+PER_WORLD = {'world', 'worldData', 'worldEvent', 'chunks', 'drain', 'storage', 'schedule', 'join', 'collect'}
 
 
-def commands(sample):
+def commands(sample, tree, phases):
     columns, rows = sample['phaseColumns'], sample['phaseRows']
-    if len(columns) != len(COLUMNS) or set(columns) != COLUMNS or len(rows) != 12 * len(sample['windows']):
+    expected = {'save', *(name + suffix for name in phases for suffix in ('Ns', 'Calls'))}
+    if len(columns) != len(expected) or set(columns) != expected or len(rows) != 12 * len(sample['windows']):
         raise ValueError('unexpected phase layout or command count')
     window_ns = 0
     for number, values in enumerate(rows, 1):
@@ -40,14 +44,14 @@ def commands(sample):
         row = dict(zip(columns, values))
         if row['save'] != number:
             raise ValueError('unordered saves')
-        for name in PHASES:
+        for name in phases:
             calls = row[name + 'Calls']
-            if name.endswith('Force'):
+            if name.endswith('Force') or name in WORLD_DATA['collect']:
                 if (not calls and row[name + 'Ns']) or (name == 'chunkForce' and not calls):
-                    raise ValueError('missing or inconsistent region force calls')
+                    raise ValueError('missing or inconsistent file or tag calls')
             elif calls != (9 if name == 'cache' else 3 if name in PER_WORLD else 1):
                 raise ValueError(f'unexpected calls for {name}')
-            if row[name + 'Ns'] < sum(row[c + 'Ns'] for c in CHILDREN.get(name, ())):
+            if row[name + 'Ns'] < sum(row[c + 'Ns'] for c in tree.get(name, ())):
                 raise ValueError(f'overlapping phase times under {name}')
         window_ns += row['dispatchNs']
         if number % 12 == 0:
@@ -68,31 +72,38 @@ def analyze(report):
     paired.check_region_sizes(s['regionUsage'])
     checkpoint = s['checkpoint']
     if (s['workers'] != 1 or s['policy'] != 'default' or s['checkpointBlocks'] != 98688
+            or 'compression' in s or 'fastSlots' in s['regionUsage']
             or not re.fullmatch('[0-9a-f]{64}', s['checkpointRegionSha256'])
             or (checkpoint['interval'], checkpoint['cap'], checkpoint['leadTicks']) != (5, 4, 9)):
         raise ValueError('invalid control or checkpoint')
     counters = mounted_storage.autosave_counts(s, 'default')
-    rows = list(commands(s))
+    tree = CHILDREN | WORLD_DATA if 'joinNs' in s['phaseColumns'] else CHILDREN
+    names = ['dispatch', *(name for children in tree.values() for name in children)]
+    rows = list(commands(s, tree, names))
     if counters['flushes'] != 3 * (len(rows) + 1):
         raise ValueError('expected three world flushes for setup and every measured command')
     total = sum(r['dispatchNs'] for r in rows)
+    # Select the same slow commands for every phase, rather than adding unrelated percentiles.
+    slow = sorted(rows, key=lambda r: r['dispatchNs'], reverse=True)[:(len(rows) + 19) // 20]
     phases = {}
-    for name in PHASES:
+    for name in names:
         times = sorted(r[name + 'Ns'] for r in rows)
-        own = sum(times) - sum(r[child + 'Ns'] for child in CHILDREN.get(name, ()) for r in rows)
+        own = sum(times) - sum(r[child + 'Ns'] for child in tree.get(name, ()) for r in rows)
         phases[name] = dict(calls=sum(r[name + 'Calls'] for r in rows), totalMs=sum(times) / 1e6,
                             meanMs=sum(times) / len(rows) / 1e6, medianMs=median(times) / 1e6,
+                            slowCommandMeanMs=sum(r[name + 'Ns'] for r in slow) / len(slow) / 1e6,
                             p95Ms=times[(95 * len(times) - 1) // 100] / 1e6, maxMs=times[-1] / 1e6,
                             inclusivePercent=100 * sum(times) / total, exclusivePercent=100 * own / total)
-    worst = max(rows, key=lambda row: row['dispatchNs'])
     return dict(saves=len(rows), probeSaveMs=sum(w['saveNs'] for w in s['windows']) / 1e6,
-                phases=phases, worstCommand=worst)
+                phases=phases, slowCommandCount=len(slow), worstCommand=slow[0])
 
 
 def summarize(reports):
     runs = [analyze(r) for r in reports]
-    if not runs or len({r['saves'] for r in runs}) != 1 or any(r['sha256'] != reports[0]['sha256'] for r in reports):
-        raise ValueError('expected matching input hashes and durations')
+    if (not runs or len({r['saves'] for r in runs}) != 1
+            or any(r['sha256'] != reports[0]['sha256'] for r in reports)
+            or any(r['phases'].keys() != runs[0]['phases'].keys() for r in runs)):
+        raise ValueError('expected matching input hashes, phases and durations')
     return dict(runs=runs, automaticEnable=False)
 
 

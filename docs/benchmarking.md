@@ -463,6 +463,32 @@ python3 tools/benchmark/mounted_summary.py --compression-soak "$out"/{default,fa
 
 Read the whole-run tick percentiles alongside the number of ticks and windows over 50 ms. The initial and final save times are medians of 12-save totals in the first and last fifth of each run. These windows share a JVM. Repeat with fresh fixtures and rotate policy order to check repeatability before changing any default.
 
+### Profile the main thread inside save-all flush
+
+Use the same disposable ext4 environment and checkpoint seed as in the preceding three-policy experiment. Build the diagnostic agent from source with JDK 25. It runs only on the measured server in the private test fixture. The two recovery JVMs use the original server without an agent. Keep the agent outside the seed, plugins directory and runtime distribution.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d "$root/flush-profile.XXXXXXXX")
+src=tools/benchmark/flush-agent
+mkdir "$out/classes"
+javac -d "$out/classes" "$src/FlushAgent.java"
+jar cfm "$out/flush.jar" "$src/MANIFEST.MF" -C "$out/classes" .
+for n in 1 2 3; do
+  mkdir -p "$out/run$n/world"
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" "$jar" \
+    "$out/run$n" --ext4 --codec deflate --level off --windows 10 --checkpoint spread \
+    --autosave default --flush-agent "$out/flush.jar" --output "$out/run$n.json"
+done
+python3 tools/benchmark/flush_summary.py "$out"/run{1,2,3}.json
+```
+
+The agent uses the JDK class-file API to bracket invocations in MCProbe and the pinned server. It runs in the bootstrap loader so both class loaders can access the timers. It captures wall time on the server thread during measured dispatches only. It writes one CSV on shutdown with one row per command. The runner embeds those counters in a separate JSON schema and checks both reloads. Keep the same agent JAR across trials because its SHA-256 is part of the input identity.
+
+Each phase sums all calls in one command before percentiles are computed. A world phase covers all three worlds. Use `exclusivePercent` to add contributions without counting child calls twice. The initial records from commit `de28cb282` aggregate the work inside `worldData`. The current agent also splits it into scheduling, dirty tag collection, encoding and completion waits. Analyze different agent builds separately. Check the call sites and counts again after upstream changes. These instrumented runs diagnose time distribution and cannot establish a speedup.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.
