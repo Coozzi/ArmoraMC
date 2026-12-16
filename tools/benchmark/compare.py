@@ -127,7 +127,8 @@ class Server:
                 or chunk_saves not in (None, 'observe', 'batch')):
             raise ValueError('choose one autosave policy')
         if queue_policy is not None:
-            if queue_policy not in ('default', 'queue') or mode != 'DEFAULT' or stages:
+            required_mode = 'FAST' if queue_policy == 'fast' else 'DEFAULT'
+            if queue_policy not in ('default', 'fast', 'queue') or mode != required_mode or stages:
                 raise ValueError('invalid queue comparison')
             args.append('-Darmoramc.trackSaveQueue=true')
             args.append('-Darmoramc.queueDeflate=' + str(queue_policy == 'queue').lower())

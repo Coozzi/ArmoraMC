@@ -16,12 +16,16 @@ else:
 ORDER = (('deflate', 'lz4', 'none'), ('lz4', 'none', 'deflate'), ('none', 'deflate', 'lz4'))
 
 
-def summarize(reports, *, checkpoints=False, autosave=False):
+def summarize(reports, *, checkpoints=False, autosave=False, compression_soak=False):
     if not reports:
         raise ValueError('missing storage reports')
+    if compression_soak:
+        autosave = True
     if autosave:
         checkpoints = True
-        if len(reports) != 2:
+        if compression_soak and len(reports) != 3:
+            raise ValueError('expected default, fast and queue runs')
+        if not compression_soak and len(reports) != 2:
             raise ValueError('expected one fixed and one candidate run')
     hashes = reports[0]['sha256']
     if any(not re.fullmatch('[0-9a-f]{64}', hashes.get(k, '')) for k in ('server', 'probe', 'seed')):
@@ -90,8 +94,9 @@ def summarize(reports, *, checkpoints=False, autosave=False):
                 if config != mounted_storage.CHECKPOINTS['spread'] or any(r.get('mode') == mode for r in rows):
                     raise ValueError('expected different policies with identical spread settings')
                 rows[-1]['counters'] = mounted_storage.autosave_counts(sample, mode)
-                if mode in mounted_storage.QUEUE_POLICIES:
-                    slots = usage.get('fastSlots', 0)
+                if mode in mounted_storage.COMPRESSION_POLICIES:
+                    # The reader requires all 16 flags to match in either fixed mode.
+                    slots = usage.get('fastSlots', 16 if mode == 'fast' else 0)
                     if codec != 'deflate' or type(slots) is not int or not 0 <= slots <= 16:
                         raise ValueError('invalid queue compression evidence')
                     rows[-1]['fastSlots'] = slots
@@ -105,7 +110,12 @@ def summarize(reports, *, checkpoints=False, autosave=False):
             rows[-1].update(mode=mode, checkpoint=checkpoint, eligibleTotal=delta)
     if len(durations) != 1:
         raise ValueError('mixed trial durations')
-    if autosave:
+    if compression_soak:
+        if {row['mode'] for row in rows} != set(mounted_storage.COMPRESSION_POLICIES):
+            raise ValueError('expected default, fast and queue runs')
+        for report, row in zip(reports, rows):
+            row.update(soak_metrics(report['sample'], row['counters']))
+    elif autosave:
         policies = {row['mode'] for row in rows}
         if policies not in ({'fixed', 'tick'}, {'fixed', 'adaptive'}, set(mounted_storage.BATCH_POLICIES),
                             set(mounted_storage.QUEUE_POLICIES)):
@@ -113,6 +123,31 @@ def summarize(reports, *, checkpoints=False, autosave=False):
     if checkpoints and not autosave and len(rows) != len(mounted_storage.CHECKPOINTS):
         raise ValueError('incomplete checkpoint comparison')
     return dict(ticksPerRun=durations.pop(), runs=rows, automaticEnable=False)
+
+
+def soak_metrics(sample, counts):
+    """One JVM per policy. Window trends are descriptive, never independent rounds."""
+    windows = sample['windows']
+    if len(windows) < 50:
+        raise ValueError('expected at least 50 windows per compression policy')
+    if sample['policy'] == 'queue' and not 0 < counts['fast'] < counts['streams']:
+        raise ValueError('queue run must exercise both compression levels')
+    if not all(w['cpuNs'] > 0 for w in windows):
+        raise ValueError('missing JVM CPU timings')
+    slow_windows = sum(w['tickMaxNs'] > 50_000_000 for w in windows)
+    if not slow_windows <= sample['ticks']['overBudget'] <= slow_windows * 120:
+        raise ValueError('over-budget tick count conflicts with window maxima')
+    edge = len(windows) // 5
+    elapsed = sum(w['elapsedNs'] for w in windows)
+    return dict(elapsedSeconds=elapsed / 1e9, effectiveTps=sample['ticks']['count'] * 1e9 / elapsed,
+                tickP95Ms=sample['ticks']['p95Ns'] / 1e6, windowsOver50ms=slow_windows,
+                initialWindowSaveMs=median(w['saveNs'] for w in windows[:edge]) / 1e6,
+                finalWindowSaveMs=median(w['saveNs'] for w in windows[-edge:]) / 1e6,
+                gcCount=windows[-1]['gcCount'], gcMs=windows[-1]['gcMs'],
+                meanSerializeWaitMs=counts['serializeWaitNs'] / counts['serializations'] / 1e6,
+                meanEncodeWaitMs=counts['encodeWaitNs'] / counts['encodes'] / 1e6,
+                meanDrainMs=counts['drainNs'] / counts['flushes'] / 1e6,
+                fastStreamPercent=100 * counts['fast'] / counts['streams'])
 
 
 def autosave_rounds(reports, *, batch=False, queue=False):
@@ -192,6 +227,7 @@ if __name__ == '__main__':
     mode.add_argument('--autosave', action='store_true', help='one matching baseline and candidate spread trial')
     mode.add_argument('--batch-rounds', action='store_true', help='at least three alternating observe and batch pairs')
     mode.add_argument('--queue-rounds', action='store_true', help='at least three alternating default and queue pairs')
+    mode.add_argument('--compression-soak', action='store_true', help='default, fast and queue with 50+ windows each')
     mode.add_argument('--tick-rounds', action='store_true', help='at least three alternating fixed and tick pairs')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
@@ -201,5 +237,6 @@ if __name__ == '__main__':
     elif args.codec_rounds:
         result = codec_rounds(data)
     else:
-        result = summarize(data, checkpoints=args.checkpoints, autosave=args.autosave)
+        result = summarize(data, checkpoints=args.checkpoints, autosave=args.autosave,
+                           compression_soak=args.compression_soak)
     print(json.dumps(result, indent=2))

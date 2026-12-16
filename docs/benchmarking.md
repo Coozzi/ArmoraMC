@@ -441,6 +441,28 @@ python3 tools/benchmark/mounted_summary.py --queue-rounds \
 
 The baseline requires default zlib flags in all 16 edited slots. The candidate accepts both default and level 1 flags and reports how many of the final slots carry the fast header. Both checks also inflate each slot. Check the [queue counters](arm64-save-queue.md) to confirm whether the threshold was reached.
 
+### Compare three DEFLATE policies under sustained load
+
+Use the same patch, isolated ext4 test environment and fresh checkpoint seed as above. Run each policy in a separate JVM with the same queue counters. This Bash example measures 6,000 ticks and 600 blocking saves per policy. Each run also checks a normal restart and a copy of the region captured before shutdown.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d "$root/deflate-soak.XXXXXXXX")
+for policy in default fast queue; do
+  mkdir -p "$out/$policy/world"
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" "$jar" \
+    "$out/$policy" --ext4 --codec deflate --level off --windows 50 --checkpoint spread \
+    --autosave "$policy" --output "$out/$policy.json"
+done
+python3 tools/benchmark/mounted_summary.py --compression-soak "$out"/{default,fast,queue}.json
+```
+
+`fast` forces level 1 for the timing JVM. Its queue status still reads `default` because the pressure switch stays off. The runner checks the probe's forced setting, every tracked stream and the zlib flags in all 16 final slots. The queue trial must exercise both levels across the workload. All three runs must use the same artifacts, seed, filesystem setting and duration of 50–100 windows.
+
+Read the whole-run tick percentiles alongside the number of ticks and windows over 50 ms. The initial and final save times are medians of 12-save totals in the first and last fifth of each run. These windows share a JVM. Repeat with fresh fixtures and rotate policy order to check repeatability before changing any default.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

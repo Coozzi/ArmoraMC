@@ -1,6 +1,6 @@
 # DEFLATE under save queue pressure
 
-**The candidate passed the paired timing screen in two of three rounds.** Comparing the medians of three runs per mode, the total time in 36 blocking saves fell 4.95% and tick p99 fell 11.19%. JVM CPU time rose 2.75%. The first pair regressed on both timing metrics. Keep this opt-in pending longer tests with live traffic and a direct comparison against always using level 1.
+**The candidate passed the paired timing screen in two of three rounds.** Comparing the medians of three runs per mode, the total time in 36 blocking saves fell 4.95% and tick p99 fell 11.19%. JVM CPU time rose 2.75%. The first pair regressed on both timing metrics. The [sustained three-way comparison](arm64-compression-soak.md) found a smaller save time reduction and a slight p99 increase. Keep this opt-in.
 
 Patch 0029 is **off by default**. The [earlier single-worker trace](results/arm64-worker-trace1.json) measured 65.57 ms p95 queue time for serialization and 0.013 ms for encoding. In that trace, DEFLATE took 152 ms of the 302 ms total encode work. Moonrise schedules both stages on the same worker group. Shorter encoding can let the worker return to serialization sooner.
 

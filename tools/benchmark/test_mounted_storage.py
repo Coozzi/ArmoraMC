@@ -232,18 +232,74 @@ class MountedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'choose one'):
             storage.compare.Server(None, None, 'DEFAULT', adaptive=True, tick_budget=True)
 
-    def test_queue_rounds_require_observed_levels_and_a_matched_control(self):
-        def report(mode):
-            item = self.fixed_report()
-            first = mode + ' serializations=2 serializeWaitNs=10 encodes=2 encodeWaitNs=5 busy=0 streams=2 fast=0 flushes=1 drainNs=7'
-            last = mode + ' serializations=9 serializeWaitNs=80 encodes=9 encodeWaitNs=30 busy=3 streams=9 fast='
-            if mode == 'queue':
-                item['sample']['regionUsage']['fastSlots'] = 4
-            last += ('3' if mode == 'queue' else '0') + ' flushes=3 drainNs=77'
-            item['sample'].update(autosave=[first, last], policy=mode)
-            return item
+    def compression_report(self, mode, sustained=False):
+        item = self.fixed_report()
+        policy = 'queue' if mode == 'queue' else 'default'
+        start, end = {'default': (0, 0), 'fast': (2, 9), 'queue': (0, 3)}[mode]
+        first = f'{policy} serializations=2 serializeWaitNs=10 encodes=2 encodeWaitNs=5 busy=0 streams=2 fast={start} flushes=1 drainNs=7'
+        last = f'{policy} serializations=9 serializeWaitNs=80 encodes=9 encodeWaitNs=30 busy=3 streams=9 fast={end} flushes=3 drainNs=77'
+        sample = item['sample']
+        if mode == 'queue':
+            sample['regionUsage']['fastSlots'] = 4
+        sample.update(autosave=[first, last], policy=mode)
+        if sustained:
+            sample['windows'].extend(deepcopy(sample['windows'][-1]) for _ in range(47))
+            sample['ticks'].update(count=6000, overBudget=400)
+        return item
 
-        a, b = report('default'), report('queue')
+    def test_recorded_arm64_compression_soak(self):
+        path = Path(__file__).resolve().parents[2] / 'docs/results/arm64-compression-soak'
+        reports = [json.loads((path / f'{mode}1.json').read_bytes()) for mode in storage.COMPRESSION_POLICIES]
+        rows = mounted_summary.summarize(reports, compression_soak=True)['runs']
+        self.assertEqual([r['ticksOver50ms'] for r in rows], [0, 1, 2])
+        self.assertEqual([r['fastSlots'] for r in rows], [0, 16, 8])
+        self.assertEqual([r['counters']['fast'] for r in rows], [0, 17598, 7557])
+        self.assertEqual([r['gcMs'] for r in rows], [307, 308, 316])
+
+    def test_three_way_soak_uses_whole_run_ticks_and_cumulative_gc(self):
+        runs = [self.compression_report(mode, True) for mode in storage.COMPRESSION_POLICIES]
+        for i, window in enumerate(runs[1]['sample']['windows']):
+            window.update(gcMs=i, gcCount=i, saveNs=(i + 1) * 1000000)
+        summary = mounted_summary.summarize(runs, compression_soak=True)
+        self.assertFalse(summary['automaticEnable'])
+        self.assertEqual(summary['ticksPerRun'], 6000)
+        self.assertEqual([r['fastSlots'] for r in summary['runs']], [0, 16, 4])
+        fast = summary['runs'][1]
+        self.assertEqual((fast['saves'], fast['fastStreamPercent'], fast['gcMs']), (600, 100, 49))
+        self.assertEqual((fast['initialWindowSaveMs'], fast['finalWindowSaveMs']), (5.5, 45.5))
+        self.assertEqual(fast['tickP99Ms'], runs[1]['sample']['ticks']['p99Ns'] / 1e6)
+        self.assertEqual(fast['meanSerializeWaitMs'], 10 / 1e6)
+        self.assertEqual(fast['windowsOver50ms'], 50)
+        with self.assertRaises(ValueError):
+            mounted_summary.summarize(runs, autosave=True)
+
+    def test_three_way_soak_rejects_unexercised_modes_and_invalid_comparisons(self):
+        a, b, c = [self.compression_report(mode, True) for mode in storage.COMPRESSION_POLICIES]
+        short = [self.compression_report(mode) for mode in storage.COMPRESSION_POLICIES]
+        for runs in (short, [a, b], [a, b, b], [a, b, short[2]], [a, b, self.fixed_report()]):
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize(runs, compression_soak=True)
+        for i, old, new in ((1, 'fast=9', 'fast=8'), (2, 'busy=3 streams=9 fast=3', 'busy=0 streams=9 fast=0'),
+                            (2, 'busy=3 streams=9 fast=3', 'busy=7 streams=9 fast=7')):
+            runs = deepcopy([a, b, c])
+            counters = runs[i]['sample']['autosave']
+            counters[1] = counters[1].replace(old, new)
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize(runs, compression_soak=True)
+        with self.assertRaises(ValueError):
+            storage.compare.Server(None, None, 'DEFAULT', queue_policy='fast')
+        with self.assertRaises(ValueError):
+            storage.run(None, None, None, 'lz4', 'off', 50, checkpoint='spread', autosave='fast')
+        bad = deepcopy(b)
+        bad['sample']['ticks']['overBudget'] = 0
+        with self.assertRaisesRegex(ValueError, 'window maxima'):
+            mounted_summary.summarize([a, bad, c], compression_soak=True)
+        b['sha256']['seed'] = '0' * 64
+        with self.assertRaises(ValueError):
+            mounted_summary.summarize([a, b, c], compression_soak=True)
+
+    def test_queue_rounds_require_observed_levels_and_a_matched_control(self):
+        a, b = self.compression_report('default'), self.compression_report('queue')
         trials = [a, b, b, a, a, b]
         summary = mounted_summary.autosave_rounds(trials, queue=True)
         self.assertEqual(summary['medians']['queue']['counters']['fast'], 3)

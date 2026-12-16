@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [sustained ARM64 compression comparison](arm64-compression-soak.md) measured 6,000 ticks and 600 blocking saves per policy on KVM. Default, forced level 1 and queue pressure recorded 0, 1 and 2 ticks over 50 ms respectively. All six reload checks passed. Forced level 1 reduced CPU time by 11.54% in this run. Both experimental policies remain opt-in.
+
 The [ARM64 queue-based DEFLATE experiment](arm64-save-queue.md) passed two of three timing pairs. Median save time fell 4.95% and tick p99 fell 11.19%, with a 2.75% increase in JVM CPU time. All six worlds passed both reload checks. The experimental policy remains off by default.
 
 The [ARM64 chunk batching comparison](arm64-chunk-batch.md) reduced median full chunk snapshots by 7.34% and encodes by 5.75%. Tick p99 increased 23.63%. All six trials passed both reload checks, but only one pair passed the timing screen. The delay and its counters remain off by default.

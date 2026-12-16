@@ -26,7 +26,8 @@ EXT4_AUTOSAVE_SCHEMA = 'armoramc.autosave-ext4.v1'
 CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
 BATCH_POLICIES = ('observe', 'batch')
 QUEUE_POLICIES = ('default', 'queue')
-POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES, *QUEUE_POLICIES)
+COMPRESSION_POLICIES = ('default', 'fast', 'queue')
+POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES, *COMPRESSION_POLICIES)
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
 PROBE_REGION = Path('dimensions/minecraft/overworld/region/r.50.50.mca')
@@ -122,10 +123,12 @@ def counter_deltas(before, after, policy, keys):
 def queue_counts(before, after, policy):
     keys = ('serializations', 'serializeWaitNs', 'encodes', 'encodeWaitNs', 'busy', 'streams', 'fast',
             'flushes', 'drainNs')
-    c = counter_deltas(before, after, policy, keys)
+    # The queue status names the pressure switch. Forced level 1 leaves it off.
+    c = counter_deltas(before, after, 'default' if policy == 'fast' else policy, keys)
+    expected_fast = {'default': 0, 'fast': c['streams'], 'queue': c['busy']}
     if (not all(c[k] for k in ('serializations', 'encodes', 'streams', 'flushes'))
             or c['fast'] > c['streams'] or c['busy'] > c['encodes']
-            or c['fast'] != (c['busy'] if policy == 'queue' else 0)):
+            or c['fast'] != expected_fast[policy]):
         raise ValueError('invalid compression queue counters')
     return c
 
@@ -142,7 +145,7 @@ def batch_counts(before, after, policy):
 
 def autosave_counts(sample, policy):
     before, after = sample['autosave']
-    if policy in QUEUE_POLICIES:
+    if policy in COMPRESSION_POLICIES:
         return queue_counts(before, after, policy)
     if policy in BATCH_POLICIES:
         return batch_counts(before, after, policy)
@@ -183,7 +186,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         raise ValueError('invalid checkpoint mode')
     if autosave is not None and (checkpoint != 'spread' or autosave not in POLICIES):
         raise ValueError('autosave comparisons require the spread checkpoint')
-    if autosave in QUEUE_POLICIES and codec != 'deflate':
+    if autosave in COMPRESSION_POLICIES and codec != 'deflate':
         raise ValueError('queue comparisons require deflate')
     if ext4 and (not autosave or level != 'off'):
         raise ValueError('ext4 requires an autosave comparison with --level off')
@@ -211,12 +214,14 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
             stream.write(f'_version: 31\nchunks:\n  auto-save-interval: {settings[0]}\n'
                          f'  max-auto-save-chunks-per-tick: {settings[1]}\n')
     initial = measure(world)
-    server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace,
+    fast = autosave == 'fast'
+    server = compare.Server(jar, fixture, 'FAST' if fast else 'DEFAULT', workers=1, stages=trace,
                             adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick',
                             chunk_saves=autosave if autosave in BATCH_POLICIES else None,
-                            queue_policy=autosave if autosave in QUEUE_POLICIES else None)
+                            queue_policy=autosave if autosave in COMPRESSION_POLICIES else None)
     try:
-        sample = worker_soak.record(server, 1, windows, checkpoint=settings, inspect_autosave=bool(autosave))
+        sample = worker_soak.record(server, 1, windows, fast=fast, checkpoint=settings,
+                                    inspect_autosave=bool(autosave))
         if autosave:
             autosave_counts(sample, autosave)
         if settings:
@@ -224,7 +229,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
     finally:
         server.stop()
     used = measure(world)
-    sample['regionUsage'] = region_usage.measure(world, False, codec=CODECS[codec], mixed=autosave == 'queue')
+    sample['regionUsage'] = region_usage.measure(world, fast, codec=CODECS[codec], mixed=autosave == 'queue')
     if settings:
         # This file was created exclusively above. Restart with normal Paper defaults.
         config.unlink()
