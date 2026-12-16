@@ -117,10 +117,15 @@ def validate_seed(seed: Path, *, require_native: bool = True) -> None:
 class Server:
     def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False, workers: int | None = None,
                  adaptive: bool = False, tick_budget: bool = False, chunk_saves: str | None = None,
-                 queue_policy: str | None = None):
+                 queue_policy: str | None = None, flush_agent: Path | None = None):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
+        if flush_agent is not None:
+            path = flush_agent.resolve(strict=True)
+            if stages or mode != 'DEFAULT' or queue_policy != 'default' or '=' in str(path) or os.pathsep in str(path):
+                raise ValueError('flush tracing requires the default compression control and a plain agent path')
+            args.extend([f'-Xbootclasspath/a:{path}', f'-javaagent:{path}'])
         if stages:
             args.append('-Darmoramc.profileSaveStages=true')
         if (sum((adaptive, tick_budget, chunk_saves is not None, queue_policy is not None)) > 1

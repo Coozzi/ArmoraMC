@@ -1,5 +1,6 @@
 """Run one MCProbe trial on private Btrfs or an isolated ext4 autosave fixture."""
 import argparse
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -23,6 +24,7 @@ TRACE_SCHEMA = 'armoramc.mounted-trace.v1'
 CHECKPOINT_SCHEMA = 'armoramc.checkpoint.v1'
 AUTOSAVE_SCHEMA = 'armoramc.autosave.v1'
 EXT4_AUTOSAVE_SCHEMA = 'armoramc.autosave-ext4.v1'
+FLUSH_SCHEMA = 'armoramc.flush-phases-ext4.v1'
 CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
 BATCH_POLICIES = ('observe', 'batch')
 QUEUE_POLICIES = ('default', 'queue')
@@ -177,7 +179,10 @@ def autosave_counts(sample, policy):
     return delta
 
 
-def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=None, autosave=None, ext4=False):
+def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=None, autosave=None, ext4=False,
+        flush_agent=None):
+    if flush_agent is not None and (not ext4 or autosave != 'default'):
+        raise ValueError('flush tracing requires the ext4 default control')
     if codec not in CODECS or level not in LEVELS or type(windows) is not int:
         raise ValueError('invalid trial settings')
     if (trace and (windows != 0 or codec != 'deflate')) or (not trace and not 2 <= windows <= 100):
@@ -203,6 +208,11 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         raise ValueError('test filesystem already contains data')
     compare.validate_seed(seed, require_native=False)
     hashes = worker_matrix.input_hashes(seed, jar)
+    if flush_agent is not None:
+        agent_hash = hashlib.sha256(flush_agent.read_bytes()).hexdigest()
+        phase_file = fixture / 'flush-phases.csv'
+        if (seed / phase_file.name).exists():
+            raise ValueError('unexpected flush profile in seed')
     shutil.copytree(seed, fixture, dirs_exist_ok=True)
     with (fixture / 'server.properties').open('ab') as stream:
         stream.write(f'\nregion-file-compression={codec}\n'.encode('ascii'))
@@ -218,7 +228,8 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
     server = compare.Server(jar, fixture, 'FAST' if fast else 'DEFAULT', workers=1, stages=trace,
                             adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick',
                             chunk_saves=autosave if autosave in BATCH_POLICIES else None,
-                            queue_policy=autosave if autosave in COMPRESSION_POLICIES else None)
+                            queue_policy=autosave if autosave in COMPRESSION_POLICIES else None,
+                            flush_agent=flush_agent)
     try:
         sample = worker_soak.record(server, 1, windows, fast=fast, checkpoint=settings,
                                     inspect_autosave=bool(autosave))
@@ -228,6 +239,15 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
             captured = capture_checkpoint(world)
     finally:
         server.stop()
+    if flush_agent is not None:
+        if not phase_file.is_file() or phase_file.is_symlink():
+            raise ValueError('missing flush agent output')
+        with phase_file.open(encoding='ascii', newline='') as stream:
+            reader = csv.reader(stream)
+            sample['phaseColumns'] = next(reader, [])
+            sample['phaseRows'] = [list(map(int, row)) for row in reader]
+        if len(sample['phaseRows']) != 12 * windows:
+            raise ValueError('missing measured flush commands')
     used = measure(world)
     sample['regionUsage'] = region_usage.measure(world, fast, codec=CODECS[codec], mixed=autosave == 'queue')
     if settings:
@@ -247,6 +267,11 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
     if autosave:
         schema = EXT4_AUTOSAVE_SCHEMA if ext4 else AUTOSAVE_SCHEMA
         sample['policy'] = autosave
+    if flush_agent is not None:
+        schema = FLUSH_SCHEMA
+        if hashlib.sha256(flush_agent.read_bytes()).hexdigest() != agent_hash:
+            raise ValueError('agent changed during measurement')
+        hashes['agent'] = agent_hash
     return dict(schema=schema, sha256=hashes, codec=codec, filesystemCompression=level,
                 initialDataBytes=initial, finalDataBytes=used, sample=sample)
 
@@ -264,6 +289,7 @@ if __name__ == '__main__':
     parser.add_argument('--checkpoint', choices=CHECKPOINTS, help='separate incremental save trial without tracing')
     parser.add_argument('--autosave', choices=POLICIES, help='compare policies with --checkpoint spread')
     parser.add_argument('--ext4', action='store_true', help='use an empty ext4 directory for autosave tests only')
+    parser.add_argument('--flush-agent', type=Path, help='separate main-thread flush profile on the ext4 control')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if (not args.output.parent.is_dir() or args.output.exists() or args.output.is_symlink()
@@ -271,7 +297,7 @@ if __name__ == '__main__':
         parser.error('use a new report path outside the seed and fixture')
     result = run(args.seed, args.jar, args.fixture, args.codec, args.level,
                  0 if args.trace else args.windows, trace=args.trace, checkpoint=args.checkpoint,
-                 autosave=args.autosave, ext4=args.ext4)
+                 autosave=args.autosave, ext4=args.ext4, flush_agent=args.flush_agent)
     with args.output.open('x', encoding='utf-8') as stream:
         json.dump(result, stream, indent=2)
         stream.write('\n')
