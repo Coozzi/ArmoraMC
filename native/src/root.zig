@@ -2,10 +2,28 @@ const std = @import("std");
 const builtin = @import("builtin");
 const scalar = @import("scalar/palette.zig");
 const vector = @import("neon/palette.zig");
+const readout = @import("readout.zig");
 const neon = builtin.cpu.arch == .aarch64 and std.Target.aarch64.featureSetHas(builtin.cpu.features, .neon);
 
 export fn mc_native_abi_version() u32 {
     return 1;
+}
+
+fn read4(comptime simd: bool, scratch: ?[*]u64, words: usize, out: ?[*]u32, size: usize) i32 {
+    if (scratch == null or words != 256) return -1;
+    if (out == null or size != 4096) return -2;
+    var order: [16]u8 = undefined;
+    const count = readout.read(simd, scratch.?[0..256], out.?[0..4096], &order);
+    @memcpy(std.mem.asBytes(scratch.?[0..256])[0..count], order[0..count]);
+    return count;
+}
+
+export fn mc_readout_palette4(scratch: ?[*]u64, words: usize, out: ?[*]u32, size: usize) i32 {
+    return read4(neon, scratch, words, out, size);
+}
+
+export fn mc_readout_palette4_scalar(scratch: ?[*]u64, words: usize, out: ?[*]u32, size: usize) i32 {
+    return read4(false, scratch, words, out, size);
 }
 
 fn checked(comptime simd: bool, in: ?[*]const u32, n: usize, out: ?[*]u64, m: usize) i32 {
@@ -70,6 +88,42 @@ test "10000 seeded batches and round trips" {
         try std.testing.expectEqual(0, vector.pack(&input, &actual));
         try std.testing.expectEqualSlices(u64, &reference, &actual);
         for (input, 0..) |v, j| try std.testing.expectEqual(v, @as(u32, @intCast((actual[j / 16] >> @intCast((j % 16) * 4)) & 15)));
+    }
+}
+
+test "palette readout preserves first appearance, including last nibble" {
+    var prng = std.Random.DefaultPrng.init(2662);
+    var input: [4096]u32 = undefined;
+    var raw: [256]u64 = undefined;
+    var actual: [4096]u32 = undefined;
+    const eq = std.testing.expectEqual;
+    try eq(-1, mc_readout_palette4(null, 256, &actual, 4096));
+    try eq(-1, mc_readout_palette4(&raw, 255, &actual, 4096));
+    try eq(-2, mc_readout_palette4(&raw, 256, null, 4096));
+    try eq(-2, mc_readout_palette4(&raw, 256, &actual, 4095));
+    for (0..10003) |round| {
+        const limit: u32 = @intCast(1 + round % 16);
+        var order: [16]u8 = undefined;
+        var seen = [_]u32{16} ** 16;
+        var count: u8 = 0;
+        for (&input, 0..) |*v, j| {
+            const id: u8 = switch (round) {
+                0 => 15,
+                1 => if (j == 4095) 15 else 7,
+                2 => @intCast(15 - (j / 256)),
+                else => @intCast(prng.random().int(u32) % limit),
+            };
+            if (seen[id] == 16) {
+                order[count] = id;
+                seen[id] = count;
+                count += 1;
+            }
+            v.* = id;
+        }
+        try eq(0, scalar.pack(&input, &raw));
+        try eq(@as(i32, count), mc_readout_palette4(&raw, 256, &actual, 4096));
+        try std.testing.expectEqualSlices(u8, order[0..count], std.mem.asBytes(&raw)[0..count]);
+        for (input, actual) |id, mapped| try eq(seen[id], mapped);
     }
 }
 

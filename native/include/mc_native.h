@@ -5,6 +5,12 @@
 extern "C" {
 #endif
 uint32_t mc_native_abi_version(void);
+/* Optional ABI 1 readout. Pass a PRIVATE writable copy of 256 packed words.
+ * Returns 1..16 and replaces that many bytes at the start of scratch with
+ * original IDs in first-seen order. Writes 4096 remapped indices to out.
+ * Disjoint buffers only. -1 invalid scratch, -2 invalid output. */
+int32_t mc_readout_palette4(uint64_t* scratch, size_t, uint32_t* out, size_t);
+int32_t mc_readout_palette4_scalar(uint64_t* scratch, size_t, uint32_t* out, size_t);
 int32_t mc_pack_palette4(const uint32_t*, size_t, uint64_t*, size_t);
 int32_t mc_pack_palette4_scalar(const uint32_t*, size_t, uint64_t*, size_t);
 int32_t mc_pack_palette4_neon(const uint32_t*, size_t, uint64_t*, size_t);

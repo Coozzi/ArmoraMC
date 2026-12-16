@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import compare
 import mixed
@@ -37,6 +38,19 @@ class MixedTests(unittest.TestCase):
             for settings in (dict(stages=True), dict(world_flush='parallel'), dict(queue_policy='queue')):
                 with self.assertRaises(ValueError):
                     compare.Server(jar, Path(tmp), 'OFF', workers=1, mixed='default', queue_agent=jar, **settings)
+
+    def test_native_shadow_requires_observed_neon_calls_and_clean_counters(self):
+        server = Mock()
+        status = ('mode=SHADOW kernel=neon eligible=13 calls=13 nativeNs=100 '
+                  'fallback=0 mismatch=0 bufferBytes=18432 readouts=42')
+        server.wait.return_value = status
+        self.assertEqual(mixed.shadow_status(server)['readoutCalls'], 42)
+        server.command.assert_called_once_with('mcserver native status')
+        for field, value in [('SHADOW', 'OFF'), ('neon', 'scalar'), ('fallback=0', 'fallback=1'),
+                             ('mismatch=0', 'mismatch=1'), ('readouts=42', 'readouts=0')]:
+            server.wait.return_value = status.replace(field, value)
+            with self.assertRaises(ValueError):
+                mixed.shadow_status(server)
 
     def test_cold_start_is_retained_in_primary_metrics(self):
         data = mixed.parse(self.lines, self.tasks)

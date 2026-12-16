@@ -14,6 +14,7 @@ public final class NativeEngine {
     private final AtomicReference<Mode> mode = new AtomicReference<>(Mode.OFF);
     private final LongAdder eligible = new LongAdder(), calls = new LongAdder(), nanos = new LongAdder();
     private final LongAdder fallback = new LongAdder(), mismatch = new LongAdder();
+    private final LongAdder readouts = new LongAdder();
     private volatile NativeLibrary library;
     private boolean initialized;
 
@@ -30,6 +31,16 @@ public final class NativeEngine {
             for (long word : result) {
                 if (word != 0xfedcba9876543210L) throw new IllegalStateException("Self test failed");
             }
+            if (Boolean.getBoolean("armoramc.nativeReadout") && candidate.hasReadout()) {
+                Arrays.fill(result, 0x0123456789abcdefL);
+                int[] ids = new int[16];
+                int[] output = new int[4096];
+                if (candidate.readout4(result, output, ids, 0) != 16 || !Arrays.equals(output, sample))
+                    throw new IllegalStateException("Readout self test failed");
+                for (int i = 0; i < 16; i++) {
+                    if (ids[i] != 15 - i) throw new IllegalStateException("Readout order failed");
+                }
+            }
             library = candidate;
             mode.set(requested);
         } catch (RuntimeException | LinkageError e) {
@@ -37,6 +48,28 @@ public final class NativeEngine {
             LOG.warning("Native startup failed, using Java: " + e);
         }
         LOG.info(status());
+    }
+
+    // Zero selects the unchanged Java readout, -1 requests verification after Java runs.
+    public int readout4(long[] raw, int[] output, int[] mapping, int javaCount) {
+        Mode current = mode.get();
+        if (current == Mode.OFF || !library.hasReadout()) return 0;
+        if (current == Mode.SHADOW && javaCount == 0) return -1;
+        try {
+            int count = library.readout4(raw, output, mapping, javaCount);
+            if (count > 0) {
+                readouts.increment();
+                return count;
+            }
+            if (count < 0) {
+                mismatch.increment();
+                disable("shadow readout mismatch");
+            }
+        } catch (RuntimeException | LinkageError e) {
+            disable("readout failed: " + e);
+        }
+        fallback.increment();
+        return 0;
     }
 
     // Called only on the existing Moonrise repack path, never for the direct-copy path.
@@ -81,6 +114,6 @@ public final class NativeEngine {
         return "mode=" + mode.get() + " kernel=" + (lib == null ? "none" : lib.kernel)
             + " eligible=" + eligible.sum() + " calls=" + calls.sum() + " nativeNs=" + nanos.sum()
             + " fallback=" + fallback.sum() + " mismatch=" + mismatch.sum()
-            + " bufferBytes=" + (lib == null ? 0 : lib.allocatedBytes());
+            + " bufferBytes=" + (lib == null ? 0 : lib.allocatedBytes()) + " readouts=" + readouts.sum();
     }
 }

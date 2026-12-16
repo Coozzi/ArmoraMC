@@ -2,7 +2,9 @@
 import argparse
 from bisect import bisect_right
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -82,19 +84,38 @@ def prepare(seed, purpur):
         compare.validate_seed(seed, require_native=False)
 
 
-def run(seed, purpur, armora, agent, name, output):
+def shadow_status(server):
+    server.command('mcserver native status')
+    line = server.wait(r'mode=\w+ kernel=\w+ eligible=', 30)
+    match = re.search(r'mode=SHADOW kernel=neon eligible=\d+ calls=(\d+) nativeNs=\d+ '
+                      r'fallback=0 mismatch=0 bufferBytes=\d+ readouts=([1-9]\d*)', line)
+    if not match:
+        raise ValueError('NEON shadow verification failed or no readout calls')
+    return dict(packCalls=int(match[1]), readoutCalls=int(match[2]), fallback=0, mismatch=0)
+
+
+def run(seed, purpur, armora, agent, name, output, shadow_lib=None):
     compare.validate_seed(seed, require_native=False)
-    if (name not in ORDER or output.exists() or compare.jar_hash(purpur) != PURPUR
+    if (name not in (ORDER if shadow_lib is None else ('shadow',))
+            or output.exists() or compare.jar_hash(purpur) != PURPUR
             or not (seed / 'world' / REGION).is_file()):
         raise ValueError('invalid inputs or existing output')
-    mode = name[:-1]
+    mode = name[:-1] if shadow_lib is None else 'default'
     jar = purpur if mode == 'purpur' else armora
     hashes = worker_matrix.input_hashes(seed, jar)
     hashes['agent'] = compare.jar_hash(agent)
     with tempfile.TemporaryDirectory() as tmp:
         fixture = Path(tmp) / 'fixture'
         shutil.copytree(seed, fixture)
-        server = compare.Server(jar, fixture, 'OFF', workers=1, mixed=mode, queue_agent=agent)
+        env = None
+        if shadow_lib is not None:
+            hashes['library'] = compare.jar_hash(shadow_lib)
+            shutil.copyfile(shadow_lib, fixture / 'libmc_native.so')
+            config = fixture / 'mcserver.yml'
+            config.write_text(re.sub(r'''mode:\s*["']OFF["']''', 'mode: "SHADOW"', config.read_text()))
+            env = dict(os.environ, JAVA_TOOL_OPTIONS=os.environ.get('JAVA_TOOL_OPTIONS', '')
+                       + ' -Darmoramc.nativeReadout=true')
+        server = compare.Server(jar, fixture, 'OFF', workers=1, mixed=mode, queue_agent=agent, env=env)
         try:
             server.wait(r'Done \(')
             compare.check_workers(server, 1)
@@ -113,6 +134,8 @@ def run(seed, purpur, armora, agent, name, output):
             elapsed, cpu, heap, pending, drain, window = map(int, done.split('MIX_DONE ')[1].split())
             paths = [REGION] + [world_flush.marker_path(w) for w in world_flush.WORLDS]
             captured = {p: (fixture / 'world' / p).read_bytes() for p in paths}
+            if shadow_lib is not None:
+                verification = shadow_status(server)
             print('captured', flush=True)
         finally:
             server.stop()
@@ -134,6 +157,8 @@ def run(seed, purpur, armora, agent, name, output):
                       elapsedNs=elapsed, windowNs=window, cpuNs=cpu, peakHeap=heap, peakRss=peak,
                       maxPending=pending, drainNs=drain, regionBytes=len(captured[REGION]),
                       io={k: after[k]-v for k, v in initial.items()}, verifiedEdits=3840, verifiedMarkers=3)
+        if shadow_lib is not None:
+            result.update(schema='armoramc.readout-shadow.v1', verification=verification)
         with output.open('x') as f:
             json.dump(result, f)
             f.write('\n')
@@ -149,7 +174,8 @@ def main():
     sub = actions.add_parser('run', parents=[common])
     sub.add_argument('armora', type=Path)
     sub.add_argument('agent', type=Path)
-    sub.add_argument('name', choices=ORDER)
+    sub.add_argument('name', choices=(*ORDER, 'shadow'))
+    sub.add_argument('--shadow-lib', type=Path)
     sub.add_argument('output', type=Path)
     args = vars(parser.parse_args())
     if args.pop('action') == 'prepare':

@@ -12,6 +12,16 @@ The [public header](../native/include/mc_native.h) defines ABI 1. It uses ordina
 
 Discard the output buffer after a failure. Zig does not retain pointers after the call. Since v0.2.0-alpha, each loaded engine reserves one 64-byte-aligned allocation with up to 32 pairs of input and output buffers. The number of pairs is the smaller of the JVM's available processor count and 32. Each pair uses 18,432 bytes, for a maximum of 576 KiB per engine. Threads try their preferred slot first, then check the other slots once. When all slots are busy, the dispatcher returns to Java without waiting. Output is copied into a new Java array before releasing the slot.
 
+## Experimental four-bit readout
+
+Patch 0032 adds an opt-in Zig implementation of Moonrise's four-bit section readout. It applies only to the existing specialized path for 4,096 entries and 256 words. The server must already be running in SHADOW or approved NATIVE mode and have `-Darmoramc.nativeReadout=true`. Without the property the Java readout runs. An older ABI 1 library without the optional readout symbol keeps its existing packing behavior.
+
+`mc_readout_palette4` and `mc_readout_palette4_scalar` receive a **private writable copy** of 256 packed 64-bit words and a separate output buffer for 4,096 unsigned 32-bit indices. They return the palette size (1–16), or −1 for invalid scratch input and −2 for invalid output. On success the first size bytes of scratch contain the original IDs in order of first appearance. Java resolves each ID to its palette object and retains the unmodified packed words in the copy cache. Never pass a world's backing array as scratch.
+
+The AArch64 kernel uses NEON to interleave low and high nibbles, look up 16 remapped IDs with `tbl` and widen to 32-bit indices. Words introducing a new ID use ordered scalar discovery. Known uniform words use a fill. FFM reuses the existing 18 KiB buffers in reverse. SHADOW compares all indices and the ordered mapping against Java without mutating the Java output. Failure disables the engine for that process. Successful calls appear separately as `readouts` in `mcserver native status`.
+
+See the [ARM64 readout comparison](arm64-native-readout.md) for measurements and limitations. Keep this property absent on live servers.
+
 ## Experimental batch API
 
 The additive ABI 1 symbol `mc_pack_palette4_batch` accepts 1–16 consecutive sections. For N sections the input count must be exactly N × 4,096 and the output count N × 256. Counts are elements, not bytes. Use the same alignment and non-overlap rules as the single-section entry point. If a later section contains an invalid value, earlier sections may have been written. Discard the entire output on any error.

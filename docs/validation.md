@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [Zig NEON readout experiment](arm64-native-readout.md) observed 13,085 readouts with zero mismatches or fallbacks in an ARM64 SHADOW trial. Sparse and dense microbenchmarks improved while uniform runs regressed. Java remains the default.
+
 The [mixed ARM64 read and save comparison](arm64-mixed.md) completed 21,600 ticks on KVM. Parallel world flushes cut over-budget ticks from 102 to 65 versus default ArmoraMC. Save p99 rose 18.45% and concurrent read p99 rose 6.37%. All nine pre-shutdown recovery checks passed. The feature remains opt-in.
 
 The [ARM64 forced world save comparison](arm64-world-flush.md) reduced total command time by 17.74% and median tick p99 by 14.38% across three KVM pairs. Ticks over 50 ms fell from three to two. All 12 block and plugin-data recovery checks passed. The worst tick increased in two individual pairs, and the feature stays opt-in pending physical hardware and plugin tests.

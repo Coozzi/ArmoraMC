@@ -9,6 +9,7 @@ import static java.lang.foreign.ValueLayout.*;
 final class NativeLibrary {
     static final int ABI = 1;
     private final MethodHandle pack;
+    private final MethodHandle readout;
     private final NativeBufferPool pool = new NativeBufferPool();
     final String kernel;
 
@@ -34,6 +35,47 @@ final class NativeLibrary {
         };
         pack = linker.downcallHandle(symbols.findOrThrow(symbol),
             FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
+        String readSymbol = kernel.equals("scalar") ? "mc_readout_palette4_scalar" : "mc_readout_palette4";
+        readout = symbols.find(readSymbol).map(address -> linker.downcallHandle(address,
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG))).orElse(null);
+    }
+
+    boolean hasReadout() { return readout != null; }
+
+    // Reuse the packing buffers in reverse. Only the private word copy is overwritten.
+    // For a shadow call the Java mapping is ID -> index. A native call returns index -> ID.
+    int readout4(long[] raw, int[] output, int[] mapping, int javaCount) {
+        if (raw.length != 256 || output.length != 4096 || mapping.length < 16)
+            throw new IllegalArgumentException("Invalid readout buffers");
+        var buffers = pool.borrow();
+        if (buffers == null) return 0;
+        try {
+            MemorySegment scratch = buffers.output();
+            MemorySegment indices = buffers.input();
+            MemorySegment.copy(raw, 0, scratch, JAVA_LONG, 0, 256);
+            int count;
+            try {
+                count = (int) readout.invokeExact(scratch, 256L, indices, 4096L);
+            } catch (Throwable failure) {
+                throw propagate(failure);
+            }
+            if (count < 1 || count > 16) throw new IllegalStateException("Invalid readout count " + count);
+            int seen = 0;
+            for (int i = 0; i < count; i++) {
+                int id = Byte.toUnsignedInt(scratch.get(JAVA_BYTE, i));
+                if (id >= 16 || (seen & (1 << id)) != 0) throw new IllegalStateException("Invalid palette order");
+                seen |= 1 << id;
+                if (javaCount != 0 && mapping[id] != i) return -1;
+            }
+            if (javaCount != 0) {
+                return count == javaCount && indices.mismatch(MemorySegment.ofArray(output)) == -1 ? count : -1;
+            }
+            MemorySegment.copy(indices, JAVA_INT, 0, output, 0, 4096);
+            for (int i = 0; i < count; i++) mapping[i] = scratch.get(JAVA_BYTE, i);
+            return count;
+        } finally {
+            pool.release(buffers);
+        }
     }
 
     long[] pack(int[] input) {

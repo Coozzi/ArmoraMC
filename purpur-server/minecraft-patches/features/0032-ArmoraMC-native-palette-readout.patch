@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 17 Dec 2026 03:44:55 +0900
+Subject: [PATCH] Try Zig readout for four-bit sections under the existing
+ native gate
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java b/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
+index 3b5f8b4..741e196 100644
+--- a/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
++++ b/ca/spottedleaf/moonrise/patches/bitstorage/PaletteReadoutCache.java
+@@ -14,6 +14,7 @@ public final class PaletteReadoutCache {
+     public static final int MAX_BIT_STORAGE_SIZE = 4096;
+     public static final int MAX_BIT_STORAGE_BITS = 12;
+     private static final boolean DISABLE_UNIFORM_READOUT = Boolean.getBoolean("armoramc.disableUniformReadout");
++    private static final boolean NATIVE_READOUT = Boolean.getBoolean("armoramc.nativeReadout");
+
+     static {
+         if ((1 << MAX_BIT_STORAGE_BITS) != MAX_BIT_STORAGE_SIZE) {
+@@ -119,6 +120,14 @@ public final class PaletteReadoutCache {
+     private boolean readout4(final long[] raw, final Palette<?> palette) {
+         final int[] mapping = this.newPaletteMapping;
+         final int[] output = this.reEncoded;
++        final int nativeCount = NATIVE_READOUT
++            ? org.mcserver.acceleration.NativeEngine.INSTANCE.readout4(raw, output, mapping, 0) : 0;
++        if (nativeCount > 0) {
++            System.arraycopy(raw, 0, this.copyCache, 0, 256);
++            for (int i = 0; i < nativeCount; ++i) this.newPalette[i] = palette.valueFor(mapping[i]);
++            this.newPaletteCount = nativeCount;
++            return true;
++        }
+         int count = 0;
+         for (int i = 0; i < 256; ++i) {
+             long word = raw[i];
+@@ -141,6 +150,9 @@ public final class PaletteReadoutCache {
+             }
+         }
+         this.newPaletteCount = count;
++        if (nativeCount < 0) {
++            org.mcserver.acceleration.NativeEngine.INSTANCE.readout4(raw, output, mapping, count);
++        }
+         return true;
+     }
+ }
