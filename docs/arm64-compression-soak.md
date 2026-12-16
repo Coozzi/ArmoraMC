@@ -26,7 +26,7 @@ Median time per 12-save window fell from 339.21 to 293.63 ms for default, 329.17
 
 The queue policy selected level 1 for 43.44% of tracked streams. Mean serialization wait fell 40.84%, yet the server still spent about 25.64 ms in each blocking save. The [queue counters](arm64-save-queue.md#measurement) include setup and warmup, with 1,803 world flush calls per run. Timed saves and JVM CPU exclude warmup. Worker waits can overlap. Subtracting these counters from command time would give a misleading breakdown.
 
-The next profiling target is the main thread inside `save-all flush`. Time the other phases separately, including the file storage flush after the Moonrise drain. Use separate trace runs and repeat the timing comparison in rotated order before considering a change to defaults.
+The [main-thread follow-up](arm64-flush-phases.md) measured per-world saved data and file storage flushes separately from the Moonrise drain. Repeat the timing comparison in rotated order before considering a change to defaults.
 
 ## Storage and recovery
 

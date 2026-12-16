@@ -49,7 +49,7 @@ public final class FlushAgent implements ClassFileTransformer {
         "dispatch", "saveEverything", "players", "diskCheck", "global", "world", "levelDat", "globalJoin",
         "writeLevel", "replaceLevel", "worldData", "chunks", "worldEvent", "drain", "storage", "cache",
         "chunkForce", "poiForce", "entityForce", "schedule", "join", "collect",
-        "clocks", "weather", "overrides", "random", "raids", "dragon", "timers", "border", "other"
+        "clocks", "weather", "overrides", "random", "raids", "dragon", "timers", "border", "other", "tickets"
     };
     private static final int WIDTH = LABELS.length;
     private static final int MAX = 1200;
@@ -132,12 +132,13 @@ public final class FlushAgent implements ClassFileTransformer {
         tag = switch (identifier.toString()) {
             case "minecraft:world_clocks" -> 22;
             case "minecraft:weather" -> 23;
-            case "minecraft:level_overrides" -> 24;
+            case "paper:level_overrides" -> 24;
             case "minecraft:random_sequences" -> 25;
             case "minecraft:raids" -> 26;
             case "minecraft:ender_dragon_fight" -> 27;
             case "minecraft:scheduled_events" -> 28;
             case "minecraft:world_border" -> 29;
+            case "minecraft:chunk_tickets" -> 31;
             default -> 30;
         };
     }

@@ -46,7 +46,7 @@ def commands(sample, tree, phases):
             raise ValueError('unordered saves')
         for name in phases:
             calls = row[name + 'Calls']
-            if name.endswith('Force') or name in WORLD_DATA['collect']:
+            if name.endswith('Force') or name in tree.get('collect', ()):
                 if (not calls and row[name + 'Ns']) or (name == 'chunkForce' and not calls):
                     raise ValueError('missing or inconsistent file or tag calls')
             elif calls != (9 if name == 'cache' else 3 if name in PER_WORLD else 1):
@@ -78,6 +78,8 @@ def analyze(report):
         raise ValueError('invalid control or checkpoint')
     counters = mounted_storage.autosave_counts(s, 'default')
     tree = CHILDREN | WORLD_DATA if 'joinNs' in s['phaseColumns'] else CHILDREN
+    if 'ticketsNs' in s['phaseColumns'] and 'collect' in tree:
+        tree['collect'] += ('tickets',)
     names = ['dispatch', *(name for children in tree.values() for name in children)]
     rows = list(commands(s, tree, names))
     if counters['flushes'] != 3 * (len(rows) + 1):

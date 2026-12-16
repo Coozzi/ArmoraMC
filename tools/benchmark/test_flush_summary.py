@@ -22,9 +22,29 @@ class FlushSummaryTests(unittest.TestCase):
         phases = run['phases']
         self.assertEqual(phases['world']['calls'], 360)
         self.assertEqual(phases['cache']['calls'], 1080)
+        self.assertEqual(run['slowCommandCount'], 6)
+        self.assertGreater(phases['drain']['slowCommandMeanMs'], phases['drain']['meanMs'])
         self.assertAlmostEqual(sum(p['exclusivePercent'] for p in phases.values()), 100)
         self.assertLessEqual(phases['dispatch']['totalMs'], run['probeSaveMs'])
         self.assertAlmostEqual(phases['dispatch']['maxMs'], run['worstCommand']['dispatchNs'] / 1e6)
+
+    def test_saved_data_waits_are_separate_from_collection(self):
+        root = Path(__file__).resolve().parents[2] / 'docs/results/arm64-flush-phases'
+        reports = [json.loads((root / f'detail{i}.json').read_bytes()) for i in (1, 2)]
+        for report in reports:
+            phases = flush_summary.analyze(report)['phases']
+            self.assertEqual(phases['join']['calls'], 360)
+            self.assertAlmostEqual(sum(p['exclusivePercent'] for p in phases.values()), 100)
+            self.assertLessEqual(phases['schedule']['totalMs'] + phases['join']['totalMs'],
+                                 phases['worldData']['totalMs'])
+        self.assertEqual(phases['tickets']['calls'], 360)
+        self.assertEqual(phases['overrides']['calls'], 360)
+        with self.assertRaises(ValueError):
+            flush_summary.summarize(reports)
+        sample = reports[-1]['sample']
+        sample['phaseRows'][0][sample['phaseColumns'].index('joinCalls')] = 2
+        with self.assertRaisesRegex(ValueError, 'unexpected calls'):
+            flush_summary.analyze(reports[-1])
 
     def test_invalid_or_incomplete_profile(self):
         rows = self.sample['phaseRows']
