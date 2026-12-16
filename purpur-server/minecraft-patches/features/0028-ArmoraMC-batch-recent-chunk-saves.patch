@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 16 Dec 2026 11:00:00 +0900
+Subject: [PATCH] Batch newly dirty chunk snapshots during autosave
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+index 966176f..559c28e 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+@@ -1270,8 +1270,12 @@ public final class MoonriseRegionFileIO {
+                 LOGGER.error("Serialization task for chunk data failed: " + this.toString(), inProgressWrite.throwable);
+             } else {
+                 try (SaveStage ignored = SaveStage.start(encode)) {
+                     writeData = this.regionDataController.startWrite(this.chunkX, this.chunkZ, inProgressWrite.value);
++                    if (org.mcserver.acceleration.ChunkSaveBatch.TRACK && this.regionDataController.type == RegionFileType.CHUNK_DATA
++                        && inProgressWrite.value != null && writeData != null) {
++                        org.mcserver.acceleration.ChunkSaveBatch.encoded();
++                    }
+                 } catch (final Throwable thr) {
+                     failedWrite = thr instanceof IOException;
+                     LOGGER.error("Failed to write chunk data for task: " + this.toString(), thr);
+                 }
+@@ -1318,8 +1322,12 @@ public final class MoonriseRegionFileIO {
+             boolean failedWrite = false;
+
+             try (SaveStage ignored = SaveStage.start(write)) {
+                 this.regionDataController.finishWrite(this.chunkX, this.chunkZ, writeData);
++                if (org.mcserver.acceleration.ChunkSaveBatch.TRACK && this.regionDataController.type == RegionFileType.CHUNK_DATA
++                    && inProgressWrite.value != null) {
++                    org.mcserver.acceleration.ChunkSaveBatch.written();
++                }
+                 // Paper start - flush regionfiles on save
+                 if (this.world.paperConfig().chunks.flushRegionsOnSave) {
+                     final RegionFile regionFile = this.regionDataController.getCache().moonrise$getRegionFileIfLoaded(this.chunkX, this.chunkZ);
+                     if (regionFile != null) {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index a42ecb4..4cc6edf 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -243,8 +243,11 @@ public final class ChunkHolderManager {
+     private final org.mcserver.acceleration.AdaptiveAutosave adaptiveAutosave =
+         this.tickAutosave == null && Boolean.getBoolean("armoramc.adaptiveAutosave") ? new org.mcserver.acceleration.AdaptiveAutosave() : null;
+
+     public String armora$autosaveStatus() {
++        if (org.mcserver.acceleration.ChunkSaveBatch.TRACK) {
++            return org.mcserver.acceleration.ChunkSaveBatch.status();
++        }
+         if (this.tickAutosave != null) {
+             return this.world.getServer().armora$autosave.status();
+         }
+         return this.adaptiveAutosave == null ? "OFF" : this.adaptiveAutosave.status();
+@@ -287,14 +290,20 @@ public final class ChunkHolderManager {
+             }
+
+             this.autoSaveQueue.remove(holder);
+
+-            holder.lastAutoSave = currentTick;
+-            final boolean saved = holder.save(false) != null;
++            int delay = 0;
++            if (org.mcserver.acceleration.ChunkSaveBatch.TRACK && holder.getCurrentChunk() instanceof LevelChunk chunk
++                && chunk.isUnsaved() && !PlatformHooks.get().forceNoSave(chunk)) {
++                delay = chunk.armora$saveBatch.delay(net.minecraft.server.MinecraftServer.currentTick);
++            }
++            // The holder is outside the ordered set. Revisit it on the first eligible tick.
++            holder.lastAutoSave = delay == 0 ? currentTick : Math.min(currentTick, maxSaveTime + delay);
++            final boolean saved = holder.armora$save(false, delay != 0) != null;
+             if (budget != null) {
+                 budget.completed(saved);
+             }
+-            if (saved) {
++            if (saved || delay != 0) {
+                 ++autoSaved;
+             }
+
+             if (holder.getChunkStatus().isOrAfter(FullChunkStatus.FULL)) {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+index eb8cef6..c3ac55f 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -1651,8 +1651,12 @@ public final class NewChunkHolder {
+
+     private static final MoonriseRegionFileIO.RegionFileType[] REGION_FILE_TYPES = MoonriseRegionFileIO.RegionFileType.values();
+
+     public SaveStat save(final boolean shutdown) {
++        return this.armora$save(shutdown, false);
++    }
++
++    SaveStat armora$save(final boolean shutdown, final boolean deferChunk) {
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
+
+         ChunkAccess chunk = this.getCurrentChunk();
+         PoiChunk poi = this.getPoiChunk();
+@@ -1689,8 +1693,11 @@ public final class NewChunkHolder {
+         boolean canSaveChunk = !forceNoSaveChunk && (chunk != null && ((shutdown || chunk instanceof LevelChunk) && chunk.isUnsaved()));
+         boolean canSavePOI = !forceNoSaveChunk && (poi != null && poi.isDirty());
+         boolean canSaveEntities = entities != null;
+
++        if (deferChunk && !shutdown) {
++            canSaveChunk = false;
++        }
+         if (canSaveChunk) {
+             canSaveChunk = this.saveChunk(chunk, false, null);
+         }
+         if (canSavePOI) {
+@@ -1728,8 +1735,11 @@ public final class NewChunkHolder {
+                 DO_NOT_COPY_SAVED_DATA.set(Boolean.FALSE);
+             }
+             PlatformHooks.get().chunkSyncSave(this.world, chunk, chunkData);
+
++            if (chunk instanceof LevelChunk levelChunk && levelChunk.armora$saveBatch != null) {
++                levelChunk.armora$saveBatch.snapshot(net.minecraft.server.MinecraftServer.currentTick);
++            }
+             chunk.tryMarkSaved();
+
+             final Completable<CompoundTag> completable = new Completable<>();
+
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 76dae65..8b88ebb 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -92,8 +92,10 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     private final Int2ObjectMap<GameEventListenerRegistry> gameEventListenerRegistrySections;
+     private final LevelChunkTicks<Block> blockTicks;
+     private final LevelChunkTicks<Fluid> fluidTicks;
+     private LevelChunk.UnsavedListener unsavedListener = chunkPos -> {};
++    public final org.mcserver.acceleration.ChunkSaveBatch armora$saveBatch =
++        org.mcserver.acceleration.ChunkSaveBatch.TRACK ? new org.mcserver.acceleration.ChunkSaveBatch() : null;
+     // CraftBukkit start
+     public boolean mustNotSave;
+     public boolean needsDecoration;
+     // CraftBukkit end
+@@ -245,8 +247,11 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     public void markUnsaved() {
+         boolean wasUnsaved = this.isUnsaved();
+         super.markUnsaved();
+         if (!wasUnsaved) {
++            if (this.armora$saveBatch != null) {
++                this.armora$saveBatch.dirty(net.minecraft.server.MinecraftServer.currentTick);
++            }
+             this.unsavedListener.setUnsaved(this.chunkPos);
+         }
+     }
+
+@@ -710,8 +715,11 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         ((ca.spottedleaf.moonrise.patches.chunk_system.ticks.ChunkSystemLevelChunkTicks)this.blockTicks).moonrise$clearDirty();
+         ((ca.spottedleaf.moonrise.patches.chunk_system.ticks.ChunkSystemLevelChunkTicks)this.fluidTicks).moonrise$clearDirty();
+
+         super.tryMarkSaved();
++        if (this.armora$saveBatch != null) {
++            this.armora$saveBatch.cleared();
++        }
+
+         return true;
+     }
+     // Paper end - rewrite chunk system

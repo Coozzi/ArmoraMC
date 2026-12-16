@@ -24,7 +24,8 @@ CHECKPOINT_SCHEMA = 'armoramc.checkpoint.v1'
 AUTOSAVE_SCHEMA = 'armoramc.autosave.v1'
 EXT4_AUTOSAVE_SCHEMA = 'armoramc.autosave-ext4.v1'
 CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
-POLICIES = ('fixed', 'adaptive', 'tick')
+BATCH_POLICIES = ('observe', 'batch')
+POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES)
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
 PROBE_REGION = Path('dimensions/minecraft/overworld/region/r.50.50.mca')
@@ -106,8 +107,24 @@ def verify_checkpoint(seed, jar, data):
         return compare.verify_reload(jar, copy, 'DEFAULT')
 
 
+def batch_counts(before, after, policy):
+    keys = ('snapshots', 'repeats', 'recent', 'delayed', 'encodes', 'writes')
+    pattern = policy + ' ' + ' '.join(key + r'=(\d+)' for key in keys)
+    start, end = (re.fullmatch(pattern, status) for status in (before, after))
+    if not start or not end:
+        raise ValueError('unexpected chunk save policy')
+    counts = {k: int(b) - int(a) for k, a, b in zip(keys, start.groups(), end.groups())}
+    if (min(counts.values()) < 0 or counts['repeats'] > counts['snapshots']
+            or not all(counts[k] for k in ('snapshots', 'encodes', 'writes'))
+            or counts['delayed'] != (counts['recent'] if policy == 'batch' else 0)):
+        raise ValueError('invalid chunk save counters')
+    return counts
+
+
 def autosave_counts(sample, policy):
     before, after = sample['autosave']
+    if policy in BATCH_POLICIES:
+        return batch_counts(before, after, policy)
     if policy == 'fixed' and before == after == 'OFF':
         return {}
     if policy == 'tick':
@@ -172,7 +189,8 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
                          f'  max-auto-save-chunks-per-tick: {settings[1]}\n')
     initial = measure(world)
     server = compare.Server(jar, fixture, 'DEFAULT', workers=1, stages=trace,
-                            adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick')
+                            adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick',
+                            chunk_saves=autosave if autosave in BATCH_POLICIES else None)
     try:
         sample = worker_soak.record(server, 1, windows, checkpoint=settings, inspect_autosave=bool(autosave))
         if autosave:

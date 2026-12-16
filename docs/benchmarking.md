@@ -399,6 +399,27 @@ python3 tools/benchmark/mounted_summary.py --tick-rounds "$out"/{fixed1,tick1,ti
 
 The ext4 runner checks the filesystem type and requires a fresh empty world directory. It sums allocated blocks of regular files under that world only. It does not flush the host filesystem. Btrfs reports count allocated data on a dedicated filesystem. The two measurements have different meanings, so the summary rejects mixed reports.
 
+### Measure repeated chunk saves
+
+Build a Paperclip JAR with patch 0028 and use the same disposable seed and resource controls as the [ext4 comparison](#repeat-the-tick-budget-comparison-on-ext4). Use Bash in a private test environment. The two modes share the same counters and fixed cap. The candidate can delay a recently dirtied chunk for up to two ticks before it becomes eligible again.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d "$root/batch.XXXXXXXX")
+for run in observe1 batch1 batch2 observe2 observe3 batch3; do
+  mkdir -p "$out/$run/world"
+  python3 tools/benchmark/mounted_storage.py "$root/checkpoint-seed" "$jar" \
+    "$out/$run" --ext4 --codec deflate --level off --windows 3 --checkpoint spread \
+    --autosave "${run%?}" --output "$out/$run.json"
+done
+python3 tools/benchmark/mounted_summary.py --batch-rounds \
+  "$out"/{observe1,batch1,batch2,observe2,observe3,batch3}.json
+```
+
+Check that the candidate actually deferred work. Compare snapshots, repeat counts, encodes and writes together with the timing results. The [measurement notes](arm64-chunk-batch.md) describe the populations and time windows of these counters.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

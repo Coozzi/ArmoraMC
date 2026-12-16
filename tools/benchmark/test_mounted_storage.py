@@ -232,6 +232,32 @@ class MountedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'choose one'):
             storage.compare.Server(None, None, 'DEFAULT', adaptive=True, tick_budget=True)
 
+    def test_chunk_save_rounds_require_matching_instrumentation(self):
+        def report(mode):
+            item = self.fixed_report()
+            first = mode + ' snapshots=5 repeats=1 recent=0 delayed=0 encodes=5 writes=4'
+            last = mode + ' snapshots=12 repeats=3 recent=3 delayed=' + ('3' if mode == 'batch' else '0')
+            item['sample'].update(policy=mode, autosave=[first, last + ' encodes=12 writes=11'])
+            return item
+
+        a, b = report('observe'), report('batch')
+        trials = [a, b, b, a, a, b]
+        summary = mounted_summary.autosave_rounds(trials, batch=True)
+        self.assertEqual(summary['medians']['batch']['counters'], dict(
+            snapshots=7, repeats=2, recent=3, delayed=3, encodes=7, writes=7))
+        self.assertFalse(summary['automaticEnable'])
+        for wrong in ([self.fixed_report(), b], [a, a], [b, b]):
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize(wrong, autosave=True)
+        with self.assertRaises(ValueError):
+            mounted_summary.autosave_rounds(trials)
+        for old, new in [('batch', 'observe'), ('repeats=3', 'repeats=10'), ('encodes=12', 'encodes=0'),
+                         ('delayed=3', 'delayed=1'), ('writes=11', 'writes=4')]:
+            bad = deepcopy(b)
+            bad['sample']['autosave'][1] = bad['sample']['autosave'][1].replace(old, new)
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize([a, bad], autosave=True)
+
     def test_autosave_requires_effective_policy_and_consistent_counters(self):
         fixed = self.fixed_report()
         adaptive = deepcopy(fixed)

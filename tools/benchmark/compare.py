@@ -116,14 +116,17 @@ def validate_seed(seed: Path, *, require_native: bool = True) -> None:
 
 class Server:
     def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False, workers: int | None = None,
-                 adaptive: bool = False, tick_budget: bool = False):
+                 adaptive: bool = False, tick_budget: bool = False, chunk_saves: str | None = None):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
         if stages:
             args.append('-Darmoramc.profileSaveStages=true')
-        if adaptive and tick_budget:
+        if sum((adaptive, tick_budget, chunk_saves is not None)) > 1 or chunk_saves not in (None, 'observe', 'batch'):
             raise ValueError('choose one autosave policy')
+        if chunk_saves:
+            args.append('-Darmoramc.trackChunkSaves=true')
+            args.append('-Darmoramc.coalesceChunkSaves=' + str(chunk_saves == 'batch').lower())
         if tick_budget:
             args.append('-Darmoramc.tickBudgetAutosave=true')
         if adaptive:

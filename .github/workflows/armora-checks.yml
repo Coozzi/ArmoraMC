@@ -32,11 +32,16 @@ jobs:
         run: |
           javac -d .armora-autosave-classes \
             purpur-server/src/main/java/org/mcserver/acceleration/AdaptiveAutosave.java \
+            purpur-server/src/main/java/org/mcserver/acceleration/ChunkSaveBatch.java \
+            integration-tests/native/ChunkSaveBatchChecks.java \
             purpur-server/src/main/java/org/mcserver/acceleration/TickAutosave.java \
             integration-tests/native/TickAutosaveChecks.java \
             integration-tests/native/AdaptiveAutosaveChecks.java
           java -cp .armora-autosave-classes org.mcserver.acceleration.AdaptiveAutosaveChecks
           java -cp .armora-autosave-classes org.mcserver.acceleration.TickAutosaveChecks
+          java -cp .armora-autosave-classes org.mcserver.acceleration.ChunkSaveBatchChecks off
+          java -Darmoramc.trackChunkSaves=true -cp .armora-autosave-classes org.mcserver.acceleration.ChunkSaveBatchChecks observe
+          java -Darmoramc.coalesceChunkSaves=true -cp .armora-autosave-classes org.mcserver.acceleration.ChunkSaveBatchChecks batch
 
       - name: Check region flush completion and interrupt handling
         run: |
