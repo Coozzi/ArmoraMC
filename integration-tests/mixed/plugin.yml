@@ -1,0 +1,7 @@
+name: MCProbe
+version: '1.0'
+api-version: '26.3'
+main: org.mcserver.test.MixedProbe
+commands:
+  mcprobe:
+    description: Isolated mixed storage test only

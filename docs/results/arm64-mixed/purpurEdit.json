@@ -1,0 +1,136 @@
+{
+  "sha256": {
+    "server": "7de4b76859d6611764c250833d5f658166f8a756440c01a27904d2400cf7a1d3",
+    "probe": "e789d3fd70cfd7f2054ac13cc3fd96926796f02269d1afe9225d68ffd17ab12b",
+    "seed": "8f7956113d0d45e860847a2894f9dd0d14b5e175be6bae6e3f8b305a138b5d37",
+    "agent": "53fbf79759805bc3347a53a9eb1ad8f83e9a6f78d8ea8513b40c397ad85947e9"
+  },
+  "samples": 67,
+  "firstNs": 2672154102,
+  "lastNs": 5134879277,
+  "callers": {
+    "org.bukkit.craftbukkit.block.CraftBlock.setType": 67
+  },
+  "methods": [
+    [
+      "org.mcserver.test.MixedProbe.edits",
+      67
+    ],
+    [
+      "org.bukkit.craftbukkit.block.CraftBlock.setType",
+      67
+    ],
+    [
+      "org.bukkit.craftbukkit.CraftServer.createBlockData",
+      66
+    ],
+    [
+      "org.bukkit.craftbukkit.block.data.CraftBlockData.<clinit>",
+      66
+    ],
+    [
+      "org.bukkit.Bukkit.createBlockData",
+      66
+    ],
+    [
+      "org.bukkit.Material.createBlockData",
+      66
+    ],
+    [
+      "java.lang.Iterable.forEach",
+      48
+    ],
+    [
+      "org.bukkit.craftbukkit.block.data.CraftBlockData.reloadCache",
+      45
+    ],
+    [
+      "org.bukkit.craftbukkit.block.data.CraftBlockData.lambda$reloadCache$0",
+      45
+    ],
+    [
+      "org.bukkit.craftbukkit.block.data.CraftBlockData.getAsString",
+      20
+    ],
+    [
+      "net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase.asBlockData",
+      18
+    ],
+    [
+      "java.lang.ClassLoader.loadClass",
+      13
+    ],
+    [
+      "org.bukkit.craftbukkit.block.data.CraftBlockData.toString",
+      13
+    ],
+    [
+      "java.net.URLClassLoader.findClass",
+      11
+    ],
+    [
+      "java.net.URLClassLoader.defineClass",
+      11
+    ],
+    [
+      "org.bukkit.craftbukkit.block.data.CraftBlockData.createData",
+      11
+    ],
+    [
+      "java.lang.ClassLoader.defineClass",
+      9
+    ],
+    [
+      "java.security.SecureClassLoader.defineClass",
+      9
+    ],
+    [
+      "java.lang.ClassLoader.defineClass1",
+      9
+    ],
+    [
+      "net.minecraft.world.level.block.state.StateHolder.getValues",
+      9
+    ],
+    [
+      "java.util.stream.AbstractPipeline.evaluate",
+      8
+    ],
+    [
+      "java.util.stream.AbstractPipeline.wrapAndCopyInto",
+      7
+    ],
+    [
+      "java.util.stream.ReferencePipeline$3$1.accept",
+      7
+    ],
+    [
+      "it.unimi.dsi.fastutil.objects.ReferenceArrayList$Spliterator.forEachRemaining",
+      7
+    ],
+    [
+      "java.util.stream.AbstractPipeline.copyInto",
+      7
+    ],
+    [
+      "java.util.stream.ReferencePipeline.collect",
+      6
+    ],
+    [
+      "java.util.stream.ReduceOps$ReduceOp.evaluateSequential",
+      6
+    ],
+    [
+      "org.bukkit.craftbukkit.block.data.CraftBlockData.clone",
+      6
+    ],
+    [
+      "java.lang.Object.clone",
+      6
+    ],
+    [
+      "java.lang.Object.getClass",
+      6
+    ]
+  ]
+}

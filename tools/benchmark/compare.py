@@ -87,9 +87,14 @@ def activation_verdict(samples: dict[str, list[dict]]) -> dict:
             'automaticEnable': False}
 
 
-def validate_seed(seed: Path, *, require_native: bool = True) -> None:
-    required = ['plugins/MCProbe.jar', 'cache/mojang_26.3.jar', 'world/level.dat',
+def validate_seed(seed: Path, *, require_native: bool = True, new_world: bool = False) -> None:
+    required = ['plugins/MCProbe.jar', 'cache/mojang_26.3.jar',
                 'server.properties', 'eula.txt', 'whitelist.json', 'mcserver.yml']
+    if new_world:
+        if (seed / 'world').exists():
+            raise ValueError('expected uninitialized seed')
+    else:
+        required.append('world/level.dat')
     if require_native:
         required.append('libmc_native.so')
     missing = [p for p in required if not (seed / p).is_file()]
@@ -118,10 +123,22 @@ class Server:
     def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False, workers: int | None = None,
                  adaptive: bool = False, tick_budget: bool = False, chunk_saves: str | None = None,
                  queue_policy: str | None = None, flush_agent: Path | None = None,
-                 ticket_policy: str | None = None, world_flush: str | None = None):
+                 ticket_policy: str | None = None, world_flush: str | None = None,
+                 mixed: str | None = None, queue_agent: Path | None = None, env=None):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
+        if mixed is not None or queue_agent is not None:
+            if (mixed not in ('purpur', 'default', 'parallel') or mode != 'OFF' or workers != 1
+                    or queue_agent is None or not queue_agent.is_file() or flush_agent or stages
+                    or adaptive or tick_budget or chunk_saves or queue_policy or ticket_policy or world_flush):
+                raise ValueError('expected isolated mixed storage mode')
+            path = queue_agent.resolve()
+            if '=' in str(path) or os.pathsep in str(path):
+                raise ValueError('expected a plain queue agent path')
+            args.extend([f'-Xbootclasspath/a:{path}', f'-javaagent:{path}'])
+            if mixed == 'parallel':
+                args.append('-Darmoramc.parallelWorldFlush=true')
         if flush_agent is not None:
             path = flush_agent.resolve(strict=True)
             if stages or mode != 'DEFAULT' or queue_policy != 'default' or '=' in str(path) or os.pathsep in str(path):
@@ -166,7 +183,7 @@ class Server:
             args.append('-Darmoramc.disableUniformReadout=' + ('true' if mode == 'GENERAL' else 'false'))
             args.append('-Darmoramc.signalRegionFlush=' + ('true' if mode == 'SIGNAL' else 'false'))
         args += ['-jar', str(jar.resolve()), '--nogui']
-        self.proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
                                      bufsize=1)
         self.lines: Queue[str | None] = Queue()

@@ -546,6 +546,59 @@ The `overlap` counter counts submissions where the new future and at least one p
 
 After measurement MCProbe issues a separate flush from a scheduled main-thread task. Its world save listener stores a distinct marker in each world's persistent data. The runner captures those files before shutdown. Both a normal restart and a fresh seed with the captured files and region must recover all three markers and 98,688 block positions. Compare event order across modes and retain outliers when reviewing the aggregate results.
 
+### Compare concurrent chunk reads and forced saves
+
+Use a private Linux network namespace with only loopback, virtual or physical ext4, Java 25 and Python 3.11 or newer. Use a new scratch directory for each series. Grant write access only to that directory. These commands create an offline synthetic world with a dedicated version of MCProbe. Never install this plugin or the timing agent on a live server.
+
+Set `PURPUR` to the absolute path of the pinned #2662 JAR, `ARMORA` to the Paperclip JAR with patch 0031 and `CACHE` to a directory containing the corresponding Minecraft cache. Set `SCRATCH` to an existing empty private directory. Run from the checkout after accepting the Minecraft EULA. Use one CPU of quota, idle CPU and I/O priority, a 3 GB cgroup limit and zero swap. Run one JVM at a time.
+
+```bash
+set -eu
+repo=$PWD
+out=$(mktemp -d "$SCRATCH/mixed.XXXXXXXX")
+export TMPDIR="$out" PYTHONDONTWRITEBYTECODE=1
+mkdir -p "$out/seed/plugins" "$out/seed/cache" "$out/agent" "$out/plugin"
+cp integration-tests/server.properties deployment/mcserver.yml "$out/seed/"
+cp "$CACHE/mojang_26.3.jar" "$out/seed/cache/"
+printf 'eula=true\n' >"$out/seed/eula.txt"
+printf '[]' >"$out/seed/whitelist.json"
+(
+  cd "$out"
+  cp -r seed/cache .
+  java -Dpaperclip.patchonly=true -jar "$PURPUR"
+  cp=$(find versions libraries -name '*.jar' | tr '\n' :)
+  javac -proc:none -cp "$cp" -d plugin "$repo/integration-tests/mixed/MixedProbe.java"
+  jar cf seed/plugins/MCProbe.jar -C plugin . -C "$repo/integration-tests/mixed" plugin.yml
+)
+javac -d "$out/agent" tools/benchmark/queue-agent/QueueAgent.java
+jar cfm "$out/queue.jar" tools/benchmark/queue-agent/MANIFEST.MF -C "$out/agent" .
+python3 tools/benchmark/mixed.py prepare "$out/seed" "$PURPUR"
+runs=(purpur1 default1 parallel1 parallel2 purpur2 default2 default3 parallel3 purpur3)
+reports=()
+for name in "${runs[@]}"; do
+  python3 tools/benchmark/mixed.py run "$out/seed" "$PURPUR" "$ARMORA" \
+    "$out/queue.jar" "$name" "$out/$name.json"
+  reports+=("$out/$name.json")
+done
+python3 tools/benchmark/mixed_summary.py "${reports[@]}"
+```
+
+Preparation stamps 480 flat-world chunks on Purpur and creates a separate region for edits. Each JVM pins 16 edit chunks, performs a setup flush and waits 60 ticks. Every ten ticks the probe edits one new position per pinned chunk, requests a pre-existing chunk on tick five and requests another immediately before the tick ten flush. Generation is disabled for both requests. Already loaded chunks, missing markers, a different event order or incomplete callbacks invalidate the run.
+
+Each JSON row contains the two callback latencies, the save duration, the ten tick durations and saved-data worker counters in the declared column order. The agent wraps the existing `SavedDataStorage` executor submissions. Queue age spans submission to worker entry. Worker time spans the task body, including any I/O and scheduling delays. The final worker timestamp is relative to dispatch. These times can overlap. The runner rejects any measured task completing after command return. It collects JVM I/O counters from Linux around the workload, including the warmup and probe logging. Report write bytes and cancelled writes separately. Cached reads may generate very little device traffic.
+
+After the last callback the runner captures the edited region and all three world plugin-data files before stopping the JVM. It restores them onto a fresh seed with the same server JAR, default flags and no agent, then verifies 3,840 distinct edits and three final markers. The primary metrics retain every tick and include callback drain time in throughput. The secondary `after120` view removes the first 120 ticks of each run for diagnosis only. Compare all three rounds and inspect outliers before drawing conclusions.
+
+For a separate first-edit diagnostic, use the same seed in two new JVMs. The sampler starts after the setup flush, checks the server thread about every 5 ms for seven seconds and retains method names only while the probe is editing blocks. These short runs exclude the queue agent and stop after the tenth measured save. Keep them outside the timing series.
+
+```bash
+mkdir "$out/first"
+javac -d "$out/first" tools/benchmark/first-edit/FirstEdit.java
+jar cfm "$out/first.jar" tools/benchmark/first-edit/MANIFEST.MF -C "$out/first" .
+python3 tools/benchmark/first_edit.py "$out/seed" "$ARMORA" "$out/first.jar" "$out/armoraEdit.json"
+python3 tools/benchmark/first_edit.py "$out/seed" "$PURPUR" "$out/first.jar" "$out/purpurEdit.json"
+```
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

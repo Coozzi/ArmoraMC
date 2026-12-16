@@ -51,6 +51,16 @@ jobs:
             integration-tests/native/RegionFlushChecks.java
           java -cp .armora-flush-classes org.mcserver.acceleration.RegionFlushChecks
 
+      - name: Check saved-data queue timing agent
+        run: |
+          mkdir -p .armora-mixed
+          javac -d .armora-mixed/agent tools/benchmark/queue-agent/QueueAgent.java
+          javac -d .armora-mixed/check integration-tests/mixed/SavedDataStorage.java
+          jar cfm .armora-mixed/queue.jar tools/benchmark/queue-agent/MANIFEST.MF -C .armora-mixed/agent .
+          cd .armora-mixed
+          java -Xbootclasspath/a:queue.jar -javaagent:queue.jar -cp check net.minecraft.world.level.storage.SavedDataStorage
+          test "$(wc -l < write-times.txt)" = 2
+
       - name: Check forced world flush completion
         run: |
           mkdir -p .armora-world-classes

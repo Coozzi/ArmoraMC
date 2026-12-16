@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [mixed ARM64 read and save comparison](arm64-mixed.md) completed 21,600 ticks on KVM. Parallel world flushes cut over-budget ticks from 102 to 65 versus default ArmoraMC. Save p99 rose 18.45% and concurrent read p99 rose 6.37%. All nine pre-shutdown recovery checks passed. The feature remains opt-in.
+
 The [ARM64 forced world save comparison](arm64-world-flush.md) reduced total command time by 17.74% and median tick p99 by 14.38% across three KVM pairs. Ticks over 50 ms fell from three to two. All 12 block and plugin-data recovery checks passed. The worst tick increased in two individual pairs, and the feature stays opt-in pending physical hardware and plugin tests.
 
 The [ARM64 ticket write experiment](arm64-ticket-writes.md) skipped 1,080 identical writes in three trials. A 554.30 ms tick in the third trial and a 5.71% increase in total forced save time warrant further investigation. Forced chunk persistence, synthetic portal expiry and all 14 block recovery checks passed. The feature remains off by default.
