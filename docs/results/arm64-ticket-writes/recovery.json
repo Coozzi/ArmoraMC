@@ -1,0 +1,43 @@
+{
+  "schema": "armoramc.ticket-recovery.v1",
+  "sha256": {
+    "server": "478755f52e29baf1fd40331d387005d21dd40df9357ff9b6063e7941ad9361dc",
+    "probe": "fefe2d3569f18657cd4033615a1e5556fa729380ccff6c2a7f796bc25d5a766b",
+    "seed": "ad00df9c9af88edcb919b98b7e6cdd6fd48aeb4e781a54acd02351efd50fad95"
+  },
+  "counters": [
+    {
+      "identical": 5,
+      "skipped": 5,
+      "written": 4,
+      "failed": 0,
+      "compareNs": 1774204,
+      "writeNs": 19923004
+    },
+    {
+      "identical": 6,
+      "skipped": 6,
+      "written": 3,
+      "failed": 0,
+      "compareNs": 2057125,
+      "writeNs": 10487103
+    }
+  ],
+  "snapshots": {
+    "empty": {
+      "overworld": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc",
+      "the_nether": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc",
+      "the_end": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc"
+    },
+    "forced": {
+      "overworld": "64bdac7e28deb86f3dfd90412410d337ac19c4ce8e9b627983402234b1b7cb99",
+      "the_nether": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc",
+      "the_end": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc"
+    },
+    "removed": {
+      "overworld": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc",
+      "the_nether": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc",
+      "the_end": "36656630921f70e010eb05f2300473144a420af9dc3bb600ab2797990102a0bc"
+    }
+  }
+}

@@ -29,7 +29,9 @@ CHECKPOINTS = {'control': (6000, 24), 'spread': (5, 4)}
 BATCH_POLICIES = ('observe', 'batch')
 QUEUE_POLICIES = ('default', 'queue')
 COMPRESSION_POLICIES = ('default', 'fast', 'queue')
-POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES, *COMPRESSION_POLICIES)
+TICKET_POLICIES = ('ticket-control', 'ticket-skip')
+TICKET_MODES = (*TICKET_POLICIES, 'ticket-observe')
+POLICIES = ('fixed', 'adaptive', 'tick', *BATCH_POLICIES, *COMPRESSION_POLICIES, *TICKET_MODES)
 CODECS = {'deflate': 2, 'none': 3, 'lz4': 4}
 LEVELS = ('off', 'zstd:1', 'zstd:3', 'zstd:-1', 'zstd:-2', 'zstd:-3')
 PROBE_REGION = Path('dimensions/minecraft/overworld/region/r.50.50.mca')
@@ -145,8 +147,23 @@ def batch_counts(before, after, policy):
     return counts
 
 
+def ticket_counts(before, after, mode, minimum=1):
+    keys = ('identical', 'skipped', 'written', 'failed', 'compareNs', 'writeNs')
+    c = counter_deltas(before, after, mode, keys)
+    if (c['failed'] or c['written'] + c['skipped'] < minimum
+            or c['identical'] > c['written'] + c['skipped']
+            or c['skipped'] != (c['identical'] if mode == 'skip' else 0)
+            or (mode == 'control' and (c['identical'] or c['compareNs']))
+            or (mode != 'control' and not (c['identical'] and c['compareNs']))
+            or (c['written'] > 0) != (c['writeNs'] > 0)):
+        raise ValueError('invalid ticket write counters')
+    return c
+
+
 def autosave_counts(sample, policy):
     before, after = sample['autosave']
+    if policy in TICKET_MODES:
+        return ticket_counts(before, after, policy.removeprefix('ticket-'), 36 * len(sample['windows']))
     if policy in COMPRESSION_POLICIES:
         return queue_counts(before, after, policy)
     if policy in BATCH_POLICIES:
@@ -183,6 +200,8 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
         flush_agent=None):
     if flush_agent is not None and (not ext4 or autosave != 'default'):
         raise ValueError('flush tracing requires the ext4 default control')
+    if autosave in TICKET_MODES and (not ext4 or codec != 'deflate'):
+        raise ValueError('ticket comparisons require the ext4 deflate control')
     if codec not in CODECS or level not in LEVELS or type(windows) is not int:
         raise ValueError('invalid trial settings')
     if (trace and (windows != 0 or codec != 'deflate')) or (not trace and not 2 <= windows <= 100):
@@ -229,6 +248,7 @@ def run(seed, jar, fixture, codec, level, windows, *, trace=False, checkpoint=No
                             adaptive=autosave == 'adaptive', tick_budget=autosave == 'tick',
                             chunk_saves=autosave if autosave in BATCH_POLICIES else None,
                             queue_policy=autosave if autosave in COMPRESSION_POLICIES else None,
+                            ticket_policy=autosave.removeprefix('ticket-') if autosave in TICKET_MODES else None,
                             flush_agent=flush_agent)
     try:
         sample = worker_soak.record(server, 1, windows, fast=fast, checkpoint=settings,

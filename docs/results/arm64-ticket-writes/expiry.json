@@ -1,0 +1,21 @@
+{
+  "schema": "armoramc.ticket-expiry.v1",
+  "sha256": {
+    "server": "478755f52e29baf1fd40331d387005d21dd40df9357ff9b6063e7941ad9361dc",
+    "probe": "fefe2d3569f18657cd4033615a1e5556fa729380ccff6c2a7f796bc25d5a766b",
+    "seed": "ad00df9c9af88edcb919b98b7e6cdd6fd48aeb4e781a54acd02351efd50fad95"
+  },
+  "remaining": [
+    295,
+    273
+  ],
+  "counters": {
+    "identical": 16,
+    "skipped": 16,
+    "written": 11,
+    "failed": 0,
+    "compareNs": 8649339,
+    "writeNs": 36926935
+  },
+  "expired": true
+}

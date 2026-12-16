@@ -117,7 +117,8 @@ def validate_seed(seed: Path, *, require_native: bool = True) -> None:
 class Server:
     def __init__(self, jar: Path, cwd: Path, mode: str, *, stages: bool = False, workers: int | None = None,
                  adaptive: bool = False, tick_budget: bool = False, chunk_saves: str | None = None,
-                 queue_policy: str | None = None, flush_agent: Path | None = None):
+                 queue_policy: str | None = None, flush_agent: Path | None = None,
+                 ticket_policy: str | None = None):
         args = ['java', '-Duser.language=en', '-Duser.country=US', '-Dterminal.jline=false',
                 '-Dterminal.ansi=false', '-Xms512M', '-Xmx2150M', '-XX:ActiveProcessorCount=1',
                 '--enable-native-access=ALL-UNNAMED']
@@ -128,9 +129,13 @@ class Server:
             args.extend([f'-Xbootclasspath/a:{path}', f'-javaagent:{path}'])
         if stages:
             args.append('-Darmoramc.profileSaveStages=true')
-        if (sum((adaptive, tick_budget, chunk_saves is not None, queue_policy is not None)) > 1
+        if (sum((adaptive, tick_budget, chunk_saves is not None, queue_policy is not None, ticket_policy is not None)) > 1
                 or chunk_saves not in (None, 'observe', 'batch')):
             raise ValueError('choose one autosave policy')
+        if ticket_policy is not None:
+            if ticket_policy not in ('control', 'observe', 'skip') or mode != 'DEFAULT' or stages:
+                raise ValueError('invalid ticket write comparison')
+            args.extend(['-Darmoramc.trackTicketWrites=true', '-Darmoramc.ticketWrites=' + ticket_policy])
         if queue_policy is not None:
             required_mode = 'FAST' if queue_policy == 'fast' else 'DEFAULT'
             if queue_policy not in ('default', 'fast', 'queue') or mode != required_mode or stages:

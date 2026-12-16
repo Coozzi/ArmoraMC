@@ -51,6 +51,18 @@ jobs:
             integration-tests/native/RegionFlushChecks.java
           java -cp .armora-flush-classes org.mcserver.acceleration.RegionFlushChecks
 
+      - name: Check chunk ticket comparisons and failed writes
+        run: |
+          mkdir -p .armora-ticket-classes
+          javac -d .armora-ticket-classes \
+            purpur-server/src/main/java/org/mcserver/acceleration/TicketWrites.java \
+            integration-tests/native/TicketWriteChecks.java
+          java -cp .armora-ticket-classes org.mcserver.acceleration.TicketWriteChecks control
+          for mode in control observe skip; do
+            java -Darmoramc.trackTicketWrites=true -Darmoramc.ticketWrites="$mode" \
+              -cp .armora-ticket-classes org.mcserver.acceleration.TicketWriteChecks "$mode"
+          done
+
       - name: Check save stage events and DEFLATE output
         run: |
           mkdir -p .armora-stage-classes

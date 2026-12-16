@@ -232,6 +232,43 @@ class MountedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'choose one'):
             storage.compare.Server(None, None, 'DEFAULT', adaptive=True, tick_budget=True)
 
+    def ticket_report(self, mode):
+        report = self.fixed_report()
+        report['schema'] = storage.EXT4_AUTOSAVE_SCHEMA
+        first = mode + ' identical=1 skipped=0 written=3 failed=0 compareNs=1 writeNs=25'
+        matched = 0 if mode == 'control' else 108
+        skipped = matched if mode == 'skip' else 0
+        last = (f'{mode} identical={1 + matched} skipped={skipped} written={111 - skipped} failed=0 '
+                f'compareNs={1 + matched} writeNs={25 if skipped else 500}')
+        report['sample'].update(policy='ticket-' + mode, autosave=[first, last])
+        return report
+
+    def test_ticket_comparison_separates_observation_and_skips(self):
+        a, b, o = [self.ticket_report(m) for m in ('control', 'skip', 'observe')]
+        trial = mounted_summary.summarize([a, o], autosave=True)
+        self.assertEqual(trial['runs'][1]['counters']['written'], 108)
+        summary = mounted_summary.autosave_rounds([a, b, b, a, a, b], tickets=True)
+        self.assertEqual(summary['medians']['ticket-skip']['counters']['skipped'], 108)
+        self.assertFalse(summary['automaticEnable'])
+        for bad in ([a, o, o, a, a, o], [a, b] * 3, [a, b, b, a]):
+            with self.assertRaises(ValueError):
+                mounted_summary.autosave_rounds(bad, tickets=True)
+        with self.assertRaises(ValueError):
+            storage.compare.Server(None, None, 'DEFAULT', queue_policy='default', ticket_policy='skip')
+        with self.assertRaises(ValueError):
+            storage.run(None, None, None, 'lz4', 'off', 3, checkpoint='spread', ext4=True, autosave='ticket-skip')
+
+    def test_ticket_comparison_rejects_missing_or_failed_writes(self):
+        a = self.ticket_report('control')
+        for old, new in (('failed=0', 'failed=1'), ('skipped=108', 'skipped=107'),
+                         ('identical=109', 'identical=110'), ('compareNs=109', 'compareNs=1'),
+                         ('skip ', 'observe '), ('writeNs=25', 'writeNs=26')):
+            b = self.ticket_report('skip')
+            lines = b['sample']['autosave']
+            lines[1] = lines[1].replace(old, new)
+            with self.assertRaises(ValueError):
+                mounted_summary.summarize([a, b], autosave=True)
+
     def compression_report(self, mode, sustained=False):
         item = self.fixed_report()
         policy = 'queue' if mode == 'queue' else 'default'

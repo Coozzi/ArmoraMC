@@ -43,9 +43,9 @@ During detailed run 2 a low-priority observer [sampled the private ticket files]
 
 In the pinned server, `ServerChunkCache.tick` normally invokes `TicketStorage.purgeStaleTickets`. This calls the Moonrise ticket manager and unconditionally marks ticket data dirty. `TicketStorage.packTickets` only includes persistent tickets. A tick can therefore trigger new save work even when the persistent set stays unchanged. By contrast, the world clock and Paper's game time can legitimately advance between commands.
 
-## Next experiment
+## Follow-up
 
-Start with an observation-only comparison of serialized ticket contents at each forced save. Count identical snapshots and measure their I/O completion time. Validate forced chunk addition, removal, expiry, dimension changes, write failures and restart before considering deduplication. Keep the explicit flush completion guarantee, world event order and synchronous durability settings. Investigate the level file outlier separately. No server default or persistence behavior changed in these tests.
+The [ticket write experiment](arm64-ticket-writes.md) compared compressed snapshots with existing files, tested forced chunks and expiry, and timed an opt-in implementation. The level file outlier remains a separate investigation.
 
 ## Measurements
 

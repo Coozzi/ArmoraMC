@@ -94,6 +94,9 @@ def summarize(reports, *, checkpoints=False, autosave=False, compression_soak=Fa
                 if config != mounted_storage.CHECKPOINTS['spread'] or any(r.get('mode') == mode for r in rows):
                     raise ValueError('expected different policies with identical spread settings')
                 rows[-1]['counters'] = mounted_storage.autosave_counts(sample, mode)
+                if mode in mounted_storage.TICKET_MODES and (
+                        codec != 'deflate' or schema != mounted_storage.EXT4_AUTOSAVE_SCHEMA):
+                    raise ValueError('invalid ticket comparison settings')
                 if mode in mounted_storage.COMPRESSION_POLICIES:
                     # The reader requires all 16 flags to match in either fixed mode.
                     slots = usage.get('fastSlots', 16 if mode == 'fast' else 0)
@@ -118,7 +121,8 @@ def summarize(reports, *, checkpoints=False, autosave=False, compression_soak=Fa
     elif autosave:
         policies = {row['mode'] for row in rows}
         if policies not in ({'fixed', 'tick'}, {'fixed', 'adaptive'}, set(mounted_storage.BATCH_POLICIES),
-                            set(mounted_storage.QUEUE_POLICIES)):
+                            set(mounted_storage.QUEUE_POLICIES), set(mounted_storage.TICKET_POLICIES),
+                            {'ticket-control', 'ticket-observe'}):
             raise ValueError('missing matching autosave baseline')
     if checkpoints and not autosave and len(rows) != len(mounted_storage.CHECKPOINTS):
         raise ValueError('incomplete checkpoint comparison')
@@ -150,16 +154,18 @@ def soak_metrics(sample, counts):
                 fastStreamPercent=100 * counts['fast'] / counts['streams'])
 
 
-def autosave_rounds(reports, *, batch=False, queue=False):
+def autosave_rounds(reports, *, batch=False, queue=False, tickets=False):
     """Compare independent JVM pairs in the order they ran."""
     if len(reports) < 6 or len(reports) % 2:
         raise ValueError('expected at least three complete autosave pairs')
     runs = []
-    if batch and queue:
+    if sum((batch, queue, tickets)) > 1:
         raise ValueError('choose one comparison')
     modes = mounted_storage.BATCH_POLICIES if batch else ('fixed', 'tick')
     if queue:
         modes = mounted_storage.QUEUE_POLICIES
+    if tickets:
+        modes = mounted_storage.TICKET_POLICIES
     groups = {mode: [] for mode in modes}
     durations = set()
     fields = ('saveMs', 'tickP99Ms', 'maxTickMs', 'ticksOver50ms', 'jvmCpuMs', 'maxSampledHeapMiB')
@@ -177,17 +183,43 @@ def autosave_rounds(reports, *, batch=False, queue=False):
             sample = report['sample']
             metrics = dict(saveNs=sum(w['saveNs'] for w in sample['windows']), tickP99Ns=sample['ticks']['p99Ns'])
             groups[mode].append(dict(round=number, variant=mode, metrics=metrics))
+            if tickets:
+                windows = sample['windows']
+                row['elapsedNs'] = sum(w['elapsedNs'] for w in windows)
+                row['slowWindows'] = [
+                    dict(window=i + 1, maxTickMs=w['tickMaxNs'] / 1e6, tickP99Ms=w['tickP99Ns'] / 1e6,
+                         saveMs=w['saveNs'] / 1e6, gcMs=w['gcMs'] - (windows[i - 1]['gcMs'] if i else 0))
+                    for i, w in enumerate(windows) if w['tickMaxNs'] > 50_000_000
+                ]
+                if not len(row['slowWindows']) <= row['ticksOver50ms'] <= len(row['slowWindows']) * 120:
+                    raise ValueError('over-budget tick count conflicts with window maxima')
             runs.append(dict(row, round=number))
     if len(durations) != 1:
         raise ValueError('mixed trial durations')
     medians = {mode: {k: median(r[k] for r in runs if r['mode'] == mode) for k in fields} for mode in groups}
-    if batch or queue:
+    if batch or queue or tickets:
         for mode in modes:
             rows = [r['counters'] for r in runs if r['mode'] == mode]
             medians[mode]['counters'] = {key: median(row[key] for row in rows) for key in rows[0]}
-    return dict(ticksPerRun=durations.pop(), runs=runs, medians=medians, automaticEnable=False,
+    ticks_per_run = durations.pop()
+    comparison = paired.summarize(groups, *modes)
+    if tickets:
+        # A median can conceal isolated long stalls. Preserve all trials for review.
+        totals = {}
+        for mode in modes:
+            rows = [r for r in runs if r['mode'] == mode]
+            totals[mode] = dict(worstTickMs=max(r['maxTickMs'] for r in rows),
+                                ticksOver50ms=sum(r['ticksOver50ms'] for r in rows),
+                                saveMs=sum(r['saveMs'] for r in rows),
+                                jvmCpuMs=sum(r['jvmCpuMs'] for r in rows),
+                                effectiveTps=len(rows) * ticks_per_run * 1e9 / sum(r['elapsedNs'] for r in rows),
+                                written=sum(r['counters']['written'] for r in rows),
+                                skipped=sum(r['counters']['skipped'] for r in rows))
+        comparison['allRuns'] = totals
+        comparison['worstTickRegressed'] = totals[modes[1]]['worstTickMs'] > totals[modes[0]]['worstTickMs']
+    return dict(ticksPerRun=ticks_per_run, runs=runs, medians=medians, automaticEnable=False,
                 filesystem='ext4' if reports[0]['schema'] == mounted_storage.EXT4_AUTOSAVE_SCHEMA else 'btrfs',
-                comparison=paired.summarize(groups, *modes))
+                comparison=comparison)
 
 
 def codec_rounds(reports):
@@ -227,13 +259,14 @@ if __name__ == '__main__':
     mode.add_argument('--autosave', action='store_true', help='one matching baseline and candidate spread trial')
     mode.add_argument('--batch-rounds', action='store_true', help='at least three alternating observe and batch pairs')
     mode.add_argument('--queue-rounds', action='store_true', help='at least three alternating default and queue pairs')
+    mode.add_argument('--ticket-rounds', action='store_true', help='at least three alternating ticket-control and ticket-skip pairs')
     mode.add_argument('--compression-soak', action='store_true', help='default, fast and queue with 50+ windows each')
     mode.add_argument('--tick-rounds', action='store_true', help='at least three alternating fixed and tick pairs')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
     data = [json.loads(p.read_bytes()) for p in args.reports]
-    if args.tick_rounds or args.batch_rounds or args.queue_rounds:
-        result = autosave_rounds(data, batch=args.batch_rounds, queue=args.queue_rounds)
+    if args.tick_rounds or args.batch_rounds or args.queue_rounds or args.ticket_rounds:
+        result = autosave_rounds(data, batch=args.batch_rounds, queue=args.queue_rounds, tickets=args.ticket_rounds)
     elif args.codec_rounds:
         result = codec_rounds(data)
     else:

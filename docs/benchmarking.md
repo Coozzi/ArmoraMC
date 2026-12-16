@@ -489,6 +489,36 @@ The agent uses the JDK class-file API to bracket invocations in MCProbe and the 
 
 Each phase sums all calls in one command before percentiles are computed. A world phase covers all three worlds. Use `exclusivePercent` to add contributions without counting child calls twice. The initial records from commit `de28cb282` aggregate the work inside `worldData`. The current agent also splits it into scheduling, dirty tag collection, encoding and completion waits. Analyze different agent builds separately. Check the call sites and counts again after upstream changes. These instrumented runs diagnose time distribution and cannot establish a speedup.
 
+### Compare chunk ticket writes
+
+Use patch 0030, JDK 25 and the same disposable ext4 checkpoint seed and isolation limits as the three-policy DEFLATE comparison. Each timing JVM uses the default compression path, one worker and native OFF. Keep the profiler agent out of these runs. Run the observation and recovery checks before comparing the two timing policies. Use a fresh temporary directory on the test filesystem for the recovery JVMs.
+
+```bash
+set -eu
+root=/srv/mcserver-tests
+seed="$root/checkpoint-seed"
+jar=$(realpath purpur-server/build/libs/*-paperclip-*.jar)
+out=$(mktemp -d "$root/tickets.XXXXXXXX")
+export TMPDIR="$out"
+trial() {
+  mkdir -p "$out/$1/world"
+  python3 tools/benchmark/mounted_storage.py "$seed" "$jar" "$out/$1" \
+    --ext4 --codec deflate --level off --windows 10 --checkpoint spread \
+    --autosave "ticket-${1%?}" --output "$out/$1.json"
+}
+trial observe1
+python3 tools/benchmark/ticket_recovery.py "$seed" "$jar" > "$out/recovery.json"
+python3 tools/benchmark/ticket_recovery.py "$seed" "$jar" --expiry > "$out/expiry.json"
+for name in control1 skip1 skip2 control2 control3 skip3; do trial "$name"; done
+python3 tools/benchmark/mounted_summary.py --autosave "$out"/{control1,observe1}.json
+python3 tools/benchmark/mounted_summary.py --ticket-rounds \
+  "$out"/{control1,skip1,skip2,control2,control3,skip3}.json
+```
+
+The benchmark enables `-Darmoramc.trackTicketWrites=true` for all three modes. `control` times writes, `observe` also compares compressed bytes and still writes every snapshot, and `skip` omits only matching writes. Compare worker totals separately from wall time. Counters cover setup and warmup as well as the measured commands. Compare timing pairs in execution order. A separate observation run cannot replace a control or a candidate.
+
+The recovery runner copies only pre-shutdown ticket files into fresh copies of the seed. It queries forced chunk state in all three dimensions after addition and removal. The expiry check derives a temporary Nether portal ticket from one synthetic forced ticket and verifies that its saved countdown decreases and expires. Never use these checks on a live world.
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

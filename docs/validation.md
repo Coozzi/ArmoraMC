@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [ARM64 ticket write experiment](arm64-ticket-writes.md) skipped 1,080 identical writes in three trials. A 554.30 ms tick in the third trial and a 5.71% increase in total forced save time warrant further investigation. Forced chunk persistence, synthetic portal expiry and all 14 block recovery checks passed. The feature remains off by default.
+
 The [ARM64 main-thread profile](arm64-flush-phases.md) found that per-world saved data consumed 59.6% of command time across 360 forced saves. Two more diagnostic runs measured 14.88 and 15.08 ms per command waiting for saved-data writes. All ten block recovery checks passed. These tests used a separate diagnostic agent and leave runtime defaults unchanged.
 
 The [sustained ARM64 compression comparison](arm64-compression-soak.md) measured 6,000 ticks and 600 blocking saves per policy on KVM. Default, forced level 1 and queue pressure recorded 0, 1 and 2 ticks over 50 ms respectively. All six reload checks passed. Forced level 1 reduced CPU time by 11.54% in this run. Both experimental policies remain opt-in.

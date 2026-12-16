@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 16 Dec 2026 19:00:00 +0900
+Subject: [PATCH] Compare persisted chunk tickets before synchronous writes
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 7ebec65..be5ff79 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -244,6 +244,9 @@ public final class ChunkHolderManager {
+         this.tickAutosave == null && Boolean.getBoolean("armoramc.adaptiveAutosave") ? new org.mcserver.acceleration.AdaptiveAutosave() : null;
+
+     public String armora$autosaveStatus() {
++        if (org.mcserver.acceleration.TicketWrites.TRACK) {
++            return org.mcserver.acceleration.TicketWrites.status();
++        }
+         if (org.mcserver.monitoring.SaveQueue.ACTIVE) {
+             return org.mcserver.monitoring.SaveQueue.status();
+         }
+diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
+index 1398fbb..a9afcd2 100644
+--- a/net/minecraft/world/level/storage/SavedDataStorage.java
++++ b/net/minecraft/world/level/storage/SavedDataStorage.java
+@@ -45,6 +45,8 @@ public class SavedDataStorage implements AutoCloseable {
+     private final HolderLookup.Provider registries;
+     private final Path dataFolder;
+     private CompletableFuture<?> pendingWriteFuture = CompletableFuture.completedFuture(null);
++    private final org.mcserver.acceleration.TicketWrites ticketWrites = org.mcserver.acceleration.TicketWrites.ACTIVE
++        ? new org.mcserver.acceleration.TicketWrites() : null;
+     private boolean closed;
+
+     public SavedDataStorage(final Path dataFolder, final DataFixer fixerUpper, final HolderLookup.Provider registries) {
+@@ -207,8 +209,15 @@ public class SavedDataStorage implements AutoCloseable {
+         Path path = this.getDataFile(type.id());
+
+         try {
+-            FileUtil.createDirectoriesSafe(path.getParent());
+-            NbtIo.writeCompressed(tag, path);
++            if (this.ticketWrites != null && type == net.minecraft.world.level.TicketStorage.TYPE) {
++                this.ticketWrites.save(path, tag.sizeInBytes(), out -> NbtIo.writeCompressed(tag, out), () -> {
++                    FileUtil.createDirectoriesSafe(path.getParent());
++                    NbtIo.writeCompressed(tag, path);
++                });
++            } else {
++                FileUtil.createDirectoriesSafe(path.getParent());
++                NbtIo.writeCompressed(tag, path);
++            }
+         } catch (IOException e) {
+             LOGGER.error("Could not save data to {}", path.getFileName(), e);
+         }
