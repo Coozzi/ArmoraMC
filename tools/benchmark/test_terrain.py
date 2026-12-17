@@ -5,6 +5,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
+import priority_summary
 import terrain
 import terrain_summary
 
@@ -38,6 +39,63 @@ class TerrainTests(unittest.TestCase):
         self.assertRaises(ValueError, terrain_summary.summarize, reports[::-1])
         reports[1]['sha256']['probe'] = 'b'*64
         self.assertRaises(ValueError, terrain_summary.summarize, reports)
+
+    def priority_sample(self, name):
+        result = self.sample(name)
+        result['schema'] = terrain.PRIORITY_SCHEMA
+        high = name.startswith('high')
+        status = ('default serializations=1 serializeWaitNs=10 encodes=1 encodeWaitNs=3'
+                  ' busy=1 streams=1 fast=0 flushes=1 drainNs=12')
+        after = status.replace('=1', '=2')
+        for phase in ('generate', 'load'):
+            record = 'TERRAIN_FOLLOW ' + str(high).lower() + ' 21600000000 32000 900 '
+            record += '|'.join([json.dumps([int(high), 7, 12]), status, after, json.dumps([2]*10),
+                                json.dumps([5]*10), json.dumps([1]*239 + [55_000_000])])
+            result[phase]['follow'] = dict(terrain.parse_follow(record), rssBytes=4400, io=result[phase]['io'])
+        return result
+
+    def test_priority_follow_includes_stalls_without_double_counting_cpu(self):
+        reports = [self.priority_sample(n) for n in terrain.PRIORITY_ORDER]
+        summary = priority_summary.summarize(reports)
+        self.assertFalse(summary['automaticEnable'])
+        row = summary['load']['pooled']['high']
+        self.assertEqual((row['totalTicks'], row['totalOver50'], row['followOver50']), (1296, 6, 3))
+        self.assertEqual((row['totalTps'], row['totalCpuSeconds']), (20, 96000/1e9))
+        self.assertEqual((row['promoted'], row['followGenExecuted'], row['serializations']), (3, 9, 3))
+        self.assertRaises(ValueError, priority_summary.summarize, reports[::-1])
+        self.assertRaises(ValueError, terrain_summary.summarize, reports)
+
+    def test_priority_fail_closed(self):
+        for key, value in [('high', False), ('promoted', 0), ('tickNs', [1]*239), ('fullNs', 59_000_000),
+                           ('settled', [3]*9), ('cpuNs', 50), ('elapsedNs', 1)]:
+            with self.subTest(key=key):
+                report = self.priority_sample('high1')
+                report['load']['follow'][key] = value
+                self.assertRaises(ValueError, terrain.validate, report)
+        report = self.priority_sample('normal1')
+        report['generate']['follow']['promoted'] = 1
+        self.assertRaises(ValueError, terrain.validate, report)
+        report['generate']['follow']['promoted'] = 0
+        report['load']['follow']['queue']['fast'] = 1
+        self.assertRaises(ValueError, terrain.validate, report)
+        report['schema'] = terrain.SCHEMA
+        self.assertRaises(ValueError, terrain.validate, report)
+
+    def test_recorded_priority_pairs_include_both_windows(self):
+        root = Path(__file__).resolve().parents[2] / 'docs/results/arm64-flush-priority'
+        reports = [json.loads((root / (name + '.json')).read_bytes()) for name in terrain.PRIORITY_ORDER]
+        summary = priority_summary.summarize(reports)
+        for phase in ('generate', 'load'):
+            modes = summary[phase]['pooled']
+            self.assertEqual(modes['normal']['promoted'], 0)
+            self.assertGreater(modes['high']['promoted'], 0)
+            for row in modes.values():
+                self.assertEqual(row['totalTicks'], row['ticks'] + 720)
+                self.assertEqual(row['totalOver50'], row['over50'] + row['followOver50'])
+                self.assertGreater(row['totalCpuSeconds'], row['cpuSeconds'])
+                self.assertGreater(row['meanPartialMs'], row['meanFinalMs'])
+        reports[1]['sha256']['seed'] = 'f'*64
+        self.assertRaises(ValueError, priority_summary.summarize, reports)
 
     def test_reject_mismatches_and_missing_work(self):
         report = self.sample('reuse1')

@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 17 Dec 2026 14:52:46 +0900
+Subject: [PATCH] Give live flush chunk writes one step of priority when
+ enabled
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index be5ff79..9ae7e6f 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -6,6 +6,7 @@ import ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock;
+ import ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2LongHashTable;
+ import ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable;
+ import ca.spottedleaf.concurrentutil.util.Priority;
++import org.mcserver.acceleration.FlushPriority;
+ import ca.spottedleaf.moonrise.common.PlatformHooks;
+ import ca.spottedleaf.moonrise.common.util.CoordinateUtils;
+ import ca.spottedleaf.moonrise.common.util.TickThread;
+@@ -343,6 +344,7 @@ public final class ChunkHolderManager {
+         long start = System.nanoTime();
+         long lastLog = start;
+         final int flushInterval = 200;
++        final Priority savePriority = FlushPriority.useHigh(flush, shutdown, emergency) ? Priority.HIGH : Priority.NORMAL;
+         int lastFlush = 0;
+
+         int savedChunk = 0;
+@@ -362,7 +364,7 @@ public final class ChunkHolderManager {
+         for (int i = 0, len = holders.size(); i < len; ++i) {
+             final NewChunkHolder holder = holders.get(i);
+             try {
+-                final NewChunkHolder.SaveStat saveStat = holder.save(shutdown);
++                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, savePriority);
+                 if (saveStat != null) {
+                     if (saveStat.savedChunk()) {
+                         ++savedChunk;
+@@ -382,7 +384,9 @@ public final class ChunkHolderManager {
+             }
+             if (flush && (saved - lastFlush) > (flushInterval / 2)) {
+                 lastFlush = saved;
++                final long partialStart = FlushPriority.TRACK ? System.nanoTime() : 0L;
+                 MoonriseRegionFileIO.partialFlush(this.world, flushInterval / 2);
++                if (FlushPriority.TRACK) FlushPriority.drained(partialStart, false);
+             }
+             if (logProgress) {
+                 final long currTime = System.nanoTime();
+@@ -397,8 +401,9 @@ public final class ChunkHolderManager {
+             }
+         }
+         if (flush) {
+-            final long drainStart = org.mcserver.monitoring.SaveQueue.TRACK ? System.nanoTime() : 0L;
++            final long drainStart = org.mcserver.monitoring.SaveQueue.TRACK || FlushPriority.TRACK ? System.nanoTime() : 0L;
+             MoonriseRegionFileIO.flush(this.world);
++            if (FlushPriority.TRACK) FlushPriority.drained(drainStart, true);
+             if (org.mcserver.monitoring.SaveQueue.TRACK) org.mcserver.monitoring.SaveQueue.drained(drainStart);
+             try {
+                 MoonriseRegionFileIO.flushRegionStorages(this.world);
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+index 54d6561..2cb4a64 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -1,6 +1,7 @@
+ package ca.spottedleaf.moonrise.patches.chunk_system.scheduling;
+
+ import org.mcserver.monitoring.SaveStage;
++import org.mcserver.acceleration.FlushPriority;
+ import org.mcserver.monitoring.SaveQueue;
+ import ca.spottedleaf.concurrentutil.completable.CallbackCompletable;
+ import ca.spottedleaf.concurrentutil.completable.Completable;
+@@ -885,7 +886,7 @@ public final class NewChunkHolder {
+
+             final Completable<CompoundTag>[] chunkWrite = new Completable[1];
+             if (!shouldLevelChunkNotSave) {
+-                this.saveChunk(chunk, true, chunkWrite);
++                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL);
+             }
+
+             if (chunk instanceof LevelChunk levelChunk) {
+@@ -1657,6 +1658,10 @@ public final class NewChunkHolder {
+     }
+
+     SaveStat armora$save(final boolean shutdown, final boolean deferChunk) {
++        return this.armora$save(shutdown, deferChunk, Priority.NORMAL);
++    }
++
++    SaveStat armora$save(final boolean shutdown, final boolean deferChunk, final Priority savePriority) {
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
+
+         ChunkAccess chunk = this.getCurrentChunk();
+@@ -1699,7 +1704,7 @@ public final class NewChunkHolder {
+             canSaveChunk = false;
+         }
+         if (canSaveChunk) {
+-            canSaveChunk = this.saveChunk(chunk, false, null);
++            canSaveChunk = this.saveChunk(chunk, false, null, savePriority);
+         }
+         if (canSavePOI) {
+             canSavePOI = this.savePOI(poi, false, null);
+@@ -1722,7 +1727,8 @@ public final class NewChunkHolder {
+         return Boolean.FALSE;
+     });
+
+-    private boolean saveChunk(final ChunkAccess chunk, final boolean unloading, final Completable<CompoundTag>[] chunkSave) {
++    private boolean saveChunk(final ChunkAccess chunk, final boolean unloading, final Completable<CompoundTag>[] chunkSave,
++                              final Priority savePriority) {
+         if (!chunk.isUnsaved()) {
+             return false;
+         }
+@@ -1766,7 +1772,7 @@ public final class NewChunkHolder {
+                 this.chunkDataUnload.toRun().setRunnable(run);
+                 task = this.chunkDataUnload.task();
+             } else {
+-                task = this.scheduler.saveExecutor.createTask(run);
++                task = this.scheduler.saveExecutor.createTask(run, savePriority);
+             }
+
+             SaveStage.queued(serialization);
+@@ -1774,8 +1780,9 @@ public final class NewChunkHolder {
+             task.queue();
+
+             MoonriseRegionFileIO.scheduleSave(
+-                this.world, this.chunkX, this.chunkZ, completable, task, MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, Priority.NORMAL
++                this.world, this.chunkX, this.chunkZ, completable, task, MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, savePriority
+             );
++            if (FlushPriority.TRACK && savePriority == Priority.HIGH) FlushPriority.submitted();
+             if (chunkSave != null) {
+                 chunkSave[0] = completable;
+             }

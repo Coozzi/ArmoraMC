@@ -32,7 +32,12 @@ def metrics(rows):
 
 
 def summarize(reports):
-    if tuple(r['name'] for r in reports) != terrain.ORDER:
+    return compare_pairs(reports, terrain.ORDER, 'base', 'reuse', metrics,
+                         ('over50', 'tickP99Ms', 'maxTickMs', 'chunkP99Ms', 'cpuSeconds'))
+
+
+def compare_pairs(reports, order, control, candidate, measure, lower):
+    if tuple(r['name'] for r in reports) != order:
         raise ValueError('expected three alternating terrain pairs')
     for report in reports:
         terrain.validate(report)
@@ -42,10 +47,9 @@ def summarize(reports):
             raise ValueError('terrain samples differ between runs')
     result = {}
     for phase in ('generate', 'load'):
-        runs = {r['name']: metrics([r[phase]]) for r in reports}
-        pooled = {k: metrics([r[phase] for r in reports if r['name'].startswith(k)]) for k in ('base', 'reuse')}
-        wins = {k: sum(runs['reuse'+i][k] < runs['base'+i][k] for i in '123')
-                for k in ('over50', 'tickP99Ms', 'maxTickMs', 'chunkP99Ms', 'cpuSeconds')}
+        runs = {r['name']: measure([r[phase]]) for r in reports}
+        pooled = {k: measure([r[phase] for r in reports if r['name'].startswith(k)]) for k in (control, candidate)}
+        wins = {k: sum(runs[candidate+i][k] < runs[control+i][k] for i in '123') for k in lower}
         result[phase] = dict(runs=runs, pooled=pooled, pairsLower=wins)
     return dict(result, automaticEnable=False)
 

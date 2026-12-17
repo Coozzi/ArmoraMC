@@ -16,6 +16,48 @@ else:
 
 ORDER = ('base1', 'reuse1', 'reuse2', 'base2', 'base3', 'reuse3')
 SCHEMA = 'armoramc.section-nbt.v1'
+PRIORITY_ORDER = ('normal1', 'high1', 'high2', 'normal2', 'normal3', 'high3')
+PRIORITY_SCHEMA = 'armoramc.flush-priority.v1'
+QUEUE_KEYS = {'serializations', 'serializeWaitNs', 'encodes', 'encodeWaitNs', 'busy',
+              'streams', 'fast', 'flushes', 'drainNs'}
+
+
+def parse_follow(line):
+    header, before, after, returned, settled, ticks = line.split('TERRAIN_FOLLOW ', 1)[1].split('|')
+    mode, elapsed, cpu, heap, counts = header.split(' ', 4)
+    promoted, partial, full = json.loads(counts)
+
+    def status(raw):
+        kind, *pairs = raw.split()
+        fields = dict(pair.split('=') for pair in pairs)
+        if kind != 'default' or fields.keys() != QUEUE_KEYS or len(pairs) != len(fields):
+            raise ValueError('unexpected queue configuration')
+        return {key: int(value) for key, value in fields.items()}
+
+    if mode not in ('true', 'false'):
+        raise ValueError('invalid flush priority')
+    start, end = status(before), status(after)
+    return dict(high=mode == 'true', elapsedNs=int(elapsed), cpuNs=int(cpu), heapBytes=int(heap),
+                promoted=promoted, partialNs=partial, fullNs=full,
+                queue={k: end[k]-v for k, v in start.items()},
+                returned=json.loads(returned), settled=json.loads(settled), tickNs=json.loads(ticks))
+
+
+def validate_follow(row, high):
+    f = row['follow']
+    q = f['queue']
+    counters = [f['promoted'], f['partialNs'], f['fullNs'], *q.values(), *f['returned'], *f['settled']]
+    if (f['high'] is not high or bool(f['promoted']) != high
+            or any(type(n) is not int or n < 0 for n in counters)
+            or not 0 < f['partialNs'] + f['fullNs'] <= row['flushNs']
+            or q.keys() != QUEUE_KEYS or q['fast'] or not q['flushes']
+            or not q['serializations'] or not q['encodes']
+            or len(f['returned']) != 10 or len(f['settled']) != 10
+            or len(f['tickNs']) != 240 or any(type(n) is not int or n <= 0 for n in f['tickNs'])
+            or f['elapsedNs'] <= row['elapsedNs']
+            or any(f[k] < row[k] for k in ('cpuNs', 'heapBytes', 'rssBytes'))
+            or f['io'].keys() != row['io'].keys() or any(f['io'][k] < v for k, v in row['io'].items())):
+        raise ValueError('invalid priority, drain, follow-up or resources')
 
 
 def parse(lines, phase, enabled):
@@ -35,7 +77,7 @@ def parse(lines, phase, enabled):
 
 
 def validate(report):
-    if report['schema'] != SCHEMA or report['name'] not in ORDER:
+    if report['name'] not in {SCHEMA: ORDER, PRIORITY_SCHEMA: PRIORITY_ORDER}.get(report['schema'], ()):
         raise ValueError('unknown terrain trial')
     if set(report['sha256']) != {'probe', 'server', 'seed'} or any(
             not re.fullmatch('[0-9a-f]{64}', h) for h in report['sha256'].values()):
@@ -56,6 +98,8 @@ def validate(report):
             raise ValueError('invalid timings or resources')
         if not enabled and (r['decodeHits'] or r['encodeHits']):
             raise ValueError('control reused palettes')
+        if report['schema'] == PRIORITY_SCHEMA:
+            validate_follow(r, report['name'].startswith('high'))
     if enabled and (not report['generate']['encodeHits'] or not report['load']['decodeHits']):
         raise ValueError('candidate did not exercise both paths')
 
@@ -73,7 +117,7 @@ def wait(server, marker, timeout):
             line = server.wait(marker + r'|MCProbe.*generated an exception', deadline - time.monotonic())
             if marker not in line:
                 raise RuntimeError('terrain probe task failed')
-            return
+            return line
         except RuntimeError:
             # The shared reader treats any ERROR line mentioning MCProbe as a
             # plugin failure. A watchdog stack frame identifies the caller only.
@@ -90,7 +134,8 @@ def wait(server, marker, timeout):
 
 def run(seed, jar, name, output, profile=False):
     compare.validate_seed(seed, require_native=False, new_world=True)
-    if name not in ORDER or output.exists():
+    priority = name in PRIORITY_ORDER
+    if name not in ORDER + PRIORITY_ORDER or output.exists() or (priority and profile):
         raise ValueError('expected a new, named trial')
     enabled = name.startswith('reuse')
     options = os.environ.get('JAVA_TOOL_OPTIONS', '') + ' -Darmoramc.trackSectionNbt=true'
@@ -98,7 +143,11 @@ def run(seed, jar, name, output, profile=False):
         options += ' -Darmoramc.sectionNbt=true'
     if profile:
         options += ' -Darmoramc.profileSaveStages=true'
-    report = dict(name=name, schema=SCHEMA, sha256=worker_matrix.input_hashes(seed, jar))
+    if priority:
+        options += ' -Darmoramc.trackFlushPriority=true -Darmoramc.trackSaveQueue=true'
+        options += ' -Darmoramc.prioritizeFlush=' + str(name.startswith('high')).lower()
+    report = dict(name=name, schema=PRIORITY_SCHEMA if priority else SCHEMA,
+                  sha256=worker_matrix.input_hashes(seed, jar))
     with tempfile.TemporaryDirectory(prefix='terrain-') as tmp:
         fixture = Path(tmp) / 'server'
         shutil.copytree(seed, fixture)
@@ -132,6 +181,12 @@ def run(seed, jar, name, output, profile=False):
                     if captured != region.read_bytes():
                         raise ValueError('region still changing after flush')
                     report['capturedBytes'] = len(captured)
+                if priority:
+                    follow = parse_follow(wait(server, 'TERRAIN_FOLLOW ', 80))
+                    final = mixed.io(pid)
+                    follow.update(io={k: final[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
+                    row['follow'] = follow
+                    validate_follow(row, name.startswith('high'))
                 print(phase, 'complete', row['fingerprint'], flush=True)
             finally:
                 server.stop()
@@ -150,7 +205,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('seed', type=Path)
     parser.add_argument('jar', type=Path)
-    parser.add_argument('name', choices=ORDER)
+    parser.add_argument('name', choices=ORDER + PRIORITY_ORDER)
     parser.add_argument('output', type=Path)
     parser.add_argument('--profile', action='store_true', help='separate JFR diagnostic, excluded from timing pairs')
     run(**vars(parser.parse_args()))

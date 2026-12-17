@@ -28,6 +28,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
     private long peakHeap, begin, cpu;
     private long[] before;
     private SaveTrace trace;
+    private FlushFollow follow;
 
     @Override public void onEnable() {
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -39,6 +40,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
 
     @EventHandler public void tick(ServerTickEndEvent event) {
         if (measuring) ticks[count++] = Math.round(event.getTickDuration() * 1e6);
+        else if (follow != null && !follow.complete()) follow.record(Math.round(event.getTickDuration() * 1e6));
     }
 
     private static Material marker(int i) {
@@ -93,6 +95,14 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
             private long save;
 
             @Override public void run() {
+                if (save != 0 && !measuring) {
+                    peakHeap = Math.max(peakHeap, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
+                    if (follow.complete()) {
+                        getLogger().info(follow.report(System.nanoTime() - begin, os.getProcessCpuTime() - cpu, peakHeap));
+                        cancel();
+                    }
+                    return;
+                }
                 if (save != 0) {
                     measuring = false;
                     long elapsed = System.nanoTime() - begin;
@@ -114,7 +124,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                     getLogger().info("TERRAIN_DONE " + generate + " " + SectionPalettes.ENABLED + " "
                             + elapsed + " " + used + " " + peakHeap + " " + save + " " + (after[0] - before[0])
                             + " " + (after[1] - before[1]) + " " + fingerprint(world));
-                    cancel();
+                    if (follow == null) cancel();
                     return;
                 }
                 if (!measuring) {
@@ -135,11 +145,13 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 }
                 peakHeap = Math.max(peakHeap, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
                 if (complete == COUNT) {
+                    if (Boolean.getBoolean("armoramc.trackFlushPriority")) follow = new FlushFollow(world);
                     if (trace != null) trace.begin();
                     long start = System.nanoTime();
                     if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush"))
                         throw new IllegalStateException("Flush failed");
                     save = System.nanoTime() - start;
+                    if (follow != null) follow.returned();
                     if (trace != null) trace.end(save);
                 } else if (submitted < COUNT && submitted - complete < 4 && count % 2 == 0) {
                     request(world, generate);

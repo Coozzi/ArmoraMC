@@ -601,7 +601,7 @@ python3 tools/benchmark/first_edit.py "$out/seed" "$PURPUR" "$out/first.jar" "$o
 
 ### Compare normal terrain generation and NBT reload
 
-Use the private Linux namespace and CPU, memory and I/O limits of the [mixed test](#compare-concurrent-chunk-reads-and-forced-saves). Set `ARMORA` to the absolute Paperclip path with patch 0033, `CACHE` to the matching cache and `SCRATCH` to an empty private directory. Run from the checkout after accepting the Minecraft EULA. Only use a dedicated test server and synthetic data. Do not install the terrain probe on live worlds.
+Use the private Linux namespace and CPU, memory and I/O limits of the [mixed test](#compare-concurrent-chunk-reads-and-forced-saves). Set `ARMORA` to the absolute Paperclip path with patches through 0034, `CACHE` to the matching cache and `SCRATCH` to an empty private directory. Run from the checkout after accepting the Minecraft EULA. Only use a dedicated test server and synthetic data. Do not install the terrain probe on live worlds.
 
 ```bash
 set -eu
@@ -621,6 +621,7 @@ printf '[]' >"$out/seed/whitelist.json"
   javac -proc:none -cp "$cp" -d classes "$repo/integration-tests/native/SectionPaletteChecks.java"
   java -Darmoramc.trackSectionNbt=true -cp "classes:$cp" org.mcserver.acceleration.SectionPaletteChecks
   javac -proc:none -cp "$cp" -d plugin "$repo/integration-tests/terrain/TerrainProbe.java" \
+    "$repo/integration-tests/terrain/FlushFollow.java" \
     "$repo/integration-tests/plugins/SaveTrace.java"
   jar cf seed/plugins/MCProbe.jar -C plugin . -C "$repo/integration-tests/terrain" plugin.yml
 )
@@ -638,6 +639,23 @@ Use a fresh world for each trial. The runner changes the test fixture's flat pre
 Both arms use one Moonrise worker and `-Darmoramc.trackSectionNbt=true`. Only the candidate adds `-Darmoramc.sectionNbt=true`. The helper is scoped to a single parse or write and separate for blocks and biomes. For reads, a single-entry palette must have the same shallow tag as a previously successful zero-bit decode. Block reads with preset values always call the original codec. For writes, only zero-bit storage with the same value object and a simple prior encoding can hit. Cached tags and containers are private, and each hit returns an independent copy or a fresh singleton container. No native mode is required.
 
 The timing window includes callback drain and the final save. `preFlushMaxMs` and `preFlushOver50` exclude only the final tick. Keep watchdog events and full elapsed time in the primary report. Linux process I/O counters include buffering and filesystem caching. Compare chunk latency, flush time, tick budget and resource cost together.
+
+### Compare live flush priority
+
+Use the [normal terrain fixture](#compare-normal-terrain-generation-and-nbt-reload) through probe packaging. Skip the NBT loops. Run in a clean environment without other experiment flags. Use one CPU, a 3,000,000,000 byte memory limit, no swap and a single Moonrise worker. The runner enables `trackSaveQueue` and `trackFlushPriority` in both modes and sets `-Darmoramc.prioritizeFlush=true` only in high trials. Queue-based compression, section reuse, parallel world flush and native acceleration stay off.
+
+```bash
+reports=()
+for name in normal1 high1 high2 normal2 normal3 high3; do
+  python3 tools/benchmark/terrain.py "$out/seed" "$ARMORA" "$name" "$out/$name.json"
+  reports+=("$out/$name.json")
+done
+python3 tools/benchmark/priority_summary.py "${reports[@]}"
+```
+
+The region capture still precedes shutdown. The probe keeps tickets for another 240 ticks after each command to catch deferred work. The first extra tick includes sampling and logging. Compare the original interval, follow-up and combined window separately. The combined CPU, wall time, sampled heap, process RSS high-water mark and process I/O already include the original interval. The `returned` and `settled` arrays each contain five scheduled/executed pairs for Overworld generation, load, save, compression and region I/O. These independent counters can include other work. They do not certify completion. The original full drain, region force and marker recovery checks remain mandatory.
+
+See the [ARM64 measurements](arm64-flush-priority.md) before interpreting a shorter command as a gameplay improvement. Leave priority off until representative physical ARM64 testing confirms a repeatable benefit.
 
 ### Compare compression under sustained saves
 

@@ -74,6 +74,21 @@ jobs:
             done
           done
 
+      - name: Check live flush eligibility and drain counters
+        run: |
+          mkdir -p .armora-priority-classes
+          javac -d .armora-priority-classes \
+            purpur-server/src/main/java/org/mcserver/acceleration/FlushPriority.java \
+            integration-tests/native/FlushPriorityChecks.java
+          check=org.mcserver.acceleration.FlushPriorityChecks
+          java -cp .armora-priority-classes "$check" false false
+          for enabled in false true; do
+            for track in false true; do
+              java -Darmoramc.prioritizeFlush="$enabled" -Darmoramc.trackFlushPriority="$track" \
+                -cp .armora-priority-classes "$check" "$enabled" "$track"
+            done
+          done
+
       - name: Check chunk ticket comparisons and failed writes
         run: |
           mkdir -p .armora-ticket-classes

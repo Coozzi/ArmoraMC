@@ -2,6 +2,8 @@
 
 ## v0.5.0-alpha development
 
+The [live flush priority comparison](arm64-flush-priority.md) shortened mean forced save time after reload by 10.03% in three ARM64 KVM pairs. All six reloads still triggered the watchdog. Pooled tick p99 during the subsequent 240 ticks per run rose from 27.47 to 68.33 ms. All 576 markers survived. Priority promotion remains off.
+
 The [normal terrain and NBT comparison](arm64-section-nbt.md) recovered all 576 target chunks in six ARM64 KVM trials. Reusing singleton palettes lowered reload request p99 by 4.98% but increased generation request p99 by 8.64%. All six reload flushes triggered watchdog reports. The option remains off. A longer NEON comparison retained the existing kernel.
 
 The [Zig NEON readout experiment](arm64-native-readout.md) observed 13,085 readouts with zero mismatches or fallbacks in an ARM64 SHADOW trial. Sparse and dense microbenchmarks improved while uniform runs regressed. Java remains the default.
