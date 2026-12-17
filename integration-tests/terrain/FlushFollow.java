@@ -17,6 +17,7 @@ final class FlushFollow {
     private long[] atReturn;
     private String after;
     private int count;
+    private long reportNs;
 
     FlushFollow(World world) {
         var scheduler = ((ChunkSystemServerLevel) ((CraftWorld) world).getHandle()).moonrise$getChunkTaskScheduler();
@@ -50,9 +51,14 @@ final class FlushFollow {
         return count == ticks.length;
     }
 
+    void reported(long start) {
+        reportNs = System.nanoTime() - start;
+    }
+
     String report(long elapsed, long cpu, long heap) {
         return "TERRAIN_FOLLOW " + FlushPriority.ENABLED + " " + elapsed + " "
                 + cpu + " " + heap + " " + Arrays.toString(counters) + "|" + before + "|" + after
-                + "|" + Arrays.toString(atReturn) + "|" + Arrays.toString(snapshot()) + "|" + Arrays.toString(ticks);
+                + "|" + Arrays.toString(atReturn) + "|" + Arrays.toString(snapshot()) + "|" + Arrays.toString(ticks)
+                + "|" + FlushPriority.TAPER + "|" + reportNs;
     }
 }

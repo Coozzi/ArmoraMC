@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.LongAdder;
 /** Only a synchronous live-world flush may promote its own new chunk writes. */
 public final class FlushPriority {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.prioritizeFlush");
+    public static final boolean TAPER = ENABLED && Boolean.getBoolean("armoramc.taperFlushPriority");
     public static final boolean TRACK = Boolean.getBoolean("armoramc.trackFlushPriority");
     private static final LongAdder promoted = new LongAdder();
     private static final LongAdder partial = new LongAdder();
@@ -14,6 +15,14 @@ public final class FlushPriority {
 
     public static boolean useHigh(boolean flush, boolean shutdown, boolean emergency) {
         return ENABLED && flush && !shutdown && !emergency;
+    }
+
+    /** Leave the second half of the existing traversal at NORMAL to share workers with terrain.
+     * This is a bound on holder visits, not dirty writes. Never pre-scan or reorder holders.
+     */
+    public static int highLimit(boolean flush, boolean shutdown, boolean emergency, int holders) {
+        if (!useHigh(flush, shutdown, emergency)) return 0;
+        return TAPER ? holders / 2 : holders;
     }
 
     public static void submitted() {

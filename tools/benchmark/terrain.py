@@ -23,7 +23,7 @@ QUEUE_KEYS = {'serializations', 'serializeWaitNs', 'encodes', 'encodeWaitNs', 'b
 
 
 def parse_follow(line):
-    header, before, after, returned, settled, ticks = line.split('TERRAIN_FOLLOW ', 1)[1].split('|')
+    header, before, after, returned, settled, ticks, *details = line.split('TERRAIN_FOLLOW ', 1)[1].split('|')
     mode, elapsed, cpu, heap, counts = header.split(' ', 4)
     promoted, partial, full = json.loads(counts)
 
@@ -37,17 +37,24 @@ def parse_follow(line):
     if mode not in ('true', 'false'):
         raise ValueError('invalid flush priority')
     start, end = status(before), status(after)
-    return dict(high=mode == 'true', elapsedNs=int(elapsed), cpuNs=int(cpu), heapBytes=int(heap),
+    extra = {}
+    if details:
+        taper, report_ns = details
+        if taper not in ('true', 'false'):
+            raise ValueError('invalid taper flag')
+        extra.update(taper=taper == 'true', reportNs=int(report_ns))
+    return dict(**extra, high=mode == 'true', elapsedNs=int(elapsed), cpuNs=int(cpu), heapBytes=int(heap),
                 promoted=promoted, partialNs=partial, fullNs=full,
                 queue={k: end[k]-v for k, v in start.items()},
                 returned=json.loads(returned), settled=json.loads(settled), tickNs=json.loads(ticks))
 
 
-def validate_follow(row, high):
+def validate_follow(row, high, taper=False):
     f = row['follow']
     q = f['queue']
     counters = [f['promoted'], f['partialNs'], f['fullNs'], *q.values(), *f['returned'], *f['settled']]
-    if (f['high'] is not high or bool(f['promoted']) != high
+    if (f['high'] is not high or bool(f['promoted']) != high or f.get('taper', False) is not taper
+            or (taper and f['promoted'] >= q['serializations'])
             or any(type(n) is not int or n < 0 for n in counters)
             or not 0 < f['partialNs'] + f['fullNs'] <= row['flushNs']
             or q.keys() != QUEUE_KEYS or q['fast'] or not q['flushes']
@@ -76,6 +83,18 @@ def parse(lines, phase, enabled):
                 chunkNs=json.loads(latency), tickNs=[n for row in records('TERRAIN_TICKS ') for n in json.loads(row)])
 
 
+def validate_row(r, enabled):
+    if (not 192 <= len(r['tickNs']) <= 6000 or len(r['chunkNs']) != 96
+            or any(type(n) is not int or n <= 0 for n in r['chunkNs'] + r['tickNs'])
+            or not 0 < r['flushNs'] <= r['tickNs'][-1] <= r['elapsedNs']
+            or any(r[k] <= 0 for k in ('cpuNs', 'heapBytes', 'rssBytes'))
+            or set(r['io']) != {'rchar', 'wchar', 'read_bytes', 'write_bytes', 'cancelled_write_bytes'}
+            or min(r['io'].values()) < 0 or min(r['decodeHits'], r['encodeHits']) < 0):
+        raise ValueError('invalid timings or resources')
+    if not enabled and (r['decodeHits'] or r['encodeHits']):
+        raise ValueError('control reused palettes')
+
+
 def validate(report):
     if report['name'] not in {SCHEMA: ORDER, PRIORITY_SCHEMA: PRIORITY_ORDER}.get(report['schema'], ()):
         raise ValueError('unknown terrain trial')
@@ -89,15 +108,7 @@ def validate(report):
         raise ValueError('pre-shutdown sample mismatch or missing region')
     for phase in ('generate', 'load'):
         r = report[phase]
-        if (not 192 <= len(r['tickNs']) <= 6000 or len(r['chunkNs']) != 96
-                or any(type(n) is not int or n <= 0 for n in r['chunkNs'] + r['tickNs'])
-                or not 0 < r['flushNs'] <= r['tickNs'][-1] <= r['elapsedNs']
-                or any(r[k] <= 0 for k in ('cpuNs', 'heapBytes', 'rssBytes'))
-                or set(r['io']) != {'rchar', 'wchar', 'read_bytes', 'write_bytes', 'cancelled_write_bytes'}
-                or min(r['io'].values()) < 0 or min(r['decodeHits'], r['encodeHits']) < 0):
-            raise ValueError('invalid timings or resources')
-        if not enabled and (r['decodeHits'] or r['encodeHits']):
-            raise ValueError('control reused palettes')
+        validate_row(r, enabled)
         if report['schema'] == PRIORITY_SCHEMA:
             validate_follow(r, report['name'].startswith('high'))
     if enabled and (not report['generate']['encodeHits'] or not report['load']['decodeHits']):
@@ -132,6 +143,47 @@ def wait(server, marker, timeout):
             raise
 
 
+def measure(fixture, jar, phase, options, enabled=False, profile=False, high=None, taper=False):
+    region = fixture / 'world' / mixed.REGION
+    captured = None
+    (fixture / 'server.properties').write_text(properties())
+    server = compare.Server(jar, fixture, 'OFF', workers=1, env=dict(os.environ, JAVA_TOOL_OPTIONS=options))
+    try:
+        server.wait(r'Done \(', 300)
+        compare.check_workers(server, 1)
+        offset = len(server.all_lines)
+        pid = server.proc.pid
+        server.command('mcprobe ' + phase)
+        wait(server, 'TERRAIN_START', 60)
+        initial = mixed.io(pid)
+        print(phase, 'ready', flush=True)
+        wait(server, 'TERRAIN_DONE ', 360)
+        after = mixed.io(pid)
+        row = parse(server.all_lines[offset:], phase, enabled)
+        if profile:
+            raw, = (s.split('TERRAIN_TRACE ', 1)[1] for s in server.all_lines[offset:] if 'TERRAIN_TRACE ' in s)
+            trace = json.loads(raw)
+            if (len(trace['saves']) != 1 or trace['saves'][0]['wallNs'] != row['flushNs']
+                    or set(trace['stages']) != {'snapshot', 'serialize', 'encode', 'write'}):
+                raise ValueError('incomplete save trace')
+            row['trace'] = trace
+        row.update(io={k: after[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
+        if phase == 'generate':
+            captured = region.read_bytes()
+            if captured != region.read_bytes():
+                raise ValueError('region still changing after flush')
+        if high is not None:
+            follow = parse_follow(wait(server, 'TERRAIN_FOLLOW ', 80))
+            final = mixed.io(pid)
+            follow.update(io={k: final[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
+            row['follow'] = follow
+            validate_follow(row, high, taper)
+        print(phase, 'complete', row['fingerprint'], flush=True)
+    finally:
+        server.stop()
+    return row, captured
+
+
 def run(seed, jar, name, output, profile=False):
     compare.validate_seed(seed, require_native=False, new_world=True)
     priority = name in PRIORITY_ORDER
@@ -153,45 +205,12 @@ def run(seed, jar, name, output, profile=False):
         shutil.copytree(seed, fixture)
         region = fixture / 'world' / mixed.REGION
         for phase in ('generate', 'load'):
-            (fixture / 'server.properties').write_text(properties())
-            server = compare.Server(jar, fixture, 'OFF', workers=1, env=dict(os.environ, JAVA_TOOL_OPTIONS=options))
-            try:
-                server.wait(r'Done \(', 300)
-                compare.check_workers(server, 1)
-                offset = len(server.all_lines)
-                pid = server.proc.pid
-                server.command('mcprobe ' + phase)
-                wait(server, 'TERRAIN_START', 60)
-                initial = mixed.io(pid)
-                print(phase, 'ready', flush=True)
-                wait(server, 'TERRAIN_DONE ', 360)
-                after = mixed.io(pid)
-                row = parse(server.all_lines[offset:], phase, enabled)
-                if profile:
-                    raw, = (s.split('TERRAIN_TRACE ', 1)[1] for s in server.all_lines[offset:] if 'TERRAIN_TRACE ' in s)
-                    trace = json.loads(raw)
-                    if (len(trace['saves']) != 1 or trace['saves'][0]['wallNs'] != row['flushNs']
-                            or set(trace['stages']) != {'snapshot', 'serialize', 'encode', 'write'}):
-                        raise ValueError('incomplete save trace')
-                    row['trace'] = trace
-                row.update(io={k: after[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
-                report[phase] = row
-                if phase == 'generate':
-                    captured = region.read_bytes()
-                    if captured != region.read_bytes():
-                        raise ValueError('region still changing after flush')
-                    report['capturedBytes'] = len(captured)
-                if priority:
-                    follow = parse_follow(wait(server, 'TERRAIN_FOLLOW ', 80))
-                    final = mixed.io(pid)
-                    follow.update(io={k: final[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
-                    row['follow'] = follow
-                    validate_follow(row, name.startswith('high'))
-                print(phase, 'complete', row['fingerprint'], flush=True)
-            finally:
-                server.stop()
+            high = name.startswith('high') if priority else None
+            row, captured = measure(fixture, jar, phase, options, enabled, profile, high)
+            report[phase] = row
             if phase == 'generate':
                 # Only replace our stopped disposable copy. Retain the neighbouring regions.
+                report['capturedBytes'] = len(captured)
                 region.write_bytes(captured)
     validate(report)
     if profile:

@@ -105,6 +105,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 }
                 if (save != 0) {
                     measuring = false;
+                    long reportStart = System.nanoTime();
                     long elapsed = System.nanoTime() - begin;
                     long used = os.getProcessCpuTime() - cpu;
                     long[] after = SectionPalettes.counters();
@@ -125,6 +126,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                             + elapsed + " " + used + " " + peakHeap + " " + save + " " + (after[0] - before[0])
                             + " " + (after[1] - before[1]) + " " + fingerprint(world));
                     if (follow == null) cancel();
+                    else follow.reported(reportStart);
                     return;
                 }
                 if (!measuring) {

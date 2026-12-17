@@ -7,12 +7,18 @@ public final class FlushPriorityChecks {
     public static void main(String[] args) {
         boolean enabled = Boolean.parseBoolean(args[0]);
         boolean track = Boolean.parseBoolean(args[1]);
-        if (FlushPriority.ENABLED != enabled || FlushPriority.TRACK != track) {
+        boolean taper = enabled && args.length > 2 && Boolean.parseBoolean(args[2]);
+        if (FlushPriority.ENABLED != enabled || FlushPriority.TRACK != track || FlushPriority.TAPER != taper) {
             throw new AssertionError("Wrong flush options");
         }
         for (int mask = 0; mask < 8; mask++) {
             boolean high = FlushPriority.useHigh((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0);
             if (high != (enabled && mask == 1)) throw new AssertionError("Wrong priority for " + mask);
+            for (int size : new int[] {0, 1, 2, 199, 200, 201, Integer.MAX_VALUE}) {
+                int limit = FlushPriority.highLimit((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, size);
+                int expected = high ? (taper ? size / 2 : size) : 0;
+                if (limit != expected) throw new AssertionError("Priority limit " + mask + "/" + size);
+            }
         }
         long[] initial = FlushPriority.counters();
         if (FlushPriority.TRACK) {

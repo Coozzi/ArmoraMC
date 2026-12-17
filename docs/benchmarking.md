@@ -601,7 +601,7 @@ python3 tools/benchmark/first_edit.py "$out/seed" "$PURPUR" "$out/first.jar" "$o
 
 ### Compare normal terrain generation and NBT reload
 
-Use the private Linux namespace and CPU, memory and I/O limits of the [mixed test](#compare-concurrent-chunk-reads-and-forced-saves). Set `ARMORA` to the absolute Paperclip path with patches through 0034, `CACHE` to the matching cache and `SCRATCH` to an empty private directory. Run from the checkout after accepting the Minecraft EULA. Only use a dedicated test server and synthetic data. Do not install the terrain probe on live worlds.
+Use the private Linux namespace and CPU, memory and I/O limits of the [mixed test](#compare-concurrent-chunk-reads-and-forced-saves). Set `ARMORA` to the absolute Paperclip path with patches through 0035, `CACHE` to the matching cache and `SCRATCH` to an empty private directory. Run from the checkout after accepting the Minecraft EULA. Only use a dedicated test server and synthetic data. Do not install the terrain probe on live worlds.
 
 ```bash
 set -eu
@@ -656,6 +656,23 @@ python3 tools/benchmark/priority_summary.py "${reports[@]}"
 The region capture still precedes shutdown. The probe keeps tickets for another 240 ticks after each command to catch deferred work. The first extra tick includes sampling and logging. Compare the original interval, follow-up and combined window separately. The combined CPU, wall time, sampled heap, process RSS high-water mark and process I/O already include the original interval. The `returned` and `settled` arrays each contain five scheduled/executed pairs for Overworld generation, load, save, compression and region I/O. These independent counters can include other work. They do not certify completion. The original full drain, region force and marker recovery checks remain mandatory.
 
 See the [ARM64 measurements](arm64-flush-priority.md) before interpreting a shorter command as a gameplay improvement. Leave priority off until representative physical ARM64 testing confirms a repeatable benefit.
+
+### Replay the same world after a blocking save
+
+Prepare the [normal terrain fixture](#compare-normal-terrain-generation-and-nbt-reload) through probe packaging, then use the [live priority test limits](#compare-live-flush-priority). Use an empty scratch directory on the test filesystem. The first invocation creates a private world image and a capture report. Each subsequent invocation starts a fresh JVM with an independent copy. Keep the reports in execution order.
+
+```bash
+reports=()
+for name in freeze normal1 high1 taper1 high2 taper2 normal2 taper3 normal3 high3; do
+  python3 tools/benchmark/flush_replay.py "$out/seed" "$ARMORA" "$out/frozen" "$name" "$out/$name.json"
+  reports+=("$out/$name.json")
+done
+python3 tools/benchmark/replay_summary.py "${reports[@]}"
+```
+
+The capture restores the target region from the pre-shutdown sample after the generation JVM stops. All reloads must match the full world, region, seed, server and probe hashes as well as the sampled fingerprint. The runner checks that a tapered run exercised both priorities. The capture is excluded from the three pooled results.
+
+Compare `followP99Ms`, `followOver50` and `followMaxMs` over all 240 ticks per run. Also inspect each run, the first 20 ticks, the remaining 220, command duration and the combined window. The first follow-up tick includes reporting. Its measured reporting cost is retained in `reportNs`. The secondary `afterFirstP99Ms` excludes that entire tick for sensitivity analysis only. The [replay report](arm64-flush-replay.md) covers the activation decision.
 
 ### Compare compression under sustained saves
 

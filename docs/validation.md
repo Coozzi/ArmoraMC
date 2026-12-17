@@ -2,6 +2,10 @@
 
 ## v0.5.0-alpha development
 
+The [fixed-world replay](arm64-flush-replay.md) compared three priority policies in nine ARM64 KVM reload JVMs. Limiting promotion to the first half of the holder traversal reduced post-save p99 from 38.41 to 27.44 ms versus full promotion. Normal priority had the lowest pooled post-save p99 at 10.21 ms. All 864 marker checks passed. The two priority switches remain off.
+
+The [gameplay native review](gameplay-native-review.md) identifies section block counting and palette expansion as profiling targets. The local disk census measures possible input shapes only. Player performance remains unverified.
+
 The [live flush priority comparison](arm64-flush-priority.md) shortened mean forced save time after reload by 10.03% in three ARM64 KVM pairs. All six reloads still triggered the watchdog. Pooled tick p99 during the subsequent 240 ticks per run rose from 27.47 to 68.33 ms. All 576 markers survived. Priority promotion remains off.
 
 The [normal terrain and NBT comparison](arm64-section-nbt.md) recovered all 576 target chunks in six ARM64 KVM trials. Reusing singleton palettes lowered reload request p99 by 4.98% but increased generation request p99 by 8.64%. All six reload flushes triggered watchdog reports. The option remains off. A longer NEON comparison retained the existing kernel.

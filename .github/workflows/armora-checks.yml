@@ -84,8 +84,10 @@ jobs:
           java -cp .armora-priority-classes "$check" false false
           for enabled in false true; do
             for track in false true; do
-              java -Darmoramc.prioritizeFlush="$enabled" -Darmoramc.trackFlushPriority="$track" \
-                -cp .armora-priority-classes "$check" "$enabled" "$track"
+              for taper in false true; do
+                java -Darmoramc.prioritizeFlush="$enabled" -Darmoramc.trackFlushPriority="$track" \
+                  -Darmoramc.taperFlushPriority="$taper" -cp .armora-priority-classes "$check" "$enabled" "$track" "$taper"
+              done
             done
           done
 

@@ -24,6 +24,8 @@ A Java-only build does not require Zig. To create the ARM64 Linux package, add Z
 
 ## Boundaries
 
+The [gameplay native review](gameplay-native-review.md) traces the separate paths for chunk loading, block edits, packet writing and movement. Neither experimental save priority switch changes the native ABI.
+
 ```text
 client -> Purpur network -> Bukkit/Paper plugins -> tick and world
                                                       |
