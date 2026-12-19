@@ -154,7 +154,7 @@ def wait(server, marker, timeout):
             raise
 
 
-def measure(fixture, jar, phase, options, enabled=False, profile=False, high=None, taper=False, deferred=False, fast=False, clean=None):
+def measure(fixture, jar, phase, options, enabled=False, profile=False, high=None, taper=False, deferred=False, fast=False, clean=None, observe=None):
     region = fixture / 'world' / mixed.REGION
     captured = None
     (fixture / 'server.properties').write_text(properties())
@@ -209,6 +209,8 @@ def measure(fixture, jar, phase, options, enabled=False, profile=False, high=Non
             captured = region.read_bytes()
             if captured != region.read_bytes():
                 raise ValueError('region still changing after observation')
+        if observe is not None:
+            observe(row, server.all_lines[offset:])
         print(phase, 'complete', row['fingerprint'], flush=True)
     finally:
         server.stop()

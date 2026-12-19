@@ -11,7 +11,7 @@ import net.minecraft.nbt.NbtIo;
 
 /** Fresh JVM. Read the region captured before stop, never the server's final save. */
 public final class TerrainRecovery {
-    private static String marker(CompoundTag root) throws IOException {
+    private static String block(CompoundTag root, int index) throws IOException {
         var sections = root.getListOrEmpty("sections");
         for (int i = 0; i < sections.size(); ++i) {
             CompoundTag section = sections.getCompoundOrEmpty(i);
@@ -25,7 +25,6 @@ public final class TerrainRecovery {
                 int bits = Math.max(4, Integer.SIZE - Integer.numberOfLeadingZeros(palette.size() - 1));
                 int per = 64 / bits;
                 if (words.length != (4096 + per - 1) / per) throw new IOException("Invalid section storage");
-                int index = 5 + 16 * 7; // local Y = 0 at Y=304
                 id = (int)(words[index / per] >>> (index % per * bits)) & ((1 << bits) - 1);
             }
             // The 26.3 codec writes a resource ID directly for singleton states.
@@ -71,7 +70,10 @@ public final class TerrainRecovery {
     }
 
     public static void main(String[] args) throws IOException {
-        boolean load = args[1].equals("load");
+        boolean edits = args[1].equals("edits");
+        boolean load = edits || args[1].equals("load");
+        String[] colors = ("white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue "
+            + "brown green red black").split(" ");
         boolean verifyNeighbors = args.length >= 3 && args[2].equals("--verify-neighbors");
         int[] stats = new int[3]; // fast, bytes, sectors
         int neighbors = 0;
@@ -80,7 +82,16 @@ public final class TerrainRecovery {
                 int x = 1601 + 3 * (i % 10), z = 1601 + 3 * (i / 10);
                 var root = readChunk(region, x, z, true, stats);
                 String expected = ((i & 1) == 0) != load ? "minecraft:granite" : "minecraft:bricks";
-                String actual = marker(root);
+                if (edits) {
+                    for (int zLocal = 0; zLocal < 16; ++zLocal) {
+                        for (int xLocal = 0; xLocal < 16; ++xLocal) {
+                            String want = (zLocal & 1) == 0 ? "minecraft:" + colors[xLocal] + "_concrete" : "minecraft:air";
+                            String got = block(root, 4 * 256 + zLocal * 16 + xLocal);
+                            if (!want.equals(got)) throw new IOException("Edit mismatch " + i + " got " + got);
+                        }
+                    }
+                }
+                String actual = block(root, 5 + 16 * 7);
                 if (!actual.equals(expected)) throw new IOException("Marker mismatch " + i + " got " + actual);
             }
             if (verifyNeighbors) {

@@ -26,6 +26,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
     private static final int COUNT = 96;
     private static final boolean DEFER = Boolean.getBoolean("armoramc.deferTerrainReport");
     private static final boolean TRACK_GROWTH = Boolean.getBoolean("armoramc.trackPaletteGrowth");
+    private static final boolean EDITS = Boolean.getBoolean("armoramc.terrainEdits");
     private final long[] latency = new long[COUNT];
     private final long[] ticks = new long[6000];
     private final Chunk[] chunks = new Chunk[COUNT];
@@ -53,6 +54,17 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
     @EventHandler public void tick(ServerTickEndEvent event) {
         if (measuring) ticks[count++] = Math.round(event.getTickDuration() * 1e6);
         else if (follow != null && !follow.complete()) follow.record(Math.round(event.getTickDuration() * 1e6));
+    }
+
+    private static final class EditPattern {
+        static Material[] materials() {
+            return new Material[] {
+                Material.WHITE_CONCRETE, Material.ORANGE_CONCRETE, Material.MAGENTA_CONCRETE, Material.LIGHT_BLUE_CONCRETE,
+                Material.YELLOW_CONCRETE, Material.LIME_CONCRETE, Material.PINK_CONCRETE, Material.GRAY_CONCRETE,
+                Material.LIGHT_GRAY_CONCRETE, Material.CYAN_CONCRETE, Material.PURPLE_CONCRETE, Material.BLUE_CONCRETE,
+                Material.BROWN_CONCRETE, Material.GREEN_CONCRETE, Material.RED_CONCRETE, Material.BLACK_CONCRETE
+            };
+        }
     }
 
     private static Material marker(int i) {
@@ -105,9 +117,31 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
         busy = true;
         World world = Bukkit.getWorlds().getFirst();
         marker(0).createBlockData();
+        if (EDITS && (generate || !DEFER || !Boolean.getBoolean("armoramc.trackFlushPriority")))
+            throw new IllegalArgumentException("Edit replay needs a deferred load run");
+        Material[] colors = EDITS ? EditPattern.materials() : null;
+        if (EDITS) for (Material type : colors) type.createBlockData();
         new BukkitRunnable() {
             private long save, elapsed, used, primaryHeap;
             private long[] after;
+            private org.mcserver.acceleration.PostFlushBudget budget;
+            private final long[] edits = EDITS ? new long[COUNT] : null;
+            private int edited;
+
+            private void edit(Chunk chunk) {
+                long start = System.nanoTime();
+                for (int z = 0; z < 16; ++z) {
+                    for (int x = 0; x < 16; ++x) {
+                        chunk.getBlock(x, 308, z).setType(colors[x], false);
+                    }
+                }
+                for (int z = 1; z < 16; z += 2) {
+                    for (int x = 0; x < 16; ++x) {
+                        chunk.getBlock(x, 308, z).setType(Material.AIR, false);
+                    }
+                }
+                edits[edited++] = System.nanoTime() - start;
+            }
 
             @Override public void run() {
                 if (save != 0 && !measuring) {
@@ -148,6 +182,12 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                         trace = new SaveTrace();
                         trace.startRecording();
                     }
+                    if (EDITS) {
+                        var level = ((org.bukkit.craftbukkit.CraftWorld) world).getHandle();
+                        budget = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)
+                            level).moonrise$getChunkTaskScheduler().armora$postFlush;
+                        budget.resetMeasurements();
+                    }
                     before = SectionPalettes.counters();
                     cleanBefore = CleanLoadedChunks.TRACK ? CleanLoadedChunks.counters() : null;
                     blockCountBefore = BlockCounting.TRACK ? BlockCounting.counters() : null;
@@ -168,7 +208,12 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                     throw new IllegalStateException("Terrain timeout");
                 }
                 peakHeap = Math.max(peakHeap, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
-                if (complete == COUNT) {
+                // Replay in request order, at most one batch per tick, even if callbacks bunch up.
+                if (EDITS && edited < COUNT && chunks[edited] != null) {
+                    edit(chunks[edited]);
+                    if (edited == COUNT) return; // Keep the last edit out of the blocking flush tick.
+                }
+                if (complete == COUNT && (!EDITS || edited == COUNT)) {
                     if (Boolean.getBoolean("armoramc.trackFlushPriority")) follow = new FlushFollow(world, cleanBefore);
                     if (trace != null) trace.begin();
                     long start = System.nanoTime();
@@ -196,6 +241,11 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 getLogger().info("TERRAIN_DONE " + generate + " " + SectionPalettes.ENABLED + " "
                         + elapsed + " " + used + " " + primaryHeap + " " + save + " " + (after[0] - before[0])
                         + " " + (after[1] - before[1]) + " " + fingerprint(world));
+                if (EDITS) {
+                    getLogger().info("TERRAIN_EDITS " + Arrays.toString(edits) + "|"
+                        + org.mcserver.acceleration.PostFlushBudget.ENABLED + "|"
+                        + Arrays.toString(budget.snapshot()));
+                }
                 if (TRACK_GROWTH) {
                     getLogger().info("TERRAIN_GROWTH eligible=" + (PaletteGrowth.eligibleCalls() - eligibleGrowthBefore)
                         + " native=" + (NativeEngine.INSTANCE.growthCalls() - nativeGrowthBefore)

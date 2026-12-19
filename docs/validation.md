@@ -4,6 +4,8 @@
 
 The next planned GitHub prerelease after [v0.4.0-alpha](releases/v0.4.0-alpha.md) is **v1.0.0-alpha**. Keep intermediate builds and their measurements internal. The `v0.5.0-alpha` development work below contributes to this single public release. Keep download links on the published build until the new package is available.
 
+See the [Stage 4 gameplay screening notes](stage4-screening.md) for the partial KVM results and the rerun protocol.
+
 ### Internal checkpoints
 
 - [x] **Save stalls.** Repeat the [fixed-world replay](arm64-flush-replay.md) with reporting deferred until after the 240 follow-up ticks. Keep the first tick in the results. Investigate the watchdog reports during all nine blocking saves and verify completion and recovery. Completed in the [deferred flush-stall replay](arm64-flush-stalls.md) and [clean-loaded-chunks replay](arm64-flush-clean.md) on ARM64 KVM; switches stay opt-in pending physical ARM64 and multi-player validation.

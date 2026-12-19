@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sat, 19 Dec 2026 19:20:00 +0900
+Subject: [PATCH] Bound ordinary tick-start chunk work after a live flush
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -408,6 +408,9 @@
+             if (org.mcserver.monitoring.SaveQueue.TRACK) org.mcserver.monitoring.SaveQueue.drained(drainStart);
+             try {
+                 MoonriseRegionFileIO.flushRegionStorages(this.world);
++                if (org.mcserver.acceleration.PostFlushBudget.ACTIVE) {
++                    this.taskScheduler.armora$postFlush.afterFlush(shutdown, emergency, System.nanoTime() - start);
++                }
+             } catch (final IOException ex) {
+                 LOGGER.error("Exception when flushing regions in world '" + WorldUtil.getWorldName(this.world) + "'", ex);
+             }
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
+@@ -115,6 +115,8 @@
+     public final BalancedPrioritisedThreadPool.OrderedStreamGroup.Queue saveExecutor;
+
+     private final PrioritisedTaskQueue mainThreadExecutor = new PrioritisedTaskQueue();
++    public final org.mcserver.acceleration.PostFlushBudget armora$postFlush =
++        new org.mcserver.acceleration.PostFlushBudget();
+
+     public final ChunkHolderManager chunkHolderManager;
+
+@@ -336,6 +338,27 @@
+         final long scheduled = this.mainThreadExecutor.getTotalTasksScheduled();
+
+         final long left = scheduled - executed;
++        if (org.mcserver.acceleration.PostFlushBudget.ACTIVE && this.armora$postFlush.beginTick()
++            && this.world.getServer().isRunning()) {
++            final long start = System.nanoTime();
++            long ran = 0L;
++            boolean yielded = false;
++            // Always make progress. Leave the same queue available for mid-tick and
++            // between-tick polls, including the synchronous chunk wait path.
++            while (ran < left && this.mainThreadExecutor.executeTask()) {
++                ++ran;
++                if (ran < left && this.armora$postFlush.overBudget(System.nanoTime() - start)) {
++                    final Priority next = this.mainThreadExecutor.getHighestPriority();
++                    if (next == null) break;
++                    if (!next.isHigherPriority(Priority.NORMAL)) {
++                        yielded = true;
++                        break;
++                    }
++                }
++            }
++            this.armora$postFlush.record(left, ran, yielded, System.nanoTime() - start);
++            return;
++        }
+         // may execute more tasks than expected due to recursion
+         for (long i = 0; i < left && this.mainThreadExecutor.executeTask(); ++i);
+     }
