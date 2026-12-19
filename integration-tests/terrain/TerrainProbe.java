@@ -18,12 +18,14 @@ import org.mcserver.acceleration.BlockCounting;
 import org.mcserver.acceleration.CleanLoadedChunks;
 import org.mcserver.acceleration.DirectSectionDecode;
 import org.mcserver.acceleration.NativeEngine;
+import org.mcserver.acceleration.PaletteGrowth;
 import org.mcserver.acceleration.SectionPalettes;
 
 /** One bounded sequence per JVM on a disposable normal Overworld. */
 public final class TerrainProbe extends JavaPlugin implements Listener {
     private static final int COUNT = 96;
     private static final boolean DEFER = Boolean.getBoolean("armoramc.deferTerrainReport");
+    private static final boolean TRACK_GROWTH = Boolean.getBoolean("armoramc.trackPaletteGrowth");
     private final long[] latency = new long[COUNT];
     private final long[] ticks = new long[6000];
     private final Chunk[] chunks = new Chunk[COUNT];
@@ -36,6 +38,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
     private long[] blockCountBefore;
     private long[] directBefore;
     private long nativeBlockBefore;
+    private long eligibleGrowthBefore, nativeGrowthBefore;
     private SaveTrace trace;
     private FlushFollow follow;
 
@@ -150,6 +153,10 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                     blockCountBefore = BlockCounting.TRACK ? BlockCounting.counters() : null;
                     directBefore = DirectSectionDecode.TRACK ? DirectSectionDecode.counters() : null;
                     nativeBlockBefore = NativeEngine.INSTANCE.blockCountCalls();
+                    if (TRACK_GROWTH) {
+                        eligibleGrowthBefore = PaletteGrowth.eligibleCalls();
+                        nativeGrowthBefore = NativeEngine.INSTANCE.growthCalls();
+                    }
                     cpu = os.getProcessCpuTime();
                     begin = System.nanoTime();
                     measuring = true;
@@ -189,6 +196,11 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 getLogger().info("TERRAIN_DONE " + generate + " " + SectionPalettes.ENABLED + " "
                         + elapsed + " " + used + " " + primaryHeap + " " + save + " " + (after[0] - before[0])
                         + " " + (after[1] - before[1]) + " " + fingerprint(world));
+                if (TRACK_GROWTH) {
+                    getLogger().info("TERRAIN_GROWTH eligible=" + (PaletteGrowth.eligibleCalls() - eligibleGrowthBefore)
+                        + " native=" + (NativeEngine.INSTANCE.growthCalls() - nativeGrowthBefore)
+                        + " " + NativeEngine.INSTANCE.status());
+                }
                 if (BlockCounting.TRACK || DirectSectionDecode.TRACK) {
                     long[] bc = delta(BlockCounting.counters(), blockCountBefore);
                     long[] dd = delta(DirectSectionDecode.counters(), directBefore);

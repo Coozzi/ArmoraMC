@@ -835,3 +835,22 @@ java --enable-native-access=ALL-UNNAMED -cp build/batch \
 Run in three fresh JVMs for the full comparison. The `--quick` option is for correctness checks in CI. Each pair of measurements uses the same 16 sections, copies inputs to native buffers, and allocates and fills Java output arrays. The difference is the number of FFM calls. The benchmark verifies the output against an independent Java reference and checks invalid lengths and guard words.
 
 The separate [native validation procedure](native-abi.md) covers Java, scalar Zig, and NEON for single-section calls. Any failed check or missing performance evidence keeps acceleration OFF. No benchmark enables acceleration in a deployed server.
+
+### Replay block edits that expand four-bit palettes
+
+Use patch `0039`, JDK 25, a freshly built library and the unpacked server classpath from the terrain build. Run in a disposable directory. Extract from a stopped, trusted zlib region copy. The output contains only 256 big-endian packed longs per full four-bit section. Extraction uses the server's actual block codec. The replay substitutes distinct object identities for the original palette to isolate the resize.
+
+```bash
+set -eu
+javac -proc:none -cp "$cp" -d classes "$repo/integration-tests/native/"{NativeBlockCountChecks,PaletteGrowthChecks,PaletteGrowthRegionChecks}.java
+testclass=org.mcserver.acceleration.PaletteGrowthChecks
+java -cp "classes:$cp" "$testclass" extract "$TEST_REGION" patterns.bin
+for mode in SHADOW NATIVE; do
+    java --enable-native-access=ALL-UNNAMED -cp "classes:$cp" org.mcserver.acceleration.PaletteGrowthRegionChecks "$TEST_REGION" "$LIB" "$mode"
+done
+python3 "$repo/tools/benchmark/palette_growth.py" "classes:$cp" "$LIB" patterns.bin growth.json
+```
+
+The runner selects `neon` on ARM64. Pass `--kernel auto` on x86. It checks SHADOW first and rotates three fresh JVMs per candidate. Each JVM checks raw words, palette identity and order, dead entries, duplicate identities, malformed indices, preset handling, publication of a fresh snapshot, reload and 5→6 fallback. Native runs intentionally exhaust the buffer pool once before measuring. For the optional-symbol fallback test, use `java --enable-native-access=ALL-UNNAMED -cp "classes:$cp" "$testclass" fallback "$OLD_ABI_1_LIB" patterns.bin` with a pre-0039 library. Omit the pattern file in a direct Java invocation to use seeded synthetic input.
+
+For server frequency profiling, rebuild the terrain probe and pass `-Darmoramc.trackPaletteGrowth=true` without either optimization. `TERRAIN_GROWTH` reports process-wide eligible resizes and native calls during the probe window. With deferred reporting this includes the post-flush observation window. The existing high-altitude marker workload may exercise no growth. Compare representative building and bulk edits separately. See [palette growth results](palette-growth.md).

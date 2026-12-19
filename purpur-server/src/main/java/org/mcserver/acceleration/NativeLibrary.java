@@ -10,6 +10,7 @@ final class NativeLibrary {
     static final int ABI = 1;
     private final MethodHandle pack;
     private final MethodHandle readout;
+    private final MethodHandle growth;
     private final MethodHandle count4;
     private final NativeBufferPool pool = new NativeBufferPool();
     final String kernel;
@@ -39,6 +40,9 @@ final class NativeLibrary {
         String readSymbol = kernel.equals("scalar") ? "mc_readout_palette4_scalar" : "mc_readout_palette4";
         readout = symbols.find(readSymbol).map(address -> linker.downcallHandle(address,
             FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG))).orElse(null);
+        String growSymbol = kernel.equals("scalar") ? "mc_grow_palette4_scalar" : "mc_grow_palette4";
+        growth = symbols.find(growSymbol).map(address -> linker.downcallHandle(address,
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG))).orElse(null);
         String countSymbol = switch (kernel) {
             case "scalar" -> "mc_count_palette4_scalar";
             case "neon" -> "mc_count_palette4_neon";
@@ -49,6 +53,7 @@ final class NativeLibrary {
     }
 
     boolean hasReadout() { return readout != null; }
+    boolean hasGrowth() { return growth != null; }
     boolean hasBlockCount() { return count4 != null; }
 
     // Reuse the existing 18 KiB pool slot: output (2 KiB) holds private words copy,
@@ -85,6 +90,36 @@ final class NativeLibrary {
 
     // Reuse the packing buffers in reverse. Only the private word copy is overwritten.
     // For a shadow call the Java mapping is ID -> index. A native call returns index -> ID.
+    int grow4(long[] raw, long[] words, int[] order) {
+        if (raw.length != 256 || words.length != 342 || order.length < 16)
+            throw new IllegalArgumentException("Invalid growth buffers");
+        var buffers = pool.borrow();
+        if (buffers == null) return 0;
+        try {
+            var scratch = buffers.output();
+            var result = buffers.input();
+            MemorySegment.copy(raw, 0, scratch, JAVA_LONG, 0, 256);
+            int count;
+            try {
+                count = (int) growth.invokeExact(scratch, 256L, result, 342L);
+            } catch (Throwable failure) {
+                throw propagate(failure);
+            }
+            if (count < 1 || count > 16) throw new IllegalStateException("Invalid growth count " + count);
+            int seen = 0;
+            for (int i = 0; i < count; ++i) {
+                int id = Byte.toUnsignedInt(scratch.get(JAVA_BYTE, i));
+                if (id >= 16 || (seen & (1 << id)) != 0) throw new IllegalStateException("Invalid growth order");
+                seen |= 1 << id;
+                order[i] = id;
+            }
+            MemorySegment.copy(result, JAVA_LONG, 0, words, 0, 342);
+            return count;
+        } finally {
+            pool.release(buffers);
+        }
+    }
+
     int readout4(long[] raw, int[] output, int[] mapping, int javaCount) {
         if (raw.length != 256 || output.length != 4096 || mapping.length < 16)
             throw new IllegalArgumentException("Invalid readout buffers");

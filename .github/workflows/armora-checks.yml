@@ -173,16 +173,21 @@ jobs:
           java --enable-native-access=ALL-UNNAMED -cp .armora-bench-classes \
             org.mcserver.acceleration.BatchBench "$PWD/native/zig-out/lib/libmc_native.so" --quick
 
-      - name: Run standalone 4-bit block count FFM checks
+      - name: Run standalone block count and palette growth FFM checks
         run: |
           mkdir -p .armora-count-classes
           javac -d .armora-count-classes \
             purpur-server/src/main/java/org/mcserver/acceleration/NativeBufferPool.java \
             purpur-server/src/main/java/org/mcserver/acceleration/NativeLibrary.java \
             purpur-server/src/main/java/org/mcserver/acceleration/NativeEngine.java \
+            integration-tests/native/NativeGrowthFfmChecks.java \
             integration-tests/native/NativeCountFfmChecks.java
           java -Darmoramc.nativeBlockCount=true --enable-native-access=ALL-UNNAMED -cp .armora-count-classes \
             org.mcserver.acceleration.NativeCountFfmChecks "$PWD/native/zig-out/lib/libmc_native.so" scalar
+          for kernel in scalar auto; do
+            java -Darmoramc.nativePaletteGrowth=true --enable-native-access=ALL-UNNAMED -cp .armora-count-classes \
+              org.mcserver.acceleration.NativeGrowthFfmChecks "$PWD/native/zig-out/lib/libmc_native.so" "$kernel"
+          done
 
       - uses: actions/setup-python@v6
         with:

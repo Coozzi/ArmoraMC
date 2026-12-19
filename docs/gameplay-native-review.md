@@ -1,6 +1,6 @@
 # Player-facing Zig and ARM NEON candidates
 
-**Profile section block counting first.** Block edits that resize a palette are the next candidate. Both have numeric work covering up to 4,096 entries in one call. Neither has demonstrated a player-facing speedup. The [forced save replay](arm64-flush-replay.md) used no players. The [existing native readout](arm64-native-readout.md) exercised the save codec and had a uniform-run regression. Its timings cannot establish either candidate's performance.
+**Keep gameplay experiments opt-in.** See the [chunk-load trials](arm64-chunk-load.md) and [palette growth replay](palette-growth.md). Both have numeric work covering up to 4,096 entries in one call. Neither has demonstrated a player-facing speedup. The [forced save replay](arm64-flush-replay.md) used no players. The [existing native readout](arm64-native-readout.md) exercised the save codec and had a uniform-run regression. Its timings cannot establish either candidate's performance.
 
 ## 1. Count blocks when terrain loads
 
@@ -21,7 +21,7 @@ java -cp "classes:$cp" org.mcserver.test.PaletteCensus "$TEST_REGION_DIR"/*.mca
 
 `LevelChunkSection.setBlockState` reaches `PalettedContainer.getAndSet`. When adding an ID requires a resize, `PalettedContainer.onResize` calls `Data.copyFrom` at lines 168–185 and 501–520. Singleton storage already uses fill. For a mixed four-to-five-bit transition the loop performs 4,096 reads and writes, mapping palette entries in first-encounter order. This path is separate from the disk codec's `pack()`.
 
-Count real transitions during building and bulk edits before prototyping. Compare a Java remap table against one batched Zig transform over packed words. Reproduce first occurrence order, duplicate handling, unused entries and the 12 five-bit entries per word with zero padding. Test stale indices, negative locations, block and light updates, anti-xray presets and plugin cancellations. Build privately and publish through the existing Java path only after success. Keep preset, global and unsupported layouts on Java initially.
+Patch `0039` compares a Java remap table with one Zig transform over packed words. Count transitions during building and bulk edits before considering activation. Reproduce first occurrence order, duplicate handling, unused entries and the 12 five-bit entries per word with zero padding. Test stale indices, negative locations, block and light updates, anti-xray presets and plugin cancellations. Build privately and publish through the existing Java path only after success. Keep preset, global and unsupported layouts on Java initially.
 
 ## Paths to defer
 

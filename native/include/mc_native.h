@@ -11,6 +11,11 @@ uint32_t mc_native_abi_version(void);
  * Disjoint buffers only. -1 invalid scratch, -2 invalid output. */
 int32_t mc_readout_palette4(uint64_t* scratch, size_t, uint32_t* out, size_t);
 int32_t mc_readout_palette4_scalar(uint64_t* scratch, size_t, uint32_t* out, size_t);
+/* Optional ABI 1 growth. Same scratch, order and error contract as readout.
+ * Writes 342 disjoint 5-bit storage words, 12 entries per word, zero padding.
+ * Caller must resolve distinct palette identities in the returned order. */
+int32_t mc_grow_palette4(uint64_t* scratch, size_t, uint64_t* out, size_t);
+int32_t mc_grow_palette4_scalar(uint64_t* scratch, size_t, uint64_t* out, size_t);
 int32_t mc_pack_palette4(const uint32_t*, size_t, uint64_t*, size_t);
 int32_t mc_pack_palette4_scalar(const uint32_t*, size_t, uint64_t*, size_t);
 int32_t mc_pack_palette4_neon(const uint32_t*, size_t, uint64_t*, size_t);

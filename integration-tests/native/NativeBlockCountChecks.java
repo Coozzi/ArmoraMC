@@ -55,7 +55,7 @@ public final class NativeBlockCountChecks {
     private static Holder<Biome> dummyBiome;
     private static BlockState air;
 
-    private static void initMinecraft() throws Exception {
+    static void initMinecraft() throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         blockStrategy = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
@@ -168,7 +168,7 @@ public final class NativeBlockCountChecks {
         return out.toByteArray();
     }
 
-    private static List<LevelChunkSection> load4BitSections(Path mcaPath) throws Exception {
+    static List<LevelChunkSection> load4BitSections(Path mcaPath) throws Exception {
         byte[] file = Files.readAllBytes(mcaPath);
         Codec<PalettedContainer<BlockState>> blockCodec = PalettedContainer.codecRW(BlockState.CODEC, blockStrategy, air, null);
         PalettedContainer<Holder<Biome>> dummyBiomes = new PalettedContainer<>(dummyBiome, biomeStrategy, null);

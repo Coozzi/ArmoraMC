@@ -27,6 +27,68 @@ export fn mc_readout_palette4_scalar(scratch: ?[*]u64, words: usize, out: ?[*]u3
     return read4(false, scratch, words, out, size);
 }
 
+fn grow4(comptime simd: bool, scratch: ?[*]u64, words: usize, out: ?[*]u64, size: usize) i32 {
+    if (scratch == null or words != 256) return -1;
+    if (out == null or size != 342) return -2;
+    var indices: [4096]u32 = undefined;
+    const count = read4(simd, scratch, words, &indices, indices.len);
+    for (out.?[0..341], 0..) |*word, i| {
+        var bits: u64 = 0;
+        inline for (0..12) |j| bits |= @as(u64, indices[i * 12 + j]) << (5 * j);
+        word.* = bits;
+    }
+    var tail: u64 = 0;
+    inline for (0..4) |j| tail |= @as(u64, indices[4092 + j]) << (5 * j);
+    out.?[341] = tail;
+    return count;
+}
+
+export fn mc_grow_palette4(scratch: ?[*]u64, words: usize, out: ?[*]u64, size: usize) i32 {
+    return grow4(neon, scratch, words, out, size);
+}
+
+export fn mc_grow_palette4_scalar(scratch: ?[*]u64, words: usize, out: ?[*]u64, size: usize) i32 {
+    return grow4(false, scratch, words, out, size);
+}
+
+test "growth preserves first use, sparse IDs and 5-bit word padding" {
+    var src: [256]u64 = undefined;
+    var dst: [342]u64 = undefined;
+    var prng = std.Random.DefaultPrng.init(0x439521);
+    for (0..1000) |trial| {
+        for (&src) |*word| word.* = switch (trial) {
+            0 => 0xffffffffffffffff,
+            1 => 0xeffffffeffffffff,
+            2 => 0x0123456789abcdef,
+            else => prng.random().int(u64),
+        };
+        if (trial == 1) src[255] = 0x0123ffffffffffff;
+        var expected = [_]u64{0} ** 342;
+        var order: [16]u8 = undefined;
+        var n: usize = 0;
+        for (0..4096) |i| {
+            const id: u8 = @truncate((src[i / 16] >> @intCast((i % 16) * 4)) & 15);
+            const mapped = std.mem.indexOfScalar(u8, order[0..n], id) orelse blk: {
+                order[n] = id;
+                n += 1;
+                break :blk n - 1;
+            };
+            expected[i / 12] |= @as(u64, mapped) << @intCast((i % 12) * 5);
+        }
+        inline for (.{ mc_grow_palette4_scalar, mc_grow_palette4 }) |grow| {
+            var scratch = src;
+            @memset(&dst, ~@as(u64, 0));
+            try std.testing.expectEqual(@as(i32, @intCast(n)), grow(&scratch, 256, &dst, 342));
+            try std.testing.expectEqualSlices(u8, order[0..n], std.mem.asBytes(&scratch)[0..n]);
+            try std.testing.expectEqualSlices(u64, &expected, &dst);
+        }
+    }
+    try std.testing.expectEqual(@as(i32, -1), mc_grow_palette4(null, 256, &dst, 342));
+    try std.testing.expectEqual(@as(i32, -1), mc_grow_palette4(&src, 255, &dst, 342));
+    try std.testing.expectEqual(@as(i32, -2), mc_grow_palette4(&src, 256, null, 342));
+    try std.testing.expectEqual(@as(i32, -2), mc_grow_palette4(&src, 256, &dst, 341));
+}
+
 fn checkedCount(
     comptime simd: bool,
     words: ?[*]const u64,

@@ -30,6 +30,14 @@ Patch `0038` adds additive ABI 1 symbols for counting four-bit `SimpleBitStorage
 
 `NativeBufferPool.Buffers` pre-slices `countOut` (`input[0..64)`) and `coordsOut` (`input[64..8256)`) inside the existing 18,432-byte slot, using `output` for the private 2 KiB copy of the packed words. No extra off-heap memory is reserved and per-call heap allocation is zero. `NativeEngine.blockCountCalls()` exposes the count separately so `NativeEngine.status()` keeps its existing format. In SHADOW mode, `verifyCount4` compares counts, entry count, and tagged coordinates against Java on thread-local buffers and latches `mode=OFF` on mismatch. See the [Stage 2 chunk-load report](arm64-chunk-load.md) for measurements and limitations.
 
+## Experimental four-to-five-bit palette growth
+
+Patch `0039` keeps all growth experiments off by default. `-Darmoramc.javaPaletteGrowth=true` selects a one-pass Java remap. `-Darmoramc.nativePaletteGrowth=true` takes precedence and follows the existing native mode, library and kernel selection. OFF, absent symbols and pool exhaustion retain upstream Java. SHADOW uses the original copy and compares the entire packed array and first-seen palette by identity before publication. A mismatch disables the engine for the process. NATIVE trusts the tested kernel after startup checks. Never enable it from a microbenchmark alone.
+
+The optional ABI 1 symbols `mc_grow_palette4` and `mc_grow_palette4_scalar` take a writable private copy of 256 input words and a disjoint 342-word output. A positive return in 1..16 gives the number of original IDs written to the first bytes of scratch in scan order. Errors are -1 for the input and -2 for the output. Each output word holds twelve low-first 5-bit indices except the final four-entry word. Unused high bits are zero. The default kernel uses the NEON readout table on ARM64 and scalar readout elsewhere. Widening uses the same packing loop on both paths.
+
+Only full 16-entry FastHashMapPalette sources with 4,096 entries and a fresh empty five-bit destination qualify. Presets stay on the original path. Repeated object identities fall back before native dispatch. Zig never sees block objects or the live backing array. It uses a 16 KiB intermediate on the call stack, reuses the existing FFM pool, and returns through a reusable Java scratch pair (342 longs and 16 ints per participating thread). The original resize still publishes the result, adds presets and resolves the triggering block.
+
 ## Experimental batch API
 
 The additive ABI 1 symbol `mc_pack_palette4_batch` accepts 1–16 consecutive sections. For N sections the input count must be exactly N × 4,096 and the output count N × 256. Counts are elements, not bytes. Use the same alignment and non-overlap rules as the single-section entry point. If a later section contains an invalid value, earlier sections may have been written. Discard the entire output on any error.

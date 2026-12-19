@@ -15,6 +15,7 @@ public final class NativeEngine {
     private final LongAdder eligible = new LongAdder(), calls = new LongAdder(), nanos = new LongAdder();
     private final LongAdder fallback = new LongAdder(), mismatch = new LongAdder();
     private final LongAdder readouts = new LongAdder();
+    private final LongAdder growths = new LongAdder();
     private final LongAdder blockCounts = new LongAdder();
     private static final ThreadLocal<VerifyBuffers> VERIFY = ThreadLocal.withInitial(VerifyBuffers::new);
     private static final class VerifyBuffers {
@@ -46,6 +47,16 @@ public final class NativeEngine {
                 for (int i = 0; i < 16; i++) {
                     if (ids[i] != 15 - i) throw new IllegalStateException("Readout order failed");
                 }
+            }
+            if (Boolean.getBoolean("armoramc.nativePaletteGrowth") && candidate.hasGrowth()) {
+                Arrays.fill(result, 0x0123456789abcdefL);
+                int[] order = new int[16];
+                long[] words = new long[342], expected = new long[342];
+                for (int i = 0; i < sample.length; ++i) expected[i / 12] |= (long) sample[i] << (5 * (i % 12));
+                if (candidate.grow4(result, words, order) != 16 || !Arrays.equals(words, expected))
+                    throw new IllegalStateException("Growth self test failed");
+                for (int i = 0; i < 16; ++i)
+                    if (order[i] != 15 - i) throw new IllegalStateException("Growth order failed");
             }
             if (Boolean.getBoolean("armoramc.nativeBlockCount") && candidate.hasBlockCount()) {
                 selfTestCount4(candidate);
@@ -135,6 +146,33 @@ public final class NativeEngine {
             disable("shadow block count failed: " + e);
         }
     }
+
+    Mode growthMode() {
+        Mode current = mode.get();
+        return current != Mode.OFF && library.hasGrowth() ? current : Mode.OFF;
+    }
+
+    int grow4(long[] raw, long[] words, int[] order) {
+        try {
+            int count = library.grow4(raw, words, order);
+            if (count > 0 && mode.get() != Mode.OFF) {
+                growths.increment();
+                return count;
+            }
+        } catch (RuntimeException | LinkageError e) {
+            disable("palette growth failed: " + e);
+        }
+        fallback.increment();
+        return 0;
+    }
+
+    void growthMismatch() {
+        mismatch.increment();
+        fallback.increment();
+        disable("shadow palette growth mismatch");
+    }
+
+    public long growthCalls() { return growths.sum(); }
 
     // Zero selects the unchanged Java readout, -1 requests verification after Java runs.
     public int readout4(long[] raw, int[] output, int[] mapping, int javaCount) {
