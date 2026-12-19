@@ -12,6 +12,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('LICENSE', 'README.md', 'INSTALL.md', 'SECURITY.md', 'CONTRIBUTING.md',
            'deployment', 'docs', 'integration-tests', 'tools', 'native/include/mc_native.h')
+EXTRA_SOURCES = {
+    'LICENSE', 'tools/mcserver', 'integration-tests/server.properties',
+    'docs/results/arm64-flush-phases/ticket-samples.csv',
+    'docs/results/arm64-uniform-readout.patch',
+    'tools/benchmark/first-edit/MANIFEST.MF',
+    'tools/benchmark/queue-agent/MANIFEST.MF',
+}
 RUNTIME = {'server.jar', 'libmc_native.so', 'mcserver.yml'}
 
 
@@ -32,7 +39,7 @@ def source_files():
             name = raw.decode()
             if mode not in (b'100644', b'100755') or stage != b'0':
                 raise ValueError('unexpected index entry ' + name)
-            if name in ('LICENSE', 'tools/mcserver', 'integration-tests/server.properties') or (
+            if name in EXTRA_SOURCES or (
                     Path(name).suffix in {'.md', '.java', '.json', '.py', '.h', '.c', '.yml', '.service', '.txt'}):
                 git.stdin.write(oid + b'\n')
                 git.stdin.flush()
@@ -52,7 +59,7 @@ def source_files():
 
 def package(version, jar, library, destination):
     if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-alpha', version):
-        raise ValueError('expected a version such as v0.4.0-alpha')
+        raise ValueError('expected a version such as v1.0.0-alpha')
     files = {name: (data, mode) for name, data, mode in source_files()}
     manifest = json.loads(files[f'deployment/manifests/{version}.json'][0])
     if manifest['version'] != version or set(manifest['files']) != RUNTIME:

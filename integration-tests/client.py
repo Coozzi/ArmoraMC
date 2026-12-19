@@ -40,7 +40,10 @@ class Client:
         payload = io.BytesIO(self.stream.read(size))
         return read_number(payload), payload.read()
 
-    def __init__(self):
+    def __init__(self, route=False):
+        self.route = route
+        self.chunks = 0
+        self.teleports = 0
         self.sock = socket.create_connection(('127.0.0.1', 25598), timeout=60)
         self.stream = self.sock.makefile('rb')
         self.send(0, number(777) + string('localhost') + struct.pack('>H', 25598) + number(2))
@@ -82,6 +85,17 @@ class Client:
         try:
             while True:
                 packet, data = self.read()
+                if self.route and packet == 11:  # 26.3 chunk batch finished
+                    self.send(11, struct.pack('>f', 8.0))
+                if self.route and packet == 46:
+                    self.chunks += 1
+                if self.route and packet == 73:
+                    position = io.BytesIO(data)
+                    teleport = read_number(position)
+                    xyz = position.read(24)
+                    position.read(24)
+                    self.send(0, number(teleport) + xyz + position.read(8))
+                    self.teleports += 1
                 if packet == 45:
                     self.send(28, data)
                 if packet == 32:

@@ -6,19 +6,21 @@
 
 Purpur がワールド、ティックループ、プラグインを処理します。ArmoraMC は Java 25 の Foreign Function & Memory API を使い、ARM NEON 上で Zig による 4 ビットチャンクパレットのパッキングを検証します。ネイティブ高速化はデフォルトで **OFF** です。
 
-[バージョン v0.4.0-alpha をダウンロード](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha) · [インストール](INSTALL.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [ARM64 の結果](../arm64-worker-matrix.md)
+[リリース一覧](https://github.com/Coozzi/ArmoraMC/releases) · [インストール](INSTALL.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [ARM64 の結果](../arm64-worker-matrix.md)
 
-**v0.4.0-alpha** · チャンク保存時に DEFLATE レベル 1 を試せるようになりました。ARM64 仮想マシンでワーカーを 1 つに固定し、強制保存 12 回の合計時間を 4 組で比較したところ、短縮率の中央値は 19.57% でした。圧縮後のデータ量は 15.1% 増えました。接続プレイヤーのいないメモリ上のファイルシステムでの測定です。標準の圧縮設定とワーカー数の自動選択は変わりません。
+**[v1.0.0-alpha](../releases/v1.0.0-alpha.md)** · チャンクの読み込み、パレットの拡張、保存直後の処理分散を試せます。すべて初期設定では無効です。実機の ARM64 サーバーでのプレイ性能は未検証です。
 
 過去の測定結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
 ## アルファ版を試す
 
-新しいテストワールドを使用してください。このリリースの対象は Java 25 を使用する Linux ARM64 です。リリースページから `ArmoraMC-v0.4.0-alpha-linux-arm64.zip` と `SHA256SUMS` をダウンロードし、ダウンロード先のディレクトリで次のコマンドを実行します。
+新しいテストワールドを使用してください。このリリースの対象は Java 25 を使用する Linux ARM64 です。 ZIP と SHA256SUMS は同じ配布版のものを使用してください。GitHub での公開前は、候補版と一緒に提供されたファイルを使用してください。
+
+`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

@@ -6,19 +6,21 @@
 
 Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 Foreign Function & Memory API，测试以 Zig 实现的 4 位区块调色板打包，并利用 ARM NEON。原生加速默认设为 **OFF**。
 
-[下载 v0.4.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../arm64-worker-matrix.md)
+[版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../arm64-worker-matrix.md)
 
-**v0.4.0-alpha** · 保存区块时可以试用 DEFLATE 级别 1。在 ARM64 虚拟机上使用一个工作线程进行了四组对比，12 次强制保存总耗时的降幅中位数为 19.57%，压缩后的数据量增加了 15.1%。测试使用内存文件系统，且没有玩家在线。默认压缩设置和工作线程数自动选择均保持不变。
+**[v1.0.0-alpha](../releases/v1.0.0-alpha.md)** · 可测试区块加载、调色板扩容和保存后的任务调度。所有实验功能默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
 
 以往测试结果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
 ## 试用 alpha 版本
 
-请在 Linux ARM64 上使用 Java 25 和新的测试世界。标准启动仅需 Java 25。请从发布页面下载 `ArmoraMC-v0.4.0-alpha-linux-arm64.zip` 和 `SHA256SUMS`，并在下载目录中运行以下命令。
+请在 Linux ARM64 上使用 Java 25 和新的测试世界。标准启动仅需 Java 25。 请使用同一版本的 ZIP 和 SHA256SUMS。在 GitHub 发布之前，请使用候选版本随附的文件。
+
+`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

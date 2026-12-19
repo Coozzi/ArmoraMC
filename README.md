@@ -6,19 +6,21 @@
 
 Purpur handles the world, tick loop, and plugins. ArmoraMC uses Java 25's Foreign Function & Memory API to test a Zig implementation of 4-bit chunk palette packing on ARM NEON. Native acceleration defaults to **OFF**.
 
-[Download v0.4.0-alpha](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/arm64-worker-matrix.md)
+[Releases](https://github.com/Coozzi/ArmoraMC/releases) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/arm64-worker-matrix.md)
 
-**v0.4.0-alpha** · You can now test level 1 DEFLATE when saving chunks. With one worker, the median paired reduction in time for 12 forced saves was 19.57% across four rounds on an ARM64 VM. Compressed payloads grew by 15.1%. These tests used an in-memory filesystem and no players. Default compression and automatic worker selection are unchanged.
+**[v1.0.0-alpha](docs/releases/v1.0.0-alpha.md)** · This test build adds experiments for chunk loading, palette growth and scheduling after saves. All are off by default. Physical ARM64 gameplay performance remains unverified.
 
 Previous results · [v0.3.0-alpha](docs/benchmark-v03.md) · [v0.2.0-alpha](docs/benchmark-v02.md)
 
 ## Try the alpha
 
-Use a new test world on Linux ARM64 with Java 25. No plugins are required. Download `ArmoraMC-v0.4.0-alpha-linux-arm64.zip` and `SHA256SUMS` from the release page. Run these commands in the download directory.
+Use a new test world on Linux ARM64 with Java 25. No plugins are required. Use the ZIP and SHA256SUMS supplied together. If this version is not listed on GitHub yet, use only the matching files provided with the candidate.
+
+`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

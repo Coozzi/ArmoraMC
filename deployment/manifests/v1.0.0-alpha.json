@@ -1,0 +1,10 @@
+{
+  "version": "v1.0.0-alpha",
+  "platform": "linux-arm64",
+  "runtimeCommit": "536473e73a5854ab7f2f236bcb9feb03c16a02f3",
+  "files": {
+    "server.jar": "5b5cea9c3ffadaa66310f6cb15b2fe34368ecac6c6598b3bf604bd6190dc3a20",
+    "libmc_native.so": "6621863322384c980f7fd1e73ab09c4016af6d688fc6ada8e4005cfbd2e77026",
+    "mcserver.yml": "e553e3ef66bca3dec82751f1996137afd786946a5cacec899f31089866be766e"
+  }
+}

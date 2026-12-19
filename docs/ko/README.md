@@ -6,19 +6,21 @@
 
 Purpur가 월드, 틱 루프, 플러그인을 처리합니다. ArmoraMC는 Java 25 Foreign Function & Memory API를 사용해 ARM NEON에서 Zig로 구현한 4비트 청크 팔레트 패킹을 시험합니다. 네이티브 가속은 기본적으로 **OFF**입니다.
 
-[v0.4.0-alpha 다운로드](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha) · [설치 안내](INSTALL.md) · [보안](SECURITY.md) · [기여하기](CONTRIBUTING.md) · [ARM64 결과](../arm64-worker-matrix.md)
+[릴리스 목록](https://github.com/Coozzi/ArmoraMC/releases) · [설치 안내](INSTALL.md) · [보안](SECURITY.md) · [기여하기](CONTRIBUTING.md) · [ARM64 결과](../arm64-worker-matrix.md)
 
-**v0.4.0-alpha** · 청크 저장 시 DEFLATE 압축 레벨 1을 시험할 수 있습니다. ARM64 가상 머신에서 작업자 1개로 네 차례 비교한 결과, 강제 저장 12회에 걸린 시간은 쌍별 변화율의 중앙값 기준으로 19.57% 줄었습니다. 압축 데이터는 15.1% 늘었습니다. 플레이어 없이 메모리 기반 파일시스템에서 측정했습니다. 기본 압축과 작업자 자동 설정은 유지됩니다.
+**[v1.0.0-alpha](../releases/v1.0.0-alpha.md)** · 청크 로딩, 팔레트 확장, 저장 직후 작업 분산을 시험할 수 있습니다. 모두 기본적으로 꺼져 있습니다. 물리 ARM64 서버에서의 게임플레이 성능은 아직 검증되지 않았습니다.
 
 이전 측정 결과 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
 ## 알파 버전 사용해 보기
 
-새 테스트 월드를 사용하세요. 이 릴리스는 Java 25를 사용하는 Linux ARM64를 대상으로 합니다. Python 3은 선택 설치 프로그램 및 관리 도구를 사용할 때만 필요합니다. 릴리스 페이지에서 `ArmoraMC-v0.4.0-alpha-linux-arm64.zip`과 `SHA256SUMS`를 다운로드하세요. 다운로드한 디렉터리에서 다음 명령을 실행합니다.
+새 테스트 월드를 사용하세요. 이 릴리스는 Java 25를 사용하는 Linux ARM64를 대상으로 합니다. Python 3은 선택 설치 프로그램 및 관리 도구를 사용할 때만 필요합니다. ZIP과 SHA256SUMS는 반드시 같은 배포본의 파일을 사용하세요. GitHub 공개 전에는 후보 빌드와 함께 제공된 파일을 사용하세요.
+
+`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

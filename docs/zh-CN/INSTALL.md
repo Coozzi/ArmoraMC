@@ -10,11 +10,13 @@
 
 ## 校验并解压
 
-从[同一发布页面](https://github.com/Coozzi/ArmoraMC/releases/tag/v0.4.0-alpha)下载 **ArmoraMC-v0.4.0-alpha-linux-arm64.zip** 和 **SHA256SUMS**。自动生成的源码归档不包含可运行的 JAR。在下载目录中运行以下命令。如果校验失败，请停止操作。
+请使用同一版本的 ZIP 和 SHA256SUMS。在 GitHub 发布之前，请使用候选版本随附的文件。
+
+从[同一发布页面](https://github.com/Coozzi/ArmoraMC/releases)下载 **ArmoraMC-v1.0.0-alpha-linux-arm64.zip** 和 **SHA256SUMS**。自动生成的源码归档不包含可运行的 JAR。在下载目录中运行以下命令。如果校验失败，请停止操作。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v0.4.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```

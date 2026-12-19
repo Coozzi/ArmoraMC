@@ -2,9 +2,9 @@
 
 ## v1.0.0-alpha release plan
 
-The next planned GitHub prerelease after [v0.4.0-alpha](releases/v0.4.0-alpha.md) is **v1.0.0-alpha**. Keep intermediate builds and their measurements internal. The `v0.5.0-alpha` development work below contributes to this single public release. Keep download links on the published build until the new package is available.
+The [v1.0.0-alpha test package](releases/v1.0.0-alpha.md) is prepared locally. GitHub publication is separate. The [runtime manifest](../deployment/manifests/v1.0.0-alpha.json) pins its binaries.
 
-See the [Stage 4 gameplay screening notes](stage4-screening.md) for the partial KVM results and the rerun protocol.
+The [local player route](player-route.md) covered all three JARs on Windows x64. The candidate passed the plugin-free and three-stage LuckPerms checks. The native SHADOW run used a Windows scalar build. The [Stage 4 screening notes](stage4-screening.md) describe earlier partial KVM results. The exact ARM64 package and a repeated moving-player comparison on physical ARM64 remain unverified.
 
 ### Internal checkpoints
 
