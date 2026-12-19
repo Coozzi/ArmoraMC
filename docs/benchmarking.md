@@ -692,6 +692,21 @@ Normal, high and taper repeat the original policies. Fast uses `-Darmoramc.flush
 
 After observation, the runner requires two matching reads of the target region before shutdown. It opens those bytes in a separate JVM, verifies chunk positions, reads the packed palette at each edited location and checks the zlib level flags. It records the payload and allocated sectors for these 96 slots. The checks are specific to this 26.3 test fixture. Keep the backup and recovery procedures for live data separate. See the [save stall results](arm64-flush-stalls.md).
 
+### Measure clean loaded chunks on a fixed world
+
+Use a fresh [normal terrain fixture](#compare-normal-terrain-generation-and-nbt-reload) with patches through `0037`. Keep the [live priority resource limits](#compare-live-flush-priority), a clean JVM environment, and wait until `loadavg <= 3.25`, `MemAvailable >= 5.5 GiB`, and `/proc/pressure/{cpu,io,memory}` `some avg10 <= 2.0` and `avg60 <= 3.0` before each run.
+
+```bash
+reports=()
+for name in freeze normal1 clean1 cleanhigh1 cleanhigh2 clean2 normal2 clean3 normal3 cleanhigh3; do
+  python3 tools/benchmark/flush_replay.py --clean "$out/seed" "$ARMORA" "$out/frozen" "$name" "$out/$name.json"
+  reports+=("$out/$name.json")
+done
+python3 tools/benchmark/replay_summary.py --clean "${reports[@]}"
+```
+
+All three reload modes keep standard DEFLATE (`fastStreams = 0`), defer reporting past tick 240, and enable `-Darmoramc.trackCleanLoadedChunks=true`. `clean` enables `-Darmoramc.cleanLoadedChunks=true` at normal priority; `cleanhigh` adds `-Darmoramc.prioritizeFlush=true`. After observation, `TerrainRecovery --verify-neighbors` opens two matching pre-shutdown reads of `r.50.50.mca` in a separate JVM, bounds payloads against `Math.min(capacity, fileLength - offset)`, and verifies all 96 edited marker slots plus every saved non-marker `minecraft:full` chunk in the region (793 in the frozen seed). See the [clean-loaded-chunks results](arm64-flush-clean.md).
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

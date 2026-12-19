@@ -91,6 +91,20 @@ jobs:
             done
           done
 
+      - name: Check clean loaded chunk decisions and counters
+        run: |
+          mkdir -p .armora-clean-classes
+          javac -d .armora-clean-classes \
+            purpur-server/src/main/java/org/mcserver/acceleration/CleanLoadedChunks.java \
+            integration-tests/native/CleanLoadedChunksChecks.java
+          java -cp .armora-clean-classes org.mcserver.acceleration.CleanLoadedChunksChecks
+          for enabled in false true; do
+            for track in false true; do
+              java -Darmoramc.cleanLoadedChunks="$enabled" -Darmoramc.trackCleanLoadedChunks="$track" \
+                -cp .armora-clean-classes org.mcserver.acceleration.CleanLoadedChunksChecks "$enabled" "$track"
+            done
+          done
+
       - name: Check chunk ticket comparisons and failed writes
         run: |
           mkdir -p .armora-ticket-classes

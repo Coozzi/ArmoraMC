@@ -11,6 +11,7 @@ else:
 
 MODES = ('normal', 'high', 'taper')
 STALL_MODES = MODES + ('fast', 'boost')
+CLEAN_MODES = ('normal', 'clean', 'cleanhigh')
 
 
 def metrics(rows):
@@ -26,14 +27,16 @@ def metrics(rows):
     return result
 
 
-def summarize(reports, deferred=False):
-    order = flush_replay.STALL_ORDER if deferred else flush_replay.ORDER
-    modes = STALL_MODES if deferred else MODES
+def summarize(reports, deferred=False, clean_mode=False):
+    if deferred and clean_mode:
+        raise ValueError('choose either deferred or clean mode')
+    order = flush_replay.CLEAN_ORDER if clean_mode else (flush_replay.STALL_ORDER if deferred else flush_replay.ORDER)
+    modes = CLEAN_MODES if clean_mode else (STALL_MODES if deferred else MODES)
     if tuple(r['name'] for r in reports) != order:
         raise ValueError('expected one capture and three ordered rounds')
     samples = {}
     for r in reports:
-        flush_replay.validate(r, deferred)
+        flush_replay.validate(r, deferred, clean_mode)
         if (r['sha256'] != reports[0]['sha256']
                 or r['row']['fingerprint'] != reports[0]['row']['fingerprint']):
             raise ValueError('artifact, world, region or sample mismatch')
@@ -46,8 +49,28 @@ def summarize(reports, deferred=False):
                 for key in ('followP99Ms', 'followOver50', 'followMaxMs', 'meanFlushMs',
                             'totalTickP99Ms', 'totalOver50', 'totalCpuSeconds')}
 
-    result = dict(runs=runs, pooled=pooled, automaticEnable=False,
-                  taperLower={mode: lower('taper', mode) for mode in ('normal', 'high')})
+    result = dict(runs=runs, pooled=pooled, automaticEnable=False)
+    if clean_mode:
+        result['cleanLower'] = lower('clean', 'normal')
+        result['cleanHighLower'] = lower('cleanhigh', 'normal')
+        result['cleanHighVsClean'] = lower('cleanhigh', 'clean')
+        for mode in modes:
+            group = [r for r in reports if re_match_mode(r['name'], mode)]
+            counts = [sum(r['row']['follow']['cleanCounts'][idx] for r in group) for idx in range(5)]
+            pooled[mode].update(
+                chunksLoaded=counts[0],
+                chunksCleaned=counts[1],
+                chunksKeptDirty=counts[2],
+                entitiesAbsent=counts[3],
+                entityNullSkipped=counts[4],
+                payloadBytes=sum(r['recovery']['bytes'] for r in group),
+                sectors=sum(r['recovery']['sectors'] for r in group),
+                recovered=sum(r['recovery']['markers'] for r in group),
+                neighbors=sum(r['recovery']['neighbors'] for r in group),
+                fastStreams=sum(r['row']['follow']['queue']['fast'] for r in group),
+                watchdogInPartial=sum(r['row']['watchdogFrames']['partial'] > 0 for r in group))
+    else:
+        result['taperLower'] = {mode: lower('taper', mode) for mode in ('normal', 'high')}
     if deferred:
         result['fastLower'] = lower('fast', 'normal')
         result['boostLower'] = lower('boost', 'high')
@@ -63,9 +86,15 @@ def summarize(reports, deferred=False):
     return result
 
 
+def re_match_mode(name, mode):
+    return name in (mode + '1', mode + '2', mode + '3')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--deferred', action='store_true')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--deferred', action='store_true')
+    group.add_argument('--clean', action='store_true')
     parser.add_argument('reports', type=Path, nargs='+')
     args = parser.parse_args()
-    print(json.dumps(summarize([json.loads(p.read_bytes()) for p in args.reports], args.deferred), indent=2))
+    print(json.dumps(summarize([json.loads(p.read_bytes()) for p in args.reports], args.deferred, args.clean), indent=2))

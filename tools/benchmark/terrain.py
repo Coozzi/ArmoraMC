@@ -39,20 +39,31 @@ def parse_follow(line):
     start, end = status(before), status(after)
     extra = {}
     if details:
-        taper, report_ns = details
+        taper, report_ns, *clean_details = details
         if taper not in ('true', 'false'):
             raise ValueError('invalid taper flag')
         extra.update(taper=taper == 'true', reportNs=int(report_ns))
+        if clean_details:
+            if len(clean_details) != 2 or clean_details[0] not in ('true', 'false'):
+                raise ValueError('invalid clean-load follow details')
+            clean_counts = json.loads(clean_details[1])
+            if len(clean_counts) != 5 or any(type(n) is not int or n < 0 for n in clean_counts):
+                raise ValueError('invalid clean-load counters')
+            extra.update(clean=clean_details[0] == 'true', cleanCounts=clean_counts)
     return dict(**extra, high=mode == 'true', elapsedNs=int(elapsed), cpuNs=int(cpu), heapBytes=int(heap),
                 promoted=promoted, partialNs=partial, fullNs=full,
                 queue={k: end[k]-v for k, v in start.items()},
                 returned=json.loads(returned), settled=json.loads(settled), tickNs=json.loads(ticks))
 
 
-def validate_follow(row, high, taper=False, fast=False):
+def validate_follow(row, high, taper=False, fast=False, clean=None):
     f = row['follow']
     q = f['queue']
     counters = [f['promoted'], f['partialNs'], f['fullNs'], *q.values(), *f['returned'], *f['settled']]
+    if clean is not None:
+        if f.get('clean') is not clean or 'cleanCounts' not in f or len(f['cleanCounts']) != 5:
+            raise ValueError('invalid clean-load flag or counters')
+        counters.extend(f['cleanCounts'])
     if (f['high'] is not high or bool(f['promoted']) != high or f.get('taper', False) is not taper
             or (taper and f['promoted'] >= q['serializations'])
             or any(type(n) is not int or n < 0 for n in counters)
@@ -143,7 +154,7 @@ def wait(server, marker, timeout):
             raise
 
 
-def measure(fixture, jar, phase, options, enabled=False, profile=False, high=None, taper=False, deferred=False, fast=False):
+def measure(fixture, jar, phase, options, enabled=False, profile=False, high=None, taper=False, deferred=False, fast=False, clean=None):
     region = fixture / 'world' / mixed.REGION
     captured = None
     (fixture / 'server.properties').write_text(properties())
@@ -193,7 +204,7 @@ def measure(fixture, jar, phase, options, enabled=False, profile=False, high=Non
             final = mixed.io(pid)
             follow.update(io={k: final[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
             row['follow'] = follow
-            validate_follow(row, high, taper, fast)
+            validate_follow(row, high, taper, fast, clean)
         if deferred:
             captured = region.read_bytes()
             if captured != region.read_bytes():

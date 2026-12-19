@@ -35,39 +35,80 @@ public final class TerrainRecovery {
         throw new IOException("Missing marker section");
     }
 
+    private static CompoundTag readChunk(RandomAccessFile region, int x, int z, boolean expectFastAllowed,
+                                         int[] stats) throws IOException {
+        region.seek(4L * ((x & 31) + 32 * (z & 31)));
+        int entry = region.readInt();
+        long offset = (entry >>> 8) * 4096L;
+        int capacity = (entry & 255) * 4096;
+        long fileLength = region.length();
+        long available = Math.min(capacity, fileLength - offset);
+        if (offset < 8192 || capacity == 0 || offset + 5 > fileLength)
+            throw new IOException("Invalid region slot for " + x + "," + z
+                + " offset=" + offset + " capacity=" + capacity + " fileLength=" + fileLength);
+        region.seek(offset);
+        int length = region.readInt() - 1;
+        if (length < 2 || length > available - 5 || region.readUnsignedByte() != 2)
+            throw new IOException("Expected inline zlib for " + x + "," + z
+                + " length=" + length + " available=" + available);
+        byte[] data = new byte[length];
+        region.readFully(data);
+        int flag = (data[1] & 255) >>> 6;
+        if (flag == 0) {
+            if (!expectFastAllowed) throw new IOException("Unexpected fast zlib flag for " + x + "," + z);
+            ++stats[0];
+        } else if (flag != 2) {
+            throw new IOException("Unexpected compression flag for " + x + "," + z);
+        }
+        stats[1] += length;
+        stats[2] += capacity / 4096;
+        try (var in = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(data)))) {
+            var root = NbtIo.read(in, NbtAccounter.create(16L << 20));
+            if (in.read() != -1 || root.getIntOr("xPos", -1) != x || root.getIntOr("zPos", -1) != z)
+                throw new IOException("Invalid chunk coordinates for " + x + "," + z);
+            return root;
+        }
+    }
+
     public static void main(String[] args) throws IOException {
         boolean load = args[1].equals("load");
-        int fast = 0, bytes = 0, sectors = 0;
+        boolean verifyNeighbors = args.length >= 3 && args[2].equals("--verify-neighbors");
+        int[] stats = new int[3]; // fast, bytes, sectors
+        int neighbors = 0;
         try (var region = new RandomAccessFile(args[0], "r")) {
             for (int i = 0; i < 96; i++) {
                 int x = 1601 + 3 * (i % 10), z = 1601 + 3 * (i / 10);
-                region.seek(4L * ((x & 31) + 32 * (z & 31)));
-                int entry = region.readInt();
-                long offset = (entry >>> 8) * 4096L;
-                int capacity = (entry & 255) * 4096;
-                if (offset < 8192 || capacity == 0 || offset + capacity > region.length())
-                    throw new IOException("Invalid region slot");
-                region.seek(offset);
-                int length = region.readInt() - 1;
-                if (length < 2 || length > capacity - 5 || region.readUnsignedByte() != 2)
-                    throw new IOException("Expected inline zlib");
-                byte[] data = new byte[length];
-                region.readFully(data);
-                int flag = (data[1] & 255) >>> 6;
-                if (flag == 0) ++fast;
-                else if (flag != 2) throw new IOException("Unexpected compression flag");
-                bytes += length;
-                sectors += capacity / 4096;
-                try (var in = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(data)))) {
-                    var root = NbtIo.read(in, NbtAccounter.create(16L << 20));
-                    String expected = ((i & 1) == 0) != load ? "minecraft:granite" : "minecraft:bricks";
-                    if (in.read() != -1 || root.getIntOr("xPos", -1) != x || root.getIntOr("zPos", -1) != z)
-                        throw new IOException("Invalid chunk " + i);
-                    String actual = marker(root);
-                    if (!actual.equals(expected)) throw new IOException("Marker mismatch " + i + " got " + actual);
+                var root = readChunk(region, x, z, true, stats);
+                String expected = ((i & 1) == 0) != load ? "minecraft:granite" : "minecraft:bricks";
+                String actual = marker(root);
+                if (!actual.equals(expected)) throw new IOException("Marker mismatch " + i + " got " + actual);
+            }
+            if (verifyNeighbors) {
+                boolean[] isMarker = new boolean[1024];
+                for (int i = 0; i < 96; i++) {
+                    int x = 1601 + 3 * (i % 10), z = 1601 + 3 * (i / 10);
+                    isMarker[(x & 31) + 32 * (z & 31)] = true;
                 }
+                int[] neighborStats = new int[3];
+                for (int lz = 0; lz < 32; lz++) {
+                    for (int lx = 0; lx < 32; lx++) {
+                        int slot = lx + 32 * lz;
+                        if (isMarker[slot]) continue;
+                        region.seek(4L * slot);
+                        if (region.readInt() == 0) continue;
+                        int x = 1600 + lx, z = 1600 + lz;
+                        var root = readChunk(region, x, z, true, neighborStats);
+                        if (!"minecraft:full".equals(root.getStringOr("Status", ""))
+                                || root.getListOrEmpty("sections").isEmpty()) {
+                            throw new IOException("Invalid neighbor chunk " + x + "," + z);
+                        }
+                        ++neighbors;
+                    }
+                }
+                if (neighbors < 96) throw new IOException("Too few untouched neighbor chunks: " + neighbors);
             }
         }
-        System.out.println("TERRAIN_RECOVERED 96 " + fast + " " + bytes + " " + sectors);
+        String line = "TERRAIN_RECOVERED 96 " + stats[0] + " " + stats[1] + " " + stats[2];
+        System.out.println(verifyNeighbors ? line + " " + neighbors : line);
     }
 }

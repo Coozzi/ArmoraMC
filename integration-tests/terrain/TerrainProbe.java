@@ -14,6 +14,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.mcserver.acceleration.CleanLoadedChunks;
 import org.mcserver.acceleration.SectionPalettes;
 
 /** One bounded sequence per JVM on a disposable normal Overworld. */
@@ -28,6 +29,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
     private int submitted, complete, count;
     private long peakHeap, begin, cpu;
     private long[] before;
+    private long[] cleanBefore;
     private SaveTrace trace;
     private FlushFollow follow;
 
@@ -138,6 +140,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                         trace.startRecording();
                     }
                     before = SectionPalettes.counters();
+                    cleanBefore = CleanLoadedChunks.TRACK ? CleanLoadedChunks.counters() : null;
                     cpu = os.getProcessCpuTime();
                     begin = System.nanoTime();
                     measuring = true;
@@ -150,7 +153,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 }
                 peakHeap = Math.max(peakHeap, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
                 if (complete == COUNT) {
-                    if (Boolean.getBoolean("armoramc.trackFlushPriority")) follow = new FlushFollow(world);
+                    if (Boolean.getBoolean("armoramc.trackFlushPriority")) follow = new FlushFollow(world, cleanBefore);
                     if (trace != null) trace.begin();
                     long start = System.nanoTime();
                     if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush"))

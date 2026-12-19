@@ -1,0 +1,349 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sat, 19 Dec 2026 10:10:00 +0900
+Subject: [PATCH] Track cleanly disk-loaded chunks and absent entity chunks
+
+---
+ .../scheduling/NewChunkHolder.java            |   6 +-
+ .../scheduling/task/ChunkLoadTask.java        |  19 ++-
+ .../world/level/chunk/ChunkAccess.java        |   2 +-
+ .../chunk/storage/SerializableChunkData.java  | 128 ++++++++++++++++--
+ 4 files changed, 135 insertions(+), 20 deletions(-)
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+index 7e6abeb..22eee39 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -110,7 +110,9 @@ public final class NewChunkHolder {
+ 
+             if (!transientChunk) {
+                 this.pendingEntityChunk = null;
+-                entityChunk = pendingEntityChunk == EMPTY_ENTITY_CHUNK ? null : pendingEntityChunk;
++                final boolean absentOnDisk = pendingEntityChunk == ABSENT_ENTITY_CHUNK;
++                entityChunk = (pendingEntityChunk == EMPTY_ENTITY_CHUNK || absentOnDisk) ? null : pendingEntityChunk;
++                this.lastEntitySaveNull = org.mcserver.acceleration.CleanLoadedChunks.shouldInitEntitySaveNull(absentOnDisk);
+             } else {
+                 entityChunk = null;
+             }
+@@ -134,6 +136,7 @@ public final class NewChunkHolder {
+     // needed to distinguish whether the entity chunk has been read from disk but is empty or whether it has _not_
+     // been read from disk
+     private static final CompoundTag EMPTY_ENTITY_CHUNK = new CompoundTag();
++    public static final CompoundTag ABSENT_ENTITY_CHUNK = new CompoundTag();
+ 
+     private ChunkLoadTask.EntityDataLoadTask entityDataLoadTask;
+     // note: if entityDataLoadTask is cancelled, but on its completion entityDataLoadTaskWaiters.size() != 0,
+@@ -1834,6 +1837,7 @@ public final class NewChunkHolder {
+ 
+             final CompoundTag save = entities.save();
+             if (save == null && this.lastEntitySaveNull) {
++                org.mcserver.acceleration.CleanLoadedChunks.entitySaveSkipped();
+                 return false;
+             }
+ 
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask.java
+index 7463cf5..507b495 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask.java
+@@ -339,12 +339,17 @@ public final class ChunkLoadTask extends ChunkProgressionTask {
+             }
+ 
+             try {
++                final boolean[] cleanDiskLoad = org.mcserver.acceleration.CleanLoadedChunks.ACTIVE ? new boolean[] { true } : null;
+                 // run converters
+                 final CompoundTag converted = this.world.getChunkSource().chunkMap.upgradeChunkTag(data);
++                if (cleanDiskLoad != null && (converted != data
++                    || data.getInt("DataVersion").orElse(-1) != net.minecraft.SharedConstants.getCurrentVersion().dataVersion().version())) {
++                    cleanDiskLoad[0] = false;
++                }
+ 
+                 // unpack the data
+-                final SerializableChunkData chunkData = SerializableChunkData.parse(
+-                    this.world, this.world.palettedContainerFactory(), converted
++                final SerializableChunkData chunkData = SerializableChunkData.armora$parse(
++                    this.world, this.world.palettedContainerFactory(), converted, cleanDiskLoad
+                 );
+ 
+                 if (chunkData == null) {
+@@ -352,9 +357,9 @@ public final class ChunkLoadTask extends ChunkProgressionTask {
+                 }
+ 
+                 // read into ProtoChunk
+-                final ProtoChunk chunk = chunkData == null ? null : chunkData.read(
++                final ProtoChunk chunk = chunkData == null ? null : chunkData.armora$read(
+                     this.world, this.world.getPoiManager(), this.world.getChunkSource().chunkMap.storageInfo(),
+-                    new ChunkPos(this.chunkX, this.chunkZ)
++                    new ChunkPos(this.chunkX, this.chunkZ), cleanDiskLoad
+                 );
+ 
+                 return new TaskResult<>(new ReadChunk(chunk, chunkData), null);
+@@ -473,8 +478,10 @@ public final class ChunkLoadTask extends ChunkProgressionTask {
+                 return new TaskResult<>(null, null);
+             }
+ 
+-            if (data == null || data.isEmpty()) {
+-                // nothing to do
++            if (data == null) {
++                return new TaskResult<>(org.mcserver.acceleration.CleanLoadedChunks.ACTIVE ? NewChunkHolder.ABSENT_ENTITY_CHUNK : null, null);
++            }
++            if (data.isEmpty()) {
+                 return new TaskResult<>(null, null);
+             }
+ 
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+index 39ea719..bb5e049 100644
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -346,7 +346,7 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+     }
+ 
+     public boolean tryMarkSaved() {
+-        if (this.unsaved) {
++        if (this.unsaved || this.persistentDataContainer.dirty()) {
+             this.unsaved = false;
+             this.persistentDataContainer.dirty(false); // CraftBukkit - SPIGOT-6814: chunk was saved, pdc is no longer dirty
+             return true;
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+index 9fb4de3..f333c58 100644
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -3,6 +3,7 @@ package net.minecraft.world.level.chunk.storage;
+ import com.google.common.collect.Maps;
+ import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Codec;
++import org.mcserver.acceleration.CleanLoadedChunks;
+ import org.mcserver.acceleration.SectionPalettes;
+ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+ import it.unimi.dsi.fastutil.longs.LongSet;
+@@ -128,6 +129,13 @@ public record SerializableChunkData(
+ 
+     public static SerializableChunkData parse(
+         final LevelHeightAccessor levelHeight, final PalettedContainerFactory containerFactory, final CompoundTag chunkData
++    ) {
++        return armora$parse(levelHeight, containerFactory, chunkData, null);
++    }
++
++    public static SerializableChunkData armora$parse(
++        final LevelHeightAccessor levelHeight, final PalettedContainerFactory containerFactory, final CompoundTag chunkData,
++        final boolean @Nullable [] cleanDiskLoad
+     ) {
+         net.minecraft.server.level.ServerLevel serverLevel = (net.minecraft.server.level.ServerLevel) levelHeight; // Paper - Anti-Xray This is is seemingly only called from ChunkMap, where, we have a server level. We'll fight this later if needed.
+         if (chunkData.getString("Status").isEmpty()) {
+@@ -184,6 +192,33 @@ public record SerializableChunkData(
+         Codec<PalettedContainer<BlockState>> blockStatesCodec = containerFactory.blockStatesContainerCodec();
+         final var blockReader = SectionPalettes.ENABLED ? new SectionPalettes.Reader<>(blockStatesCodec) : null;
+         final var biomeReader = SectionPalettes.ENABLED ? new SectionPalettes.Reader<>(biomesCodec) : null;
++        final boolean[] seenSections = cleanDiskLoad != null ? new boolean[levelHeight.getSectionsCount()] : null;
++        int seenCount = 0;
++
++        if (cleanDiskLoad != null && cleanDiskLoad[0]) {
++            final net.minecraft.nbt.Tag rawBlockTicks = chunkData.get("block_ticks");
++            final net.minecraft.nbt.Tag rawFluidTicks = chunkData.get("fluid_ticks");
++            final net.minecraft.nbt.Tag rawPdc = chunkData.get("ChunkBukkitValues");
++            boolean noRawTicks = (rawBlockTicks == null || (rawBlockTicks instanceof ListTag list && list.isEmpty()))
++                && (rawFluidTicks == null || (rawFluidTicks instanceof ListTag list && list.isEmpty()));
++            boolean noPost = true;
++            for (ShortList post : postProcessingSections) {
++                if (post != null && !post.isEmpty()) {
++                    noPost = false;
++                    break;
++                }
++            }
++            if (!CleanLoadedChunks.canMarkClean(
++                true, true, status == ChunkStatus.FULL, true, lightCorrect,
++                chunkData.get("UpgradeData") == null && upgradeData.isEmpty(),
++                blendingData == null, belowZeroRetrogen == null,
++                entities.isEmpty(), blockEntities.isEmpty(), noRawTicks, noPost,
++                rawPdc == null || rawPdc instanceof CompoundTag,
++                true, true, true
++            )) {
++                cleanDiskLoad[0] = false;
++            }
++        }
+ 
+         for (int i = 0; i < sectionTags.size(); i++) {
+             Optional<CompoundTag> maybeSectionTag = sectionTags.getCompound(i);
+@@ -192,25 +227,49 @@ public record SerializableChunkData(
+                 int y = sectionTag.getByteOr("Y", (byte)0);
+                 LevelChunkSection section;
+                 if (y >= levelHeight.getMinSectionY() && y <= levelHeight.getMaxSectionY()) {
++                    if (seenSections != null) {
++                        int sectionIdx = y - levelHeight.getMinSectionY();
++                        if (seenSections[sectionIdx]) {
++                            cleanDiskLoad[0] = false;
++                        } else {
++                            seenSections[sectionIdx] = true;
++                            seenCount++;
++                        }
++                    }
++                    final Optional<CompoundTag> blockStatesTag = sectionTag.getCompound("block_states");
++                    final Optional<CompoundTag> biomesTag = sectionTag.getCompound("biomes");
++                    if (cleanDiskLoad != null && (blockStatesTag.isEmpty() || biomesTag.isEmpty())) {
++                        cleanDiskLoad[0] = false;
++                    }
+                     final BlockState[] presetBlockStates = serverLevel.chunkPacketBlockController.getPresetBlockStates(serverLevel, chunkPos, y); // Paper - Anti-Xray - Add preset block states
+                     final Codec<PalettedContainer<BlockState>> antiXrayBlockStateCodec = presetBlockStates == null ? blockStatesCodec : PalettedContainer.codecRW(BlockState.CODEC, containerFactory.blockStatesStrategy(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), presetBlockStates); // Paper - Anti-Xray
+-                    PalettedContainer<BlockState> blocks = sectionTag.getCompound("block_states")
++                    PalettedContainer<BlockState> blocks = blockStatesTag
+                         .map(
+                             container -> (blockReader != null && presetBlockStates == null
+                                 ? blockReader.parse(container) : antiXrayBlockStateCodec.parse(NbtOps.INSTANCE, container))
+-                                .promotePartial(msg -> logErrors(chunkPos, y, msg))
++                                .promotePartial(msg -> {
++                                    logErrors(chunkPos, y, msg);
++                                    if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
++                                })
+                                 .getOrThrow(SerializableChunkData.ChunkReadException::new)
+                         )
+                         .orElseGet(containerFactory::createForBlockStates);
+-                    PalettedContainer<Holder<Biome>> biomes = sectionTag.getCompound("biomes") // CraftBukkit - read/write
++                    PalettedContainer<Holder<Biome>> biomes = biomesTag // CraftBukkit - read/write
+                         .map(
+                             container -> (biomeReader != null ? biomeReader.parse(container) : biomesCodec.parse(NbtOps.INSTANCE, container))
+-                                .promotePartial(msg -> logErrors(chunkPos, y, msg))
++                                .promotePartial(msg -> {
++                                    logErrors(chunkPos, y, msg);
++                                    if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
++                                })
+                                 .getOrThrow(SerializableChunkData.ChunkReadException::new)
+                         )
+                         .orElseGet(containerFactory::createForBiomes);
+                     section = new LevelChunkSection(blocks, biomes);
+                 } else {
++                    if (cleanDiskLoad != null && (y < levelHeight.getMinSectionY() - 1 || y > levelHeight.getMaxSectionY() + 1
++                        || sectionTag.contains("block_states") || sectionTag.contains("biomes"))) {
++                        cleanDiskLoad[0] = false;
++                    }
+                     section = null;
+                 }
+ 
+@@ -218,17 +277,32 @@ public record SerializableChunkData(
+                 DataLayer skyLight = sectionTag.getByteArray("SkyLight").map(DataLayer::new).orElse(null);
+                 // Paper start - starlight
+                 SerializableChunkData.SectionData serializableChunkData = new SerializableChunkData.SectionData(y, section, blockLight, skyLight);
+-                if (sectionTag.contains(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.BLOCKLIGHT_STATE_TAG)) {
+-                    ((ca.spottedleaf.moonrise.patches.starlight.storage.StarlightSectionData)(Object)serializableChunkData).starlight$setBlockLightState(sectionTag.getIntOr(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.BLOCKLIGHT_STATE_TAG, 0));
++                final boolean hasBlockLightState = sectionTag.contains(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.BLOCKLIGHT_STATE_TAG);
++                final int blockLightState = hasBlockLightState ? sectionTag.getIntOr(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.BLOCKLIGHT_STATE_TAG, 0) : -1;
++                if (hasBlockLightState) {
++                    ((ca.spottedleaf.moonrise.patches.starlight.storage.StarlightSectionData)(Object)serializableChunkData).starlight$setBlockLightState(blockLightState);
+                 }
+ 
+-                if (sectionTag.contains(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.SKYLIGHT_STATE_TAG)) {
+-                    ((ca.spottedleaf.moonrise.patches.starlight.storage.StarlightSectionData)(Object)serializableChunkData).starlight$setSkyLightState(sectionTag.getIntOr(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.SKYLIGHT_STATE_TAG, 0));
++                final boolean hasSkyLightState = sectionTag.contains(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.SKYLIGHT_STATE_TAG);
++                final int skyLightState = hasSkyLightState ? sectionTag.getIntOr(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.SKYLIGHT_STATE_TAG, 0) : -1;
++                if (hasSkyLightState) {
++                    ((ca.spottedleaf.moonrise.patches.starlight.storage.StarlightSectionData)(Object)serializableChunkData).starlight$setSkyLightState(skyLightState);
++                }
++                if (cleanDiskLoad != null && (
++                    (blockLight != null && (!hasBlockLightState || blockLightState < 0))
++                    || (skyLight != null && (!serverLevel.dimensionType().hasSkyLight() || !hasSkyLightState || skyLightState < 0))
++                )) {
++                    cleanDiskLoad[0] = false;
+                 }
+                 sectionData.add(serializableChunkData);
+                 // Paper end - starlight
++            } else if (cleanDiskLoad != null) {
++                cleanDiskLoad[0] = false;
+             }
+         }
++        if (seenSections != null && seenCount != seenSections.length) {
++            cleanDiskLoad[0] = false;
++        }
+ 
+         return new SerializableChunkData(
+             containerFactory,
+@@ -306,7 +380,13 @@ public record SerializableChunkData(
+     // Paper end - starlight
+ 
+     public ProtoChunk read(final ServerLevel level, final PoiManager poiManager, final RegionStorageInfo regionInfo, final ChunkPos pos) {
++        return this.armora$read(level, poiManager, regionInfo, pos, null);
++    }
++
++    public ProtoChunk armora$read(final ServerLevel level, final PoiManager poiManager, final RegionStorageInfo regionInfo, final ChunkPos pos,
++                                  final boolean @Nullable [] cleanDiskLoad) {
+         if (!Objects.equals(pos, this.chunkPos)) {
++            if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
+             LOGGER.error("Chunk file at {} is in the wrong location; relocating. (Expected {}, got {})", pos, pos, this.chunkPos);
+             level.getServer().reportMisplacedChunk(this.chunkPos, pos, regionInfo);
+         }
+@@ -345,6 +425,9 @@ public record SerializableChunkData(
+         }
+ 
+         ChunkType chunkType = this.chunkStatus.getChunkType();
++        if (cleanDiskLoad != null && chunkType != ChunkType.LEVELCHUNK) {
++            cleanDiskLoad[0] = false;
++        }
+         ChunkAccess chunk;
+         if (chunkType == ChunkType.LEVELCHUNK) {
+             LevelChunkTicks<Block> blockTicks = new LevelChunkTicks<>(this.packedTicks.blocks());
+@@ -388,13 +471,25 @@ public record SerializableChunkData(
+         Set<Heightmap.Types> toPrime = EnumSet.copyOf(chunk.getPersistedStatus().heightmapsAfter());
+ 
+         for (Entry<Heightmap.Types, long[]> entry : this.heightmaps.entrySet()) {
++            if (cleanDiskLoad != null && cleanDiskLoad[0]) {
++                Heightmap existing = chunk.heightmaps.get(entry.getKey());
++                if (existing == null || existing.getRawData().length != entry.getValue().length) {
++                    cleanDiskLoad[0] = false;
++                }
++            }
+             chunk.setHeightmap(entry.getKey(), entry.getValue());
+             toPrime.remove(entry.getKey());
+         }
++        if (cleanDiskLoad != null && !toPrime.isEmpty()) {
++            cleanDiskLoad[0] = false;
++        }
+ 
+         Heightmap.primeHeightmaps(chunk, toPrime);
++        if (cleanDiskLoad != null && cleanDiskLoad[0] && !this.structureData.getCompoundOrEmpty("starts").isEmpty()) {
++            cleanDiskLoad[0] = false;
++        }
+         chunk.setAllStarts(unpackStructureStart(StructurePieceSerializationContext.fromLevel(level), this.structureData, level.getSeed()));
+-        chunk.setAllReferences(unpackStructureReferences(level.registryAccess(), pos, this.structureData));
++        chunk.setAllReferences(unpackStructureReferences(level.registryAccess(), pos, this.structureData, cleanDiskLoad));
+ 
+         for (int sectionIndex = 0; sectionIndex < this.postProcessingSections.length; sectionIndex++) {
+             ShortList postProcessingSection = this.postProcessingSections[sectionIndex];
+@@ -404,7 +499,11 @@ public record SerializableChunkData(
+         }
+ 
+         if (chunkType == ChunkType.LEVELCHUNK) {
+-            return this.loadStarlightLightData(level, new ImposterProtoChunk((LevelChunk)chunk, false)); // Paper - starlight
++            ImposterProtoChunk loaded = (ImposterProtoChunk) this.loadStarlightLightData(level, new ImposterProtoChunk((LevelChunk)chunk, false)); // Paper - starlight
++            if (cleanDiskLoad != null && CleanLoadedChunks.shouldClearOnLoad(cleanDiskLoad[0] && chunk.isLightCorrect())) {
++                chunk.tryMarkSaved();
++            }
++            return loaded;
+         }
+ 
+         ProtoChunk protoChunk = (ProtoChunk)chunk;
+@@ -717,7 +816,8 @@ public record SerializableChunkData(
+         return outmap;
+     }
+ 
+-    private static Map<Structure, LongSet> unpackStructureReferences(final RegistryAccess registryAccess, final ChunkPos pos, final CompoundTag tag) {
++    private static Map<Structure, LongSet> unpackStructureReferences(final RegistryAccess registryAccess, final ChunkPos pos, final CompoundTag tag,
++                                                                     final boolean @Nullable [] cleanDiskLoad) {
+         Map<Structure, LongSet> outmap = Maps.newHashMap();
+         Registry<Structure> structuresRegistry = registryAccess.lookupOrThrow(Registries.STRUCTURE);
+         CompoundTag referencesTag = tag.getCompoundOrEmpty("References");
+@@ -725,13 +825,17 @@ public record SerializableChunkData(
+             Identifier structureId = Identifier.tryParse(key);
+             Structure structureType = structuresRegistry.getValue(structureId);
+             if (structureType == null) {
++                if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
+                 LOGGER.warn("Found reference to unknown structure '{}' in chunk {}, discarding", structureId, pos);
+             } else {
+                 Optional<long[]> longArray = entry.asLongArray();
+-                if (!longArray.isEmpty()) {
++                if (longArray.isEmpty()) {
++                    if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
++                } else {
+                     outmap.put(structureType, new LongOpenHashSet(Arrays.stream(longArray.get()).filter(chunkLongPos -> {
+                         ChunkPos refPos = ChunkPos.unpack(chunkLongPos);
+                         if (refPos.getChessboardDistance(pos) > 8) {
++                            if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
+                             LOGGER.warn("Found invalid structure reference [ {} @ {} ] for chunk {}.", structureId, refPos, pos);
+                             return false;
+                         } else {
