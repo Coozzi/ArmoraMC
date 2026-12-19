@@ -601,7 +601,7 @@ python3 tools/benchmark/first_edit.py "$out/seed" "$PURPUR" "$out/first.jar" "$o
 
 ### Compare normal terrain generation and NBT reload
 
-Use the private Linux namespace and CPU, memory and I/O limits of the [mixed test](#compare-concurrent-chunk-reads-and-forced-saves). Set `ARMORA` to the absolute Paperclip path with patches through 0035, `CACHE` to the matching cache and `SCRATCH` to an empty private directory. Run from the checkout after accepting the Minecraft EULA. Only use a dedicated test server and synthetic data. Do not install the terrain probe on live worlds.
+Use the private Linux namespace and CPU, memory and I/O limits of the [mixed test](#compare-concurrent-chunk-reads-and-forced-saves). Set `ARMORA` to the absolute Paperclip path with patches through 0036, `CACHE` to the matching cache and `SCRATCH` to an empty private directory. Run from the checkout after accepting the Minecraft EULA. Only use a dedicated test server and synthetic data. Do not install the terrain probe on live worlds.
 
 ```bash
 set -eu
@@ -622,6 +622,7 @@ printf '[]' >"$out/seed/whitelist.json"
   java -Darmoramc.trackSectionNbt=true -cp "classes:$cp" org.mcserver.acceleration.SectionPaletteChecks
   javac -proc:none -cp "$cp" -d plugin "$repo/integration-tests/terrain/TerrainProbe.java" \
     "$repo/integration-tests/terrain/FlushFollow.java" \
+    "$repo/integration-tests/terrain/TerrainRecovery.java" \
     "$repo/integration-tests/plugins/SaveTrace.java"
   jar cf seed/plugins/MCProbe.jar -C plugin . -C "$repo/integration-tests/terrain" plugin.yml
 )
@@ -673,6 +674,23 @@ python3 tools/benchmark/replay_summary.py "${reports[@]}"
 The capture restores the target region from the pre-shutdown sample after the generation JVM stops. All reloads must match the full world, region, seed, server and probe hashes as well as the sampled fingerprint. The runner checks that a tapered run exercised both priorities. The capture is excluded from the three pooled results.
 
 Compare `followP99Ms`, `followOver50` and `followMaxMs` over all 240 ticks per run. Also inspect each run, the first 20 ticks, the remaining 220, command duration and the combined window. The first follow-up tick includes reporting. Its measured reporting cost is retained in `reportNs`. The secondary `afterFirstP99Ms` excludes that entire tick for sensitivity analysis only. The [replay report](arm64-flush-replay.md) covers the activation decision.
+
+### Measure save stalls without reporting in the first tick
+
+Use a fresh [normal terrain fixture](#compare-normal-terrain-generation-and-nbt-reload) through probe packaging. Keep the [live priority resource limits](#compare-live-flush-priority) and a clean JVM environment. The deferred trial also changes the 96 marker blocks after verifying them on reload. Compare modes within this series only.
+
+```bash
+reports=()
+for name in freeze normal1 high1 taper1 fast1 boost1 boost2 fast2 taper2 high2 normal2 taper3 boost3 normal3 high3 fast3; do
+  python3 tools/benchmark/flush_replay.py --deferred "$out/seed" "$ARMORA" "$out/frozen" "$name" "$out/$name.json"
+  reports+=("$out/$name.json")
+done
+python3 tools/benchmark/replay_summary.py --deferred "${reports[@]}"
+```
+
+Normal, high and taper repeat the original policies. Fast uses `-Darmoramc.flushDeflate=true` at normal priority. Boost combines that switch with `-Darmoramc.prioritizeFlush=true`. All modes retain the blocking save tick and all 240 follow-up ticks. CPU and elapsed snapshots precede formatting, fingerprinting and logging. Process I/O and RSS are sampled at the command completion message and on receipt of the follow-up report, so the latter can include report output. Stack frame counters identify where the watchdog sampled the wait. They do not measure duration.
+
+After observation, the runner requires two matching reads of the target region before shutdown. It opens those bytes in a separate JVM, verifies chunk positions, reads the packed palette at each edited location and checks the zlib level flags. It records the payload and allocated sectors for these 96 slots. The checks are specific to this 26.3 test fixture. Keep the backup and recovery procedures for live data separate. See the [save stall results](arm64-flush-stalls.md).
 
 ### Compare compression under sustained saves
 

@@ -19,6 +19,7 @@ import org.mcserver.acceleration.SectionPalettes;
 /** One bounded sequence per JVM on a disposable normal Overworld. */
 public final class TerrainProbe extends JavaPlugin implements Listener {
     private static final int COUNT = 96;
+    private static final boolean DEFER = Boolean.getBoolean("armoramc.deferTerrainReport");
     private final long[] latency = new long[COUNT];
     private final long[] ticks = new long[6000];
     private final Chunk[] chunks = new Chunk[COUNT];
@@ -65,6 +66,8 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 getLogger().severe("Missing terrain marker " + i);
                 return;
             }
+            // A fresh, distinct edit proves that the reload flush itself persisted the block.
+            if (DEFER && !generate) chunk.getBlock(5, 304, 7).setType(marker(i ^ 1), false);
             latency[i] = elapsed;
             chunks[i] = chunk;
             complete++;
@@ -92,23 +95,28 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
         World world = Bukkit.getWorlds().getFirst();
         marker(0).createBlockData();
         new BukkitRunnable() {
-            private long save;
+            private long save, elapsed, used, primaryHeap;
+            private long[] after;
 
             @Override public void run() {
                 if (save != 0 && !measuring) {
                     peakHeap = Math.max(peakHeap, Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
                     if (follow.complete()) {
-                        getLogger().info(follow.report(System.nanoTime() - begin, os.getProcessCpuTime() - cpu, peakHeap));
+                        String result = follow.report(System.nanoTime() - begin, os.getProcessCpuTime() - cpu, peakHeap);
+                        if (DEFER) report();
+                        getLogger().info(result);
                         cancel();
                     }
                     return;
                 }
                 if (save != 0) {
                     measuring = false;
+                    elapsed = System.nanoTime() - begin;
+                    used = os.getProcessCpuTime() - cpu;
+                    primaryHeap = peakHeap;
+                    after = SectionPalettes.counters();
+                    if (DEFER) return;
                     long reportStart = System.nanoTime();
-                    long elapsed = System.nanoTime() - begin;
-                    long used = os.getProcessCpuTime() - cpu;
-                    long[] after = SectionPalettes.counters();
                     if (trace != null) {
                         try {
                             getLogger().info("TERRAIN_TRACE " + trace.finish());
@@ -119,12 +127,7 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                             trace = null;
                         }
                     }
-                    getLogger().info("TERRAIN_LATENCY " + Arrays.toString(latency));
-                    for (int i = 0; i < count; i += 100)
-                        getLogger().info("TERRAIN_TICKS " + Arrays.toString(Arrays.copyOfRange(ticks, i, Math.min(count, i + 100))));
-                    getLogger().info("TERRAIN_DONE " + generate + " " + SectionPalettes.ENABLED + " "
-                            + elapsed + " " + used + " " + peakHeap + " " + save + " " + (after[0] - before[0])
-                            + " " + (after[1] - before[1]) + " " + fingerprint(world));
+                    report();
                     if (follow == null) cancel();
                     else follow.reported(reportStart);
                     return;
@@ -158,6 +161,15 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 } else if (submitted < COUNT && submitted - complete < 4 && count % 2 == 0) {
                     request(world, generate);
                 }
+            }
+
+            private void report() {
+                getLogger().info("TERRAIN_LATENCY " + Arrays.toString(latency));
+                for (int i = 0; i < count; i += 100)
+                    getLogger().info("TERRAIN_TICKS " + Arrays.toString(Arrays.copyOfRange(ticks, i, Math.min(count, i + 100))));
+                getLogger().info("TERRAIN_DONE " + generate + " " + SectionPalettes.ENABLED + " "
+                        + elapsed + " " + used + " " + primaryHeap + " " + save + " " + (after[0] - before[0])
+                        + " " + (after[1] - before[1]) + " " + fingerprint(world));
             }
         }.runTaskTimer(this, 60L, 1L);
         return true;

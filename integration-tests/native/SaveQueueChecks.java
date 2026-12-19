@@ -54,6 +54,20 @@ public final class SaveQueueChecks {
         check(SaveQueue.status().matches((enabled ? "queue" : "default")
             + " serializations=1 serializeWaitNs=[0-9]+ encodes=1 encodeWaitNs=[0-9]+ busy=1 streams=4 fast="
             + (enabled ? 2 : 0) + " flushes=1 drainNs=[0-9]+"));
+        boolean flush = Boolean.getBoolean("armoramc.flushDeflate");
+        for (int mask = 0; mask < 8; mask++) {
+            check(SaveQueue.useFlushDeflate((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0)
+                  == (flush && mask == 1));
+        }
+        try (var live = SaveQueue.enter(1, 1, true)) {
+            roundTrip(flush);
+            check(!CompletableFuture.supplyAsync(() -> SaveQueue.fastDeflate(false)).join());
+            try (var ordinary = SaveQueue.enter(1, 1, false)) {
+                roundTrip(false);
+            }
+            roundTrip(flush);
+        }
+        roundTrip(false);
         System.out.println("PASS queue threshold, mixed levels, round trip, thread isolation and cleanup");
     }
 }

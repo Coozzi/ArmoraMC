@@ -1,6 +1,19 @@
 # ArmoraMC validation record
 
-## v0.5.0-alpha development
+## v1.0.0-alpha release plan
+
+The next planned GitHub prerelease after [v0.4.0-alpha](releases/v0.4.0-alpha.md) is **v1.0.0-alpha**. Keep intermediate builds and their measurements internal. The `v0.5.0-alpha` development work below contributes to this single public release. Keep download links on the published build until the new package is available.
+
+### Internal checkpoints
+
+- [ ] **Save stalls.** Repeat the [fixed-world replay](arm64-flush-replay.md) with reporting deferred until after the 240 follow-up ticks. Keep the first tick in the results. Investigate the watchdog reports during all nine blocking saves and verify completion and recovery.
+- [ ] **Gameplay.** Profile [chunk loading and block edits](gameplay-native-review.md) with moving players. Compare the candidate, the previous alpha and upstream Purpur under the [same ARM64 workload](benchmarking.md#performance-priority). Report slow ticks, p99, worst stall, throughput and resource costs. Separate KVM results from physical hardware measurements.
+- [ ] **Release candidate.** Test the exact binaries with [no plugins and with LuckPerms](compatibility.md), including login, permissions, restart and world recovery. Check Java fallback and SHADOW correctness. Keep native acceleration OFF by default and retain optional plugins.
+- [ ] **Single public package.** Pin the runtime commit and file hashes in `deployment/manifests/v1.0.0-alpha.json`. Prepare release notes with known limitations and update the five language editions of the download and installation guides together. Verify the [packager](../tools/package_release.py) output, checksum and clean installation before publishing the GitHub prerelease.
+
+### Internal results from v0.5.0-alpha development
+
+The [deferred flush-stall replay](arm64-flush-stalls.md) tested patch `0036` (`-Darmoramc.flushDeflate=true`) across 15 ARM64 KVM reload JVMs on the same frozen world with reporting deferred past the 240-tick window. Combining live-flush priority and level-1 DEFLATE (`boost`) reduced mean flush time from 11.621 to 8.898 s (−23.43%) with 0 watchdogs and lowered total CPU from 80.45 to 72.99 s (−9.27%), while `fast` alone reached 10.250 s (−11.80%). However, normal priority kept the lowest pooled follow-up p99 (19.36 vs 29.60 ms `fast` and 41.47 ms `boost`), and fast DEFLATE grew marker payloads by 20.52% (564 to 597 sectors). All 1,536 pre-shutdown marker checks (1,440 reload edits + 96 capture) and zlib header flags passed. Both switches stay off.
 
 The [fixed-world replay](arm64-flush-replay.md) compared three priority policies in nine ARM64 KVM reload JVMs. Limiting promotion to the first half of the holder traversal reduced post-save p99 from 38.41 to 27.44 ms versus full promotion. Normal priority had the lowest pooled post-save p99 at 10.21 ms. All 864 marker checks passed. The two priority switches remain off.
 

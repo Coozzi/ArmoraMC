@@ -49,7 +49,7 @@ def parse_follow(line):
                 returned=json.loads(returned), settled=json.loads(settled), tickNs=json.loads(ticks))
 
 
-def validate_follow(row, high, taper=False):
+def validate_follow(row, high, taper=False, fast=False):
     f = row['follow']
     q = f['queue']
     counters = [f['promoted'], f['partialNs'], f['fullNs'], *q.values(), *f['returned'], *f['settled']]
@@ -57,7 +57,7 @@ def validate_follow(row, high, taper=False):
             or (taper and f['promoted'] >= q['serializations'])
             or any(type(n) is not int or n < 0 for n in counters)
             or not 0 < f['partialNs'] + f['fullNs'] <= row['flushNs']
-            or q.keys() != QUEUE_KEYS or q['fast'] or not q['flushes']
+            or q.keys() != QUEUE_KEYS or bool(q['fast']) != fast or q['fast'] > q['streams'] or not q['flushes']
             or not q['serializations'] or not q['encodes']
             or len(f['returned']) != 10 or len(f['settled']) != 10
             or len(f['tickNs']) != 240 or any(type(n) is not int or n <= 0 for n in f['tickNs'])
@@ -143,7 +143,7 @@ def wait(server, marker, timeout):
             raise
 
 
-def measure(fixture, jar, phase, options, enabled=False, profile=False, high=None, taper=False):
+def measure(fixture, jar, phase, options, enabled=False, profile=False, high=None, taper=False, deferred=False, fast=False):
     region = fixture / 'world' / mixed.REGION
     captured = None
     (fixture / 'server.properties').write_text(properties())
@@ -157,9 +157,25 @@ def measure(fixture, jar, phase, options, enabled=False, profile=False, high=Non
         wait(server, 'TERRAIN_START', 60)
         initial = mixed.io(pid)
         print(phase, 'ready', flush=True)
-        wait(server, 'TERRAIN_DONE ', 360)
-        after = mixed.io(pid)
+        # Use the command's own completion line. No reporting, hashing or disk inspection
+        # on the server thread during the 240 follow-up ticks.
+        if deferred:
+            wait(server, 'Saved the game', 360)
+            after = mixed.io(pid)
+            primary_rss = compare.rss_hwm(pid)
+        wait(server, 'TERRAIN_DONE ', 80 if deferred else 360)
+        if not deferred:
+            after = mixed.io(pid)
+            primary_rss = compare.rss_hwm(pid)
         row = parse(server.all_lines[offset:], phase, enabled)
+        if deferred:
+            lines = server.all_lines[offset:]
+            row['watchdogFrames'] = {key: sum(token in line for line in lines) for key, token in (
+                ('partial', 'MoonriseRegionFileIO.partialFlush('), ('full', 'MoonriseRegionFileIO.flush('),
+                ('force', 'MoonriseRegionFileIO.flushRegionStorages('))}
+            if any('Failed to save chunk' in line or 'Exception when flushing' in line
+                   or 'Serialization task for chunk data failed' in line for line in lines):
+                raise ValueError('server reported a failed save')
         if profile:
             raw, = (s.split('TERRAIN_TRACE ', 1)[1] for s in server.all_lines[offset:] if 'TERRAIN_TRACE ' in s)
             trace = json.loads(raw)
@@ -167,8 +183,8 @@ def measure(fixture, jar, phase, options, enabled=False, profile=False, high=Non
                     or set(trace['stages']) != {'snapshot', 'serialize', 'encode', 'write'}):
                 raise ValueError('incomplete save trace')
             row['trace'] = trace
-        row.update(io={k: after[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
-        if phase == 'generate':
+        row.update(io={k: after[k]-v for k, v in initial.items()}, rssBytes=primary_rss)
+        if phase == 'generate' and not deferred:
             captured = region.read_bytes()
             if captured != region.read_bytes():
                 raise ValueError('region still changing after flush')
@@ -177,7 +193,11 @@ def measure(fixture, jar, phase, options, enabled=False, profile=False, high=Non
             final = mixed.io(pid)
             follow.update(io={k: final[k]-v for k, v in initial.items()}, rssBytes=compare.rss_hwm(pid))
             row['follow'] = follow
-            validate_follow(row, high, taper)
+            validate_follow(row, high, taper, fast)
+        if deferred:
+            captured = region.read_bytes()
+            if captured != region.read_bytes():
+                raise ValueError('region still changing after observation')
         print(phase, 'complete', row['fingerprint'], flush=True)
     finally:
         server.stop()

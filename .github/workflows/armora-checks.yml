@@ -112,8 +112,10 @@ jobs:
             integration-tests/native/SaveQueueChecks.java \
             integration-tests/native/SaveStageChecks.java
           for queue in false true; do
-            java -Darmoramc.trackSaveQueue=true -Darmoramc.queueDeflate="$queue" \
-              -cp .armora-stage-classes org.mcserver.monitoring.SaveQueueChecks
+              for flush in false true; do
+                java -Darmoramc.trackSaveQueue=true -Darmoramc.queueDeflate="$queue" -Darmoramc.flushDeflate="$flush" \
+                  -cp .armora-stage-classes org.mcserver.monitoring.SaveQueueChecks
+              done
           done
           for fast in false true; do
             for enabled in false true; do

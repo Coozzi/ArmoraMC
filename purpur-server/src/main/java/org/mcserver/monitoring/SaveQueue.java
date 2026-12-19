@@ -5,8 +5,9 @@ import java.util.concurrent.atomic.LongAdder;
 /** Save worker pressure and optional counters. No world, chunk or NBT references. */
 public final class SaveQueue implements AutoCloseable {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.queueDeflate");
+    public static final boolean FLUSH = Boolean.getBoolean("armoramc.flushDeflate");
     public static final boolean TRACK = Boolean.getBoolean("armoramc.trackSaveQueue");
-    public static final boolean ACTIVE = ENABLED || TRACK;
+    public static final boolean ACTIVE = ENABLED || FLUSH || TRACK;
     private static final ThreadLocal<SaveQueue> CURRENT = new ThreadLocal<>();
     private static final LongAdder serializations = new LongAdder();
     private static final LongAdder serializeWait = new LongAdder();
@@ -21,17 +22,25 @@ public final class SaveQueue implements AutoCloseable {
     private final SaveQueue previous;
     private final boolean fast;
 
-    private SaveQueue(boolean pressure) {
+    private SaveQueue(boolean fast) {
         previous = CURRENT.get();
-        fast = ENABLED && pressure;
+        this.fast = fast;
         CURRENT.set(this);
+    }
+
+    public static boolean useFlushDeflate(boolean flush, boolean shutdown, boolean emergency) {
+        return FLUSH && flush && !shutdown && !emergency;
     }
 
     /** Scheduled and executed are separate snapshots. Only use the difference as a hint. */
     public static SaveQueue enter(long scheduled, long executed) {
+        return enter(scheduled, executed, false);
+    }
+
+    public static SaveQueue enter(long scheduled, long executed, boolean fastFlush) {
         boolean pressure = scheduled - executed >= 2;
         if (TRACK && pressure) busy.increment();
-        return new SaveQueue(pressure);
+        return new SaveQueue((ENABLED && pressure) || (FLUSH && fastFlush));
     }
 
     @Override public void close() {
