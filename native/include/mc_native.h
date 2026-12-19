@@ -21,6 +21,23 @@ int32_t mc_pack_palette4_neon(const uint32_t*, size_t, uint64_t*, size_t);
  * Discard all output words if the return value is nonzero.
  */
 int32_t mc_pack_palette4_batch(const uint32_t*, size_t, uint64_t*, size_t);
+/* Optional ABI 1 4-bit block counting.
+ * Counts occurrences of IDs 0..15 across 256 packed words (4096 voxels).
+ * If rt_mask != 0, writes tagged coordinates (id << 12) | voxel_index in
+ * strictly ascending voxel order to rt_coords (capacity must be 4096) and
+ * returns the number of entries written (0..4096).
+ * If rt_mask == 0, rt_coords may be NULL and 0 is returned.
+ * Errors: -1 invalid words/len, -2 invalid counts/coords, -3 rt_mask > 0xFFFF,
+ * -4 NEON unavailable. */
+int32_t mc_count_palette4(const uint64_t* words, size_t word_count, uint32_t rt_mask,
+                          uint32_t* counts, size_t counts_len,
+                          uint16_t* rt_coords, size_t coords_cap);
+int32_t mc_count_palette4_scalar(const uint64_t* words, size_t word_count, uint32_t rt_mask,
+                                 uint32_t* counts, size_t counts_len,
+                                 uint16_t* rt_coords, size_t coords_cap);
+int32_t mc_count_palette4_neon(const uint64_t* words, size_t word_count, uint32_t rt_mask,
+                               uint32_t* counts, size_t counts_len,
+                               uint16_t* rt_coords, size_t coords_cap);
 #ifdef __cplusplus
 }
 #endif

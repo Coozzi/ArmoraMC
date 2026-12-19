@@ -14,7 +14,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.mcserver.acceleration.BlockCounting;
 import org.mcserver.acceleration.CleanLoadedChunks;
+import org.mcserver.acceleration.DirectSectionDecode;
+import org.mcserver.acceleration.NativeEngine;
 import org.mcserver.acceleration.SectionPalettes;
 
 /** One bounded sequence per JVM on a disposable normal Overworld. */
@@ -30,6 +33,9 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
     private long peakHeap, begin, cpu;
     private long[] before;
     private long[] cleanBefore;
+    private long[] blockCountBefore;
+    private long[] directBefore;
+    private long nativeBlockBefore;
     private SaveTrace trace;
     private FlushFollow follow;
 
@@ -141,6 +147,9 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                     }
                     before = SectionPalettes.counters();
                     cleanBefore = CleanLoadedChunks.TRACK ? CleanLoadedChunks.counters() : null;
+                    blockCountBefore = BlockCounting.TRACK ? BlockCounting.counters() : null;
+                    directBefore = DirectSectionDecode.TRACK ? DirectSectionDecode.counters() : null;
+                    nativeBlockBefore = NativeEngine.INSTANCE.blockCountCalls();
                     cpu = os.getProcessCpuTime();
                     begin = System.nanoTime();
                     measuring = true;
@@ -166,6 +175,13 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 }
             }
 
+            private static long[] delta(long[] after, long[] start) {
+                if (start == null) return after;
+                long[] out = new long[after.length];
+                for (int i = 0; i < after.length; i++) out[i] = after[i] - start[i];
+                return out;
+            }
+
             private void report() {
                 getLogger().info("TERRAIN_LATENCY " + Arrays.toString(latency));
                 for (int i = 0; i < count; i += 100)
@@ -173,6 +189,12 @@ public final class TerrainProbe extends JavaPlugin implements Listener {
                 getLogger().info("TERRAIN_DONE " + generate + " " + SectionPalettes.ENABLED + " "
                         + elapsed + " " + used + " " + primaryHeap + " " + save + " " + (after[0] - before[0])
                         + " " + (after[1] - before[1]) + " " + fingerprint(world));
+                if (BlockCounting.TRACK || DirectSectionDecode.TRACK) {
+                    long[] bc = delta(BlockCounting.counters(), blockCountBefore);
+                    long[] dd = delta(DirectSectionDecode.counters(), directBefore);
+                    long nbc = NativeEngine.INSTANCE.blockCountCalls() - nativeBlockBefore;
+                    getLogger().info("TERRAIN_STAGE2 " + Arrays.toString(bc) + "|" + Arrays.toString(dd) + "|" + nbc + "|" + NativeEngine.INSTANCE.status());
+                }
             }
         }.runTaskTimer(this, 60L, 1L);
         return true;

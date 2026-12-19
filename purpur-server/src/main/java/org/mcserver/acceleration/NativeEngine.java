@@ -15,6 +15,12 @@ public final class NativeEngine {
     private final LongAdder eligible = new LongAdder(), calls = new LongAdder(), nanos = new LongAdder();
     private final LongAdder fallback = new LongAdder(), mismatch = new LongAdder();
     private final LongAdder readouts = new LongAdder();
+    private final LongAdder blockCounts = new LongAdder();
+    private static final ThreadLocal<VerifyBuffers> VERIFY = ThreadLocal.withInitial(VerifyBuffers::new);
+    private static final class VerifyBuffers {
+        final int[] counts = new int[16];
+        final short[] coords = new short[4096];
+    }
     private volatile NativeLibrary library;
     private boolean initialized;
 
@@ -41,6 +47,9 @@ public final class NativeEngine {
                     if (ids[i] != 15 - i) throw new IllegalStateException("Readout order failed");
                 }
             }
+            if (Boolean.getBoolean("armoramc.nativeBlockCount") && candidate.hasBlockCount()) {
+                selfTestCount4(candidate);
+            }
             library = candidate;
             mode.set(requested);
         } catch (RuntimeException | LinkageError e) {
@@ -48,6 +57,83 @@ public final class NativeEngine {
             LOG.warning("Native startup failed, using Java: " + e);
         }
         LOG.info(status());
+    }
+
+    private static void selfTestCount4(NativeLibrary candidate) {
+        long[] words = new long[256];
+        for (int i = 0; i < 128; i++) words[i] = 0x1111111111111111L * (i & 15);
+        for (int i = 128; i < 255; i++) words[i] = 0xfedcba9876543210L;
+        words[255] = 9L << 60;
+        for (int rtMask : new int[]{0, (1 << 9) | (1 << 15)}) {
+            int[] expCounts = new int[16];
+            short[] expCoords = new short[4096];
+            int expRt = 0;
+            for (int wi = 0; wi < 256; wi++) {
+                long w = words[wi];
+                for (int j = 0; j < 16; j++) {
+                    int id = (int) ((w >>> (j * 4)) & 15);
+                    expCounts[id]++;
+                    if (((rtMask >>> id) & 1) != 0) {
+                        expCoords[expRt++] = (short) ((id << 12) | (wi * 16 + j));
+                    }
+                }
+            }
+            int[] gotCounts = new int[16];
+            short[] gotCoords = new short[4096];
+            int gotRt = candidate.count4(words, rtMask, gotCounts, gotCoords);
+            if (gotRt != expRt || !Arrays.equals(gotCounts, expCounts)
+                || (expRt > 0 && Arrays.mismatch(gotCoords, 0, expRt, expCoords, 0, expRt) >= 0)) {
+                throw new IllegalStateException("Block count self test failed for rtMask=" + rtMask);
+            }
+        }
+    }
+
+    public long blockCountCalls() {
+        return blockCounts.sum();
+    }
+
+    // Returns 0..4096 on NATIVE success, -2 to request SHADOW verification after Java runs, -1 for Java fallback.
+    public int count4(long[] raw, int rtMask, int[] counts, short[] rtCoords) {
+        Mode current = mode.get();
+        NativeLibrary lib = library;
+        if (current == Mode.OFF || lib == null || !lib.hasBlockCount()) return -1;
+        if (current == Mode.SHADOW) return -2;
+        try {
+            int rtCount = lib.count4(raw, rtMask, counts, rtCoords);
+            if (rtCount >= 0) {
+                blockCounts.increment();
+                return rtCount;
+            }
+        } catch (RuntimeException | LinkageError e) {
+            disable("block count failed: " + e);
+        }
+        fallback.increment();
+        return -1;
+    }
+
+    public void verifyCount4(long[] raw, int rtMask, int[] javaCounts, short[] javaTaggedCoords, int javaRtCount) {
+        if (mode.get() != Mode.SHADOW) return;
+        NativeLibrary lib = library;
+        if (lib == null || !lib.hasBlockCount()) return;
+        VerifyBuffers vb = VERIFY.get();
+        try {
+            int nativeRt = lib.count4(raw, rtMask, vb.counts, vb.coords);
+            if (nativeRt < 0) {
+                fallback.increment();
+                return;
+            }
+            if (nativeRt != javaRtCount
+                || Arrays.mismatch(vb.counts, 0, 16, javaCounts, 0, 16) >= 0
+                || (javaRtCount > 0 && Arrays.mismatch(vb.coords, 0, javaRtCount, javaTaggedCoords, 0, javaRtCount) >= 0)) {
+                mismatch.increment();
+                disable("shadow block count mismatch");
+                return;
+            }
+            blockCounts.increment();
+        } catch (RuntimeException | LinkageError e) {
+            fallback.increment();
+            disable("shadow block count failed: " + e);
+        }
     }
 
     // Zero selects the unchanged Java readout, -1 requests verification after Java runs.

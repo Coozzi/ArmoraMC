@@ -707,6 +707,28 @@ python3 tools/benchmark/replay_summary.py --clean "${reports[@]}"
 
 All three reload modes keep standard DEFLATE (`fastStreams = 0`), defer reporting past tick 240, and enable `-Darmoramc.trackCleanLoadedChunks=true`. `clean` enables `-Darmoramc.cleanLoadedChunks=true` at normal priority; `cleanhigh` adds `-Darmoramc.prioritizeFlush=true`. After observation, `TerrainRecovery --verify-neighbors` opens two matching pre-shutdown reads of `r.50.50.mca` in a separate JVM, bounds payloads against `Math.min(capacity, fileLength - offset)`, and verifies all 96 edited marker slots plus every saved non-marker `minecraft:full` chunk in the region (793 in the frozen seed). See the [clean-loaded-chunks results](arm64-flush-clean.md).
 
+### Measure Stage 2 chunk-load acceleration on a fixed world
+
+Build the Paperclip JAR with patch `0038`, rebuild `MCProbe` from `integration-tests/terrain/`, and build the target `libmc_native.so` with Zig 0.15.2. Use a fresh disposable seed on private ext4 and run one JVM at a time under the same isolation limits as the clean-loaded-chunks replay.
+
+```bash
+set -eu
+out=$(mktemp -d "$SCRATCH/chunkload.XXXXXXXX")
+export TMPDIR="$out" PYTHONDONTWRITEBYTECODE=1
+for name in freeze shadow base1 direct1 neon1 combo1 direct2 neon2 combo2 base2 neon3 combo3 base3 direct3; do
+  python3 tools/benchmark/chunk_load.py "$out/seed" "$ARMORA" "$LIB" "$out/frozen" "$name" "$out/$name.json"
+done
+python3 tools/benchmark/chunk_load_summary.py "$out"
+```
+
+All 14 trials keep `cleanLoadedChunks=false` and standard DEFLATE (`fastStreams = 0`, `recovery.fast = 0`) and defer reporting past tick 240 (`reportNs = 0`). `shadow` enables `armoramc.directSectionDecodeShadow=true` and `armoramc.nativeBlockCount=true` in `SHADOW` mode (`kernel=neon`). `direct`, `neon`, and `combo` toggle `armoramc.directSectionDecode` and `armoramc.nativeBlockCount` (`NATIVE` mode) individually and together across three rotated rounds. `chunk_load_summary.py` verifies matching SHA-256 digests, fingerprint, recovery counts, shadow zero-mismatch checks, and zero fallbacks.
+
+Standalone verification checks:
+- `NativeCountFfmChecks`: compiles and runs without Minecraft classes against `NativeBufferPool.java`, `NativeLibrary.java`, and `NativeEngine.java` (`-Darmoramc.nativeBlockCount=true --enable-native-access=ALL-UNNAMED`).
+- `DirectSectionDecodeChecks` and `NativeBlockCountChecks --verify`: run from a disposable working directory with the Paperclip runtime classpath (`versions/` jars before `libraries/` jars) and target native library.
+
+See the [Stage 2 chunk-load results](arm64-chunk-load.md).
+
 ### Compare compression under sustained saves
 
 Use the disposable Java-only seed from the worker comparison. Select a private scratch directory on the storage device to measure. Keep it outside the seed. All world copies and extracted server files go there. The script never installs a plugin on a running server. Run each pair sequentially under the same CPU, heap and storage conditions. Record the JDK version, device and filesystem alongside the results.

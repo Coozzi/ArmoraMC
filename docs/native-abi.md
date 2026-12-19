@@ -22,6 +22,14 @@ The AArch64 kernel uses NEON to interleave low and high nibbles, look up 16 rema
 
 See the [ARM64 readout comparison](arm64-native-readout.md) for measurements and limitations. Keep this property absent on live servers.
 
+## Experimental four-bit block counting
+
+Patch `0038` adds additive ABI 1 symbols for counting four-bit `SimpleBitStorage` sections (`mc_native_abi_version()` remains `1`): `mc_count_palette4`, `mc_count_palette4_scalar`, and `mc_count_palette4_neon`. They stay inactive unless the server runs in SHADOW or approved NATIVE mode with `-Darmoramc.nativeBlockCount=true`.
+
+`mc_count_palette4*` accepts 256 packed 64-bit words (4,096 voxels), a 16-bit `rt_mask` selecting randomly ticking palette IDs (`0..15`), an output array of 16 `uint32_t` counts, and an optional `rt_coords` buffer of capacity 4,096 `uint16_t` entries (`NULL` and capacity `0` allowed when `rt_mask == 0`). On success it writes exact counts for all 16 IDs and returns `0..4096`, the number of tagged `(id << 12) | voxel_index` entries written to `rt_coords` in strictly ascending voxel order. Error codes match the existing ABI convention: `-1` invalid words/length, `-2` invalid counts/coords pointer or length, `-3` `rt_mask > 0xFFFF`, `-4` requested NEON unavailable.
+
+`NativeBufferPool.Buffers` pre-slices `countOut` (`input[0..64)`) and `coordsOut` (`input[64..8256)`) inside the existing 18,432-byte slot, using `output` for the private 2 KiB copy of the packed words. No extra off-heap memory is reserved and per-call heap allocation is zero. `NativeEngine.blockCountCalls()` exposes the count separately so `NativeEngine.status()` keeps its existing format. In SHADOW mode, `verifyCount4` compares counts, entry count, and tagged coordinates against Java on thread-local buffers and latches `mode=OFF` on mismatch. See the [Stage 2 chunk-load report](arm64-chunk-load.md) for measurements and limitations.
+
 ## Experimental batch API
 
 The additive ABI 1 symbol `mc_pack_palette4_batch` accepts 1–16 consecutive sections. For N sections the input count must be exactly N × 4,096 and the output count N × 256. Counts are elements, not bytes. Use the same alignment and non-overlap rules as the single-section entry point. If a later section contains an invalid value, earlier sections may have been written. Discard the entire output on any error.

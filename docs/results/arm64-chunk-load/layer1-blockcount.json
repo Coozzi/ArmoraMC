@@ -1,0 +1,577 @@
+{
+  "schema": "armoramc.layer1-blockcount.v1",
+  "directVerify": "{\"ok\":true,\"blockSections\":21336,\"biomeSections\":21336,\"syntheticChecks\":7,\"fallbackChecks\":14}",
+  "blockCountVerify": "{\"ok\":true,\"arch\":\"aarch64\",\"kernels\":[\"scalar\",\"neon\"],\"syntheticCases\":24,\"mcaSections\":6791,\"shadowVerified\":true}",
+  "summary": {
+    "moonrise": {
+      "rounds": 3,
+      "sections": 6791,
+      "medianOfMedianMs": 112.87,
+      "medianOfUsPerSection": 16.621,
+      "medianOfAllocBytes": 3242336,
+      "perRoundMs": [
+        101.669,
+        115.755,
+        112.87
+      ],
+      "perRoundUs": [
+        14.971,
+        17.045,
+        16.621
+      ],
+      "perRoundAllocBytes": [
+        3242336,
+        3242336,
+        3242336
+      ]
+    },
+    "javahist": {
+      "rounds": 3,
+      "sections": 6791,
+      "medianOfMedianMs": 81.047,
+      "medianOfUsPerSection": 11.935,
+      "medianOfAllocBytes": 0,
+      "perRoundMs": [
+        81.047,
+        33.619,
+        86.921
+      ],
+      "perRoundUs": [
+        11.935,
+        4.951,
+        12.8
+      ],
+      "perRoundAllocBytes": [
+        0,
+        0,
+        0
+      ]
+    },
+    "scalar": {
+      "rounds": 3,
+      "sections": 6791,
+      "medianOfMedianMs": 34.818,
+      "medianOfUsPerSection": 5.127,
+      "medianOfAllocBytes": 0,
+      "perRoundMs": [
+        34.818,
+        18.65,
+        73.474
+      ],
+      "perRoundUs": [
+        5.127,
+        2.746,
+        10.819
+      ],
+      "perRoundAllocBytes": [
+        0,
+        0,
+        0
+      ]
+    },
+    "neon": {
+      "rounds": 3,
+      "sections": 6791,
+      "medianOfMedianMs": 18.782,
+      "medianOfUsPerSection": 2.766,
+      "medianOfAllocBytes": 0,
+      "perRoundMs": [
+        18.782,
+        72.177,
+        17.837
+      ],
+      "perRoundUs": [
+        2.766,
+        10.628,
+        2.627
+      ],
+      "perRoundAllocBytes": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "runs": [
+    {
+      "round": 1,
+      "mode": "moonrise",
+      "peakBytes": 533221376,
+      "data": {
+        "mode": "moonrise",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 101.669,
+        "meanMs": 96.346,
+        "usPerSection": 14.971,
+        "nsPerVoxel": 3.655,
+        "medianAllocBytes": 3242336,
+        "passNs": [
+          114050071,
+          164005768,
+          114199912,
+          112522588,
+          101669477,
+          65981980,
+          64926938,
+          65669859,
+          64090935
+        ],
+        "passAlloc": [
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336
+        ],
+        "blockCountCalls": 0,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 1,
+      "mode": "javahist",
+      "peakBytes": 534106112,
+      "data": {
+        "mode": "javahist",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 81.047,
+        "meanMs": 66.775,
+        "usPerSection": 11.935,
+        "nsPerVoxel": 2.914,
+        "medianAllocBytes": 0,
+        "passNs": [
+          86998397,
+          37056582,
+          81047221,
+          81305582,
+          33797572,
+          82692025,
+          84988232,
+          32200048,
+          80887861
+        ],
+        "passAlloc": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 0,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 1,
+      "mode": "scalar",
+      "peakBytes": 531681280,
+      "data": {
+        "mode": "scalar",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 34.818,
+        "meanMs": 43.966,
+        "usPerSection": 5.127,
+        "nsPerVoxel": 1.252,
+        "medianAllocBytes": 0,
+        "passNs": [
+          85685193,
+          34817735,
+          70115871,
+          20677217,
+          20687056,
+          70301831,
+          18808651,
+          17019846,
+          57579917
+        ],
+        "passAlloc": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 81492,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 1,
+      "mode": "neon",
+      "peakBytes": 526729216,
+      "data": {
+        "mode": "neon",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 18.782,
+        "meanMs": 36.16,
+        "usPerSection": 2.766,
+        "nsPerVoxel": 0.675,
+        "medianAllocBytes": 0,
+        "passNs": [
+          82793745,
+          25152709,
+          18781931,
+          65421418,
+          16885406,
+          17649768,
+          65748899,
+          16332644,
+          16675126
+        ],
+        "passAlloc": [
+          0,
+          0,
+          1800,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 81492,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 2,
+      "mode": "javahist",
+      "peakBytes": 530624512,
+      "data": {
+        "mode": "javahist",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 33.619,
+        "meanMs": 53.694,
+        "usPerSection": 4.951,
+        "nsPerVoxel": 1.209,
+        "medianAllocBytes": 0,
+        "passNs": [
+          83509467,
+          33321731,
+          80968660,
+          32878490,
+          81211621,
+          72717518,
+          33619211,
+          31985887,
+          33029850
+        ],
+        "passAlloc": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 0,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 2,
+      "mode": "scalar",
+      "peakBytes": 523034624,
+      "data": {
+        "mode": "scalar",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 18.65,
+        "meanMs": 31.282,
+        "usPerSection": 2.746,
+        "nsPerVoxel": 0.67,
+        "medianAllocBytes": 0,
+        "passNs": [
+          74905804,
+          20132815,
+          67934305,
+          18649810,
+          17273527,
+          17090807,
+          17326327,
+          31208845,
+          17016647
+        ],
+        "passAlloc": [
+          1800,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 81492,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 2,
+      "mode": "neon",
+      "peakBytes": 535216128,
+      "data": {
+        "mode": "neon",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 72.177,
+        "meanMs": 57.66,
+        "usPerSection": 10.628,
+        "nsPerVoxel": 2.595,
+        "medianAllocBytes": 0,
+        "passNs": [
+          41100431,
+          85314952,
+          85555793,
+          84572790,
+          37116021,
+          74223402,
+          20833456,
+          72176676,
+          18050689
+        ],
+        "passAlloc": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 81492,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 2,
+      "mode": "moonrise",
+      "peakBytes": 536199168,
+      "data": {
+        "mode": "moonrise",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 115.755,
+        "meanMs": 115.468,
+        "usPerSection": 17.045,
+        "nsPerVoxel": 4.161,
+        "medianAllocBytes": 3242336,
+        "passNs": [
+          167097694,
+          115754754,
+          117837560,
+          161184518,
+          113210467,
+          114614232,
+          118345281,
+          65570978,
+          65593258
+        ],
+        "passAlloc": [
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336
+        ],
+        "blockCountCalls": 0,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 3,
+      "mode": "scalar",
+      "peakBytes": 533323776,
+      "data": {
+        "mode": "scalar",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 73.474,
+        "meanMs": 57.342,
+        "usPerSection": 10.819,
+        "nsPerVoxel": 2.641,
+        "medianAllocBytes": 0,
+        "passNs": [
+          86137874,
+          85097511,
+          38810906,
+          84914911,
+          87468357,
+          21561179,
+          73474079,
+          19390252,
+          19222532
+        ],
+        "passAlloc": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 81492,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 3,
+      "mode": "neon",
+      "peakBytes": 532316160,
+      "data": {
+        "mode": "neon",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 17.837,
+        "meanMs": 28.001,
+        "usPerSection": 2.627,
+        "nsPerVoxel": 0.641,
+        "medianAllocBytes": 0,
+        "passNs": [
+          20560856,
+          65544378,
+          19848054,
+          17783488,
+          59207961,
+          17836849,
+          17533807,
+          16292484,
+          17401727
+        ],
+        "passAlloc": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 81492,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 3,
+      "mode": "moonrise",
+      "peakBytes": 528646144,
+      "data": {
+        "mode": "moonrise",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 112.87,
+        "meanMs": 97.534,
+        "usPerSection": 16.621,
+        "nsPerVoxel": 4.058,
+        "medianAllocBytes": 3242336,
+        "passNs": [
+          112870222,
+          114113145,
+          114742827,
+          159829443,
+          114602226,
+          64928597,
+          67530724,
+          63862793,
+          65326878
+        ],
+        "passAlloc": [
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336,
+          3242336
+        ],
+        "blockCountCalls": 0,
+        "sink": 76701603
+      }
+    },
+    {
+      "round": 3,
+      "mode": "javahist",
+      "peakBytes": 531898368,
+      "data": {
+        "mode": "javahist",
+        "sections": 6791,
+        "warmup": 3,
+        "passes": 9,
+        "medianMs": 86.921,
+        "meanMs": 77.87,
+        "usPerSection": 12.8,
+        "nsPerVoxel": 3.125,
+        "medianAllocBytes": 0,
+        "passNs": [
+          88421143,
+          89468147,
+          86741499,
+          90189989,
+          39239237,
+          90040308,
+          86883779,
+          86921419,
+          42923488
+        ],
+        "passAlloc": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "blockCountCalls": 0,
+        "sink": 76701603
+      }
+    }
+  ]
+}

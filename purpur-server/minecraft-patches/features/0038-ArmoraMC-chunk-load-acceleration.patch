@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sat, 19 Dec 2026 12:15:00 +0900
+Subject: [PATCH] Add opt-in block counting and direct section NBT decode
+
+diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
+index 4e1359f85..3ae914d3e 100644
+--- a/net/minecraft/world/level/chunk/LevelChunkSection.java
++++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
+@@ -205,6 +205,19 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+             final int paletteSize = palette.getSize();
+             final net.minecraft.util.BitStorage storage = data.storage();
+ 
++            if (org.mcserver.acceleration.BlockCounting.ACTIVE && paletteSize > 1
++                && storage instanceof net.minecraft.util.SimpleBitStorage sbs && sbs.getBits() <= 6 && sbs.getSize() == 4096) {
++                final org.mcserver.acceleration.BlockCounting.Scratch counted = org.mcserver.acceleration.BlockCounting.recalcMixed(sbs, palette, this.tickingBlocks);
++                if (counted != null) {
++                    this.nonEmptyBlockCount = counted.nonEmpty;
++                    this.fluidCount = counted.fluid;
++                    this.tickingBlockCount = counted.tickingBlock;
++                    this.tickingFluidCount = counted.tickingFluid;
++                    this.specialCollidingBlocks = counted.specialColliding;
++                    return;
++                }
++            }
++
+             final java.util.List<ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry> counts;
+             if (paletteSize == 1) {
+                 counts = new java.util.ArrayList<>(1);
+diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
+index 689c05b4b..c9b8bb0d5 100644
+--- a/net/minecraft/world/level/chunk/PalettedContainer.java
++++ b/net/minecraft/world/level/chunk/PalettedContainer.java
+@@ -284,6 +284,16 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+         }
+     }
+ 
++    public static <T> Configuration armora$configForPaletteSize(final Strategy<T> strategy, final int paletteSize) {
++        return strategy.getConfigurationForPaletteSize(paletteSize);
++    }
++
++    public static <T> PalettedContainer<T> armora$createDirect(final Strategy<T> strategy, final Configuration dataConfiguration,
++                                                                final BitStorage storage, final Palette<T> palette,
++                                                                final List<T> values, final T defaultValue) {
++        return new PalettedContainer<>(strategy, dataConfiguration, storage, palette, values, defaultValue, null);
++    }
++
+     @VisibleForTesting
+     public static <T> DataResult<PalettedContainer<T>> unpack(final Strategy<T> strategy, final PalettedContainerRO.PackedData<T> discData, final T defaultValue, final T @Nullable [] presetValues) { // Paper - Anti-Xray
+         List<T> paletteEntries = discData.paletteEntries();
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+index f333c587e..eb9877bcc 100644
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -4,6 +4,7 @@ import com.google.common.collect.Maps;
+ import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Codec;
+ import org.mcserver.acceleration.CleanLoadedChunks;
++import org.mcserver.acceleration.DirectSectionDecode;
+ import org.mcserver.acceleration.SectionPalettes;
+ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+ import it.unimi.dsi.fastutil.longs.LongSet;
+@@ -192,6 +193,8 @@ public record SerializableChunkData(
+         Codec<PalettedContainer<BlockState>> blockStatesCodec = containerFactory.blockStatesContainerCodec();
+         final var blockReader = SectionPalettes.ENABLED ? new SectionPalettes.Reader<>(blockStatesCodec) : null;
+         final var biomeReader = SectionPalettes.ENABLED ? new SectionPalettes.Reader<>(biomesCodec) : null;
++        final boolean directDecode = DirectSectionDecode.ACTIVE && DirectSectionDecode.isShadowOk();
++        final Registry<Biome> directBiomeRegistry = directDecode ? serverLevel.registryAccess().lookupOrThrow(Registries.BIOME) : null;
+         final boolean[] seenSections = cleanDiskLoad != null ? new boolean[levelHeight.getSectionsCount()] : null;
+         int seenCount = 0;
+ 
+@@ -244,25 +247,45 @@ public record SerializableChunkData(
+                     final BlockState[] presetBlockStates = serverLevel.chunkPacketBlockController.getPresetBlockStates(serverLevel, chunkPos, y); // Paper - Anti-Xray - Add preset block states
+                     final Codec<PalettedContainer<BlockState>> antiXrayBlockStateCodec = presetBlockStates == null ? blockStatesCodec : PalettedContainer.codecRW(BlockState.CODEC, containerFactory.blockStatesStrategy(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), presetBlockStates); // Paper - Anti-Xray
+                     PalettedContainer<BlockState> blocks = blockStatesTag
+-                        .map(
+-                            container -> (blockReader != null && presetBlockStates == null
++                        .map(container -> {
++                            PalettedContainer<BlockState> direct = directDecode && presetBlockStates == null
++                                ? DirectSectionDecode.tryDecodeBlocks(container, containerFactory.blockStatesStrategy(), containerFactory.defaultBlockState())
++                                : null;
++                            if (direct != null && !DirectSectionDecode.SHADOW) {
++                                return direct;
++                            }
++                            PalettedContainer<BlockState> parsed = (blockReader != null && presetBlockStates == null
+                                 ? blockReader.parse(container) : antiXrayBlockStateCodec.parse(NbtOps.INSTANCE, container))
+                                 .promotePartial(msg -> {
+                                     logErrors(chunkPos, y, msg);
+                                     if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
+                                 })
+-                                .getOrThrow(SerializableChunkData.ChunkReadException::new)
+-                        )
++                                .getOrThrow(SerializableChunkData.ChunkReadException::new);
++                            if (direct != null && DirectSectionDecode.SHADOW) {
++                                DirectSectionDecode.verifyShadow(direct, parsed, "block_states");
++                            }
++                            return parsed;
++                        })
+                         .orElseGet(containerFactory::createForBlockStates);
+                     PalettedContainer<Holder<Biome>> biomes = biomesTag // CraftBukkit - read/write
+-                        .map(
+-                            container -> (biomeReader != null ? biomeReader.parse(container) : biomesCodec.parse(NbtOps.INSTANCE, container))
++                        .map(container -> {
++                            PalettedContainer<Holder<Biome>> direct = directDecode
++                                ? DirectSectionDecode.tryDecodeBiomes(container, containerFactory.biomeStrategy(), directBiomeRegistry, containerFactory.defaultBiome())
++                                : null;
++                            if (direct != null && !DirectSectionDecode.SHADOW) {
++                                return direct;
++                            }
++                            PalettedContainer<Holder<Biome>> parsed = (biomeReader != null ? biomeReader.parse(container) : biomesCodec.parse(NbtOps.INSTANCE, container))
+                                 .promotePartial(msg -> {
+                                     logErrors(chunkPos, y, msg);
+                                     if (cleanDiskLoad != null) cleanDiskLoad[0] = false;
+                                 })
+-                                .getOrThrow(SerializableChunkData.ChunkReadException::new)
+-                        )
++                                .getOrThrow(SerializableChunkData.ChunkReadException::new);
++                            if (direct != null && DirectSectionDecode.SHADOW) {
++                                DirectSectionDecode.verifyShadow(direct, parsed, "biomes");
++                            }
++                            return parsed;
++                        })
+                         .orElseGet(containerFactory::createForBiomes);
+                     section = new LevelChunkSection(blocks, biomes);
+                 } else {

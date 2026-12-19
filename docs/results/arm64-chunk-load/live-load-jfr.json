@@ -1,0 +1,833 @@
+{
+  "schema": "armoramc.load-profile-jfr.v1",
+  "loadWindowMs": 13113,
+  "flushWindowMs": 14135,
+  "totalJfrEventsSeen": 77149,
+  "loadWindow": {
+    "totalSamples": 8116,
+    "javaSamples": 2317,
+    "nativeSamples": 5799,
+    "totalAllocBytes": 599342016,
+    "serverSamples": 0,
+    "serverAllocBytes": 75888680,
+    "workerSamples": 8116,
+    "workerAllocBytes": 523453336,
+    "samples": {
+      "recalc_block_counts": 248,
+      "palette_dfu_decode": 311,
+      "nbt_parse": 167,
+      "inflate": 35,
+      "starlight_light_load": 519,
+      "entity_poi_load": 67,
+      "serializable_chunk_other": 175,
+      "worldgen": 189,
+      "chunk_system_other": 210,
+      "gc_or_vm": 0,
+      "other": 6195
+    },
+    "allocBytes": {
+      "recalc_block_counts": 7911032,
+      "palette_dfu_decode": 286084752,
+      "nbt_parse": 103284408,
+      "inflate": 26280480,
+      "starlight_light_load": 15269976,
+      "entity_poi_load": 16533448,
+      "serializable_chunk_other": 59646920,
+      "worldgen": 17472360,
+      "chunk_system_other": 21013656,
+      "gc_or_vm": 2883480,
+      "other": 42961504
+    },
+    "threadCategories": {
+      "serverThread": {
+        "samples": {
+          "recalc_block_counts": 0,
+          "palette_dfu_decode": 0,
+          "nbt_parse": 0,
+          "inflate": 0,
+          "starlight_light_load": 0,
+          "entity_poi_load": 0,
+          "serializable_chunk_other": 0,
+          "worldgen": 0,
+          "chunk_system_other": 0,
+          "gc_or_vm": 0,
+          "other": 0
+        },
+        "allocBytes": {
+          "recalc_block_counts": 0,
+          "palette_dfu_decode": 5297592,
+          "nbt_parse": 0,
+          "inflate": 2669872,
+          "starlight_light_load": 2125640,
+          "entity_poi_load": 16226920,
+          "serializable_chunk_other": 3560184,
+          "worldgen": 0,
+          "chunk_system_other": 15670240,
+          "gc_or_vm": 0,
+          "other": 30338232
+        }
+      },
+      "workerThreads": {
+        "samples": {
+          "recalc_block_counts": 248,
+          "palette_dfu_decode": 311,
+          "nbt_parse": 167,
+          "inflate": 35,
+          "starlight_light_load": 519,
+          "entity_poi_load": 67,
+          "serializable_chunk_other": 175,
+          "worldgen": 189,
+          "chunk_system_other": 210,
+          "gc_or_vm": 0,
+          "other": 6195
+        },
+        "allocBytes": {
+          "recalc_block_counts": 7911032,
+          "palette_dfu_decode": 280787160,
+          "nbt_parse": 103284408,
+          "inflate": 23610608,
+          "starlight_light_load": 13144336,
+          "entity_poi_load": 306528,
+          "serializable_chunk_other": 56086736,
+          "worldgen": 17472360,
+          "chunk_system_other": 5343416,
+          "gc_or_vm": 2883480,
+          "other": 12623272
+        }
+      }
+    },
+    "nonWorldgenLoadSamples": {
+      "recalc_block_counts": 248,
+      "palette_dfu_decode": 311,
+      "nbt_parse": 167,
+      "inflate": 35,
+      "starlight_light_load": 519,
+      "entity_poi_load": 67,
+      "serializable_chunk_other": 175,
+      "chunk_system_other": 210,
+      "gc_or_vm": 0,
+      "other": 6195
+    },
+    "nonWorldgenLoadAllocBytes": {
+      "recalc_block_counts": 7911032,
+      "palette_dfu_decode": 286084752,
+      "nbt_parse": 103284408,
+      "inflate": 26280480,
+      "starlight_light_load": 15269976,
+      "entity_poi_load": 16533448,
+      "serializable_chunk_other": 59646920,
+      "chunk_system_other": 21013656,
+      "gc_or_vm": 2883480,
+      "other": 42961504
+    },
+    "gcPauseCount": 5,
+    "gcPauseMs": 543.15,
+    "parkCount": 1587,
+    "parkTotalMs": 273824.38,
+    "serverParkCount": 413,
+    "serverParkTotalMs": 7307.855,
+    "monitorWaitCount": 0,
+    "monitorWaitTotalMs": 0.0,
+    "serverParkCategories": {
+      "other": 407,
+      "chunk_system_other": 6
+    },
+    "serverParkMsByCat": {
+      "other": 7174.082,
+      "chunk_system_other": 133.773
+    },
+    "topMethodsNonWorldgen": [
+      {
+        "method": "java.io.FileInputStream.readBytes",
+        "value": 1904
+      },
+      {
+        "method": "sun.nio.ch.EPoll.wait",
+        "value": 1904
+      },
+      {
+        "method": "io.netty.channel.epoll.Native.epollWait0",
+        "value": 1902
+      },
+      {
+        "method": "net.minecraft.util.SimpleBitStorage.moonrise$countBlocks",
+        "value": 237
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.getUpdating",
+        "value": 72
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.checkChunkEdge",
+        "value": 61
+      },
+      {
+        "method": "java.util.zip.Inflater.inflateBytesBytes",
+        "value": 59
+      },
+      {
+        "method": "net.minecraft.world.level.chunk.PalettedContainer.get",
+        "value": 58
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getBlockState",
+        "value": 39
+      },
+      {
+        "method": "java.lang.Class.cast",
+        "value": 36
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.SkyStarLightEngine.calculateLightValue",
+        "value": 34
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getLightLevel",
+        "value": 25
+      },
+      {
+        "method": "net.minecraft.util.SimpleBitStorage.get",
+        "value": 25
+      },
+      {
+        "method": "com.mojang.serialization.Codec$16.read",
+        "value": 24
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.fast_palette.FastHashMapPalette.valueFor",
+        "value": 22
+      },
+      {
+        "method": "java.util.HashMap.getNode",
+        "value": 22
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.handleEmptySectionChanges",
+        "value": 21
+      },
+      {
+        "method": "net.minecraft.world.level.chunk.storage.SerializableChunkData.armora$parse",
+        "value": 20
+      },
+      {
+        "method": "java.lang.invoke.DirectMethodHandle.allocateInstance",
+        "value": 17
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.BlockStarLightEngine.calculateLightValue",
+        "value": 16
+      },
+      {
+        "method": "java.io.RandomAccessFile.seek0",
+        "value": 12
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.updateVisible",
+        "value": 11
+      },
+      {
+        "method": "java.util.IdentityHashMap.get",
+        "value": 10
+      },
+      {
+        "method": "net.minecraft.resources.Identifier.isValidNamespace",
+        "value": 10
+      },
+      {
+        "method": "com.mojang.serialization.Codec$2.decode",
+        "value": 9
+      },
+      {
+        "method": "com.mojang.serialization.DataResult$Instance.ap2",
+        "value": 8
+      },
+      {
+        "method": "net.minecraft.world.entity.Entity.move",
+        "value": 8
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.isDirty",
+        "value": 7
+      },
+      {
+        "method": "com.mojang.datafixers.util.Pair.mapFirst",
+        "value": 7
+      },
+      {
+        "method": "com.mojang.serialization.DataResult.success",
+        "value": 7
+      }
+    ],
+    "topAllocMethodsNonWorldgen": [
+      {
+        "method": "com.mojang.serialization.DataResult.success",
+        "value": 32038088
+      },
+      {
+        "method": "it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap.<init>",
+        "value": 31985224
+      },
+      {
+        "method": "com.mojang.serialization.DataResult$Success.map",
+        "value": 30875208
+      },
+      {
+        "method": "com.mojang.datafixers.util.Pair.of",
+        "value": 28936064
+      },
+      {
+        "method": "java.lang.invoke.DirectMethodHandle.allocateInstance",
+        "value": 23340248
+      },
+      {
+        "method": "java.util.stream.Nodes$LongArrayNode.<init>",
+        "value": 22672304
+      },
+      {
+        "method": "jdk.internal.misc.Unsafe.allocateUninitializedArray",
+        "value": 21388664
+      },
+      {
+        "method": "com.mojang.serialization.DataResult$Success.setLifecycle",
+        "value": 20204304
+      },
+      {
+        "method": "java.nio.HeapByteBuffer.<init>",
+        "value": 15897608
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.common.util.MixinWorkarounds.clone",
+        "value": 14860080
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.parseByteArrayTag",
+        "value": 14307424
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.parseLongArrayTag",
+        "value": 14108328
+      },
+      {
+        "method": "java.util.Arrays.copyOf",
+        "value": 12673872
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.fast_palette.FastHashMapPalette.<init>",
+        "value": 12411960
+      },
+      {
+        "method": "jdk.internal.misc.Unsafe.allocateInstance",
+        "value": 11825000
+      },
+      {
+        "method": "java.lang.StringLatin1.newString",
+        "value": 9841288
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.parseMapTag",
+        "value": 8579200
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.fast_palette.FastHashMapPalette.create",
+        "value": 7299968
+      },
+      {
+        "method": "java.util.Arrays.copyOfRange",
+        "value": 7058664
+      },
+      {
+        "method": "java.util.Optional.of",
+        "value": 6791736
+      }
+    ],
+    "topMethodsAll": [
+      {
+        "method": "java.io.FileInputStream.readBytes",
+        "value": 1904
+      },
+      {
+        "method": "sun.nio.ch.EPoll.wait",
+        "value": 1904
+      },
+      {
+        "method": "io.netty.channel.epoll.Native.epollWait0",
+        "value": 1902
+      },
+      {
+        "method": "net.minecraft.util.SimpleBitStorage.moonrise$countBlocks",
+        "value": 237
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.getUpdating",
+        "value": 72
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.checkChunkEdge",
+        "value": 61
+      },
+      {
+        "method": "java.util.zip.Inflater.inflateBytesBytes",
+        "value": 59
+      },
+      {
+        "method": "net.minecraft.world.level.chunk.PalettedContainer.get",
+        "value": 58
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getBlockState",
+        "value": 39
+      },
+      {
+        "method": "java.lang.Class.cast",
+        "value": 37
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.SkyStarLightEngine.calculateLightValue",
+        "value": 34
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getLightLevel",
+        "value": 25
+      },
+      {
+        "method": "net.minecraft.util.SimpleBitStorage.get",
+        "value": 25
+      },
+      {
+        "method": "com.mojang.serialization.Codec$16.read",
+        "value": 24
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.fast_palette.FastHashMapPalette.valueFor",
+        "value": 22
+      }
+    ]
+  },
+  "flushWindow": {
+    "totalSamples": 6978,
+    "javaSamples": 3450,
+    "nativeSamples": 3528,
+    "totalAllocBytes": 437576680,
+    "serverSamples": 0,
+    "serverAllocBytes": 64148256,
+    "workerSamples": 6978,
+    "workerAllocBytes": 373428424,
+    "samples": {
+      "recalc_block_counts": 3,
+      "palette_dfu_decode": 254,
+      "nbt_parse": 329,
+      "inflate": 34,
+      "starlight_light_load": 38,
+      "entity_poi_load": 5,
+      "serializable_chunk_other": 46,
+      "worldgen": 1706,
+      "chunk_system_other": 294,
+      "gc_or_vm": 0,
+      "other": 4269
+    },
+    "allocBytes": {
+      "recalc_block_counts": 0,
+      "palette_dfu_decode": 198505920,
+      "nbt_parse": 17383152,
+      "inflate": 6059952,
+      "starlight_light_load": 11021656,
+      "entity_poi_load": 601776,
+      "serializable_chunk_other": 51812568,
+      "worldgen": 116322024,
+      "chunk_system_other": 22903872,
+      "gc_or_vm": 5168,
+      "other": 12960592
+    },
+    "threadCategories": {
+      "serverThread": {
+        "samples": {
+          "recalc_block_counts": 0,
+          "palette_dfu_decode": 0,
+          "nbt_parse": 0,
+          "inflate": 0,
+          "starlight_light_load": 0,
+          "entity_poi_load": 0,
+          "serializable_chunk_other": 0,
+          "worldgen": 0,
+          "chunk_system_other": 0,
+          "gc_or_vm": 0,
+          "other": 0
+        },
+        "allocBytes": {
+          "recalc_block_counts": 0,
+          "palette_dfu_decode": 5146880,
+          "nbt_parse": 565728,
+          "inflate": 0,
+          "starlight_light_load": 11021656,
+          "entity_poi_load": 601776,
+          "serializable_chunk_other": 41103280,
+          "worldgen": 0,
+          "chunk_system_other": 5094872,
+          "gc_or_vm": 0,
+          "other": 614064
+        }
+      },
+      "workerThreads": {
+        "samples": {
+          "recalc_block_counts": 3,
+          "palette_dfu_decode": 254,
+          "nbt_parse": 329,
+          "inflate": 34,
+          "starlight_light_load": 38,
+          "entity_poi_load": 5,
+          "serializable_chunk_other": 46,
+          "worldgen": 1706,
+          "chunk_system_other": 294,
+          "gc_or_vm": 0,
+          "other": 4269
+        },
+        "allocBytes": {
+          "recalc_block_counts": 0,
+          "palette_dfu_decode": 193359040,
+          "nbt_parse": 16817424,
+          "inflate": 6059952,
+          "starlight_light_load": 0,
+          "entity_poi_load": 0,
+          "serializable_chunk_other": 10709288,
+          "worldgen": 116322024,
+          "chunk_system_other": 17809000,
+          "gc_or_vm": 5168,
+          "other": 12346528
+        }
+      }
+    },
+    "nonWorldgenLoadSamples": {
+      "recalc_block_counts": 3,
+      "palette_dfu_decode": 254,
+      "nbt_parse": 329,
+      "inflate": 34,
+      "starlight_light_load": 38,
+      "entity_poi_load": 5,
+      "serializable_chunk_other": 46,
+      "chunk_system_other": 294,
+      "gc_or_vm": 0,
+      "other": 4269
+    },
+    "nonWorldgenLoadAllocBytes": {
+      "recalc_block_counts": 0,
+      "palette_dfu_decode": 198505920,
+      "nbt_parse": 17383152,
+      "inflate": 6059952,
+      "starlight_light_load": 11021656,
+      "entity_poi_load": 601776,
+      "serializable_chunk_other": 51812568,
+      "chunk_system_other": 22903872,
+      "gc_or_vm": 5168,
+      "other": 12960592
+    },
+    "gcPauseCount": 3,
+    "gcPauseMs": 124.042,
+    "parkCount": 2170,
+    "parkTotalMs": 249769.859,
+    "serverParkCount": 1184,
+    "serverParkTotalMs": 9015.609,
+    "monitorWaitCount": 0,
+    "monitorWaitTotalMs": 0.0,
+    "serverParkCategories": {
+      "other": 3,
+      "chunk_system_other": 1181
+    },
+    "serverParkMsByCat": {
+      "other": 85.039,
+      "chunk_system_other": 8930.57
+    },
+    "topMethodsNonWorldgen": [
+      {
+        "method": "org.spigotmc.WatchdogThread.run",
+        "value": 1144
+      },
+      {
+        "method": "io.netty.channel.epoll.Native.epollWait0",
+        "value": 1027
+      },
+      {
+        "method": "sun.nio.ch.EPoll.wait",
+        "value": 1027
+      },
+      {
+        "method": "java.io.FileInputStream.readBytes",
+        "value": 1026
+      },
+      {
+        "method": "java.lang.Thread.yield0",
+        "value": 216
+      },
+      {
+        "method": "java.util.zip.Deflater.deflateBytesBytes",
+        "value": 194
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.bitstorage.PaletteReadoutCache.readout4",
+        "value": 33
+      },
+      {
+        "method": "net.minecraft.server.MinecraftServer.isRunning",
+        "value": 14
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.performLightIncrease",
+        "value": 13
+      },
+      {
+        "method": "ca.spottedleaf.ioutil.buffer.Buffer.advanceWrite",
+        "value": 10
+      },
+      {
+        "method": "ca.spottedleaf.ioutil.stream.AbstractBufferOutputStream.writeBytes",
+        "value": 10
+      },
+      {
+        "method": "com.mojang.serialization.codecs.ListCodec.encode",
+        "value": 10
+      },
+      {
+        "method": "net.minecraft.world.level.chunk.PalettedContainer.pack",
+        "value": 10
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.bitstorage.PaletteReadoutCache.readout",
+        "value": 9
+      },
+      {
+        "method": "com.mojang.serialization.Encoder.encodeStart",
+        "value": 9
+      },
+      {
+        "method": "net.minecraft.world.level.chunk.storage.SerializableChunkData.write",
+        "value": 9
+      },
+      {
+        "method": "net.minecraft.nbt.CompoundTag.moonrise$writeWithoutId",
+        "value": 8
+      },
+      {
+        "method": "net.minecraft.nbt.NbtOps$ListCollector.acceptAll",
+        "value": 8
+      },
+      {
+        "method": "sun.nio.fs.UnixNativeDispatcher.lstat0",
+        "value": 8
+      },
+      {
+        "method": "ca.spottedleaf.ioutil.stream.AbstractBufferOutputStream.writeUTF",
+        "value": 6
+      },
+      {
+        "method": "java.util.IdentityHashMap.get",
+        "value": 6
+      },
+      {
+        "method": "sun.nio.ch.UnixFileDispatcherImpl.write0",
+        "value": 6
+      },
+      {
+        "method": "ca.spottedleaf.ioutil.stream.AbstractBufferOutputStream.tryEnsure",
+        "value": 5
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.fast_palette.FastHashMapPalette.valueFor",
+        "value": 5
+      },
+      {
+        "method": "com.mojang.serialization.DataResult$Instance.ap2",
+        "value": 5
+      },
+      {
+        "method": "java.lang.String.isLatin1",
+        "value": 5
+      },
+      {
+        "method": "java.util.Arrays.copyOf",
+        "value": 5
+      },
+      {
+        "method": "jdk.internal.foreign.AbstractMemorySegmentImpl.checkBounds",
+        "value": 5
+      },
+      {
+        "method": "net.minecraft.nbt.ListTag.getIdToWrite",
+        "value": 5
+      },
+      {
+        "method": "com.mojang.serialization.Encoder$1.encode",
+        "value": 4
+      }
+    ],
+    "topAllocMethodsNonWorldgen": [
+      {
+        "method": "it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap.<init>",
+        "value": 24126912
+      },
+      {
+        "method": "java.util.Arrays.copyOf",
+        "value": 22174640
+      },
+      {
+        "method": "com.mojang.serialization.DataResult.success",
+        "value": 20419848
+      },
+      {
+        "method": "java.util.stream.Nodes$LongArrayNode.<init>",
+        "value": 18899464
+      },
+      {
+        "method": "net.minecraft.util.SimpleBitStorage.copy",
+        "value": 18653336
+      },
+      {
+        "method": "net.minecraft.nbt.CompoundTag.<init>",
+        "value": 15048816
+      },
+      {
+        "method": "java.lang.invoke.DirectMethodHandle.allocateInstance",
+        "value": 12657136
+      },
+      {
+        "method": "jdk.internal.misc.Unsafe.allocateInstance",
+        "value": 11280096
+      },
+      {
+        "method": "ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.getSaveState",
+        "value": 11021656
+      },
+      {
+        "method": "java.io.BufferedOutputStream.<init>",
+        "value": 8734432
+      },
+      {
+        "method": "com.google.common.collect.ImmutableList.builder",
+        "value": 8374784
+      },
+      {
+        "method": "com.mojang.serialization.DataResult$Success.setLifecycle",
+        "value": 8313584
+      },
+      {
+        "method": "jdk.internal.misc.Unsafe.allocateUninitializedArray",
+        "value": 7080064
+      },
+      {
+        "method": "com.mojang.datafixers.util.Pair.of",
+        "value": 6359176
+      },
+      {
+        "method": "com.mojang.serialization.DataResult$Instance.ap2",
+        "value": 6297976
+      },
+      {
+        "method": "java.io.ByteArrayOutputStream.<init>",
+        "value": 6172304
+      },
+      {
+        "method": "java.util.ArrayList.grow",
+        "value": 4812136
+      },
+      {
+        "method": "java.lang.Object.clone",
+        "value": 4722056
+      },
+      {
+        "method": "java.util.List.of",
+        "value": 4629080
+      },
+      {
+        "method": "net.minecraft.world.level.chunk.storage.SerializableChunkData.copyOf",
+        "value": 4474584
+      }
+    ],
+    "topMethodsAll": [
+      {
+        "method": "org.spigotmc.WatchdogThread.run",
+        "value": 1144
+      },
+      {
+        "method": "io.netty.channel.epoll.Native.epollWait0",
+        "value": 1027
+      },
+      {
+        "method": "sun.nio.ch.EPoll.wait",
+        "value": 1027
+      },
+      {
+        "method": "java.io.FileInputStream.readBytes",
+        "value": 1026
+      },
+      {
+        "method": "java.lang.Thread.yield0",
+        "value": 216
+      },
+      {
+        "method": "java.util.zip.Deflater.deflateBytesBytes",
+        "value": 194
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.densityfunction.DensityBuffer.get",
+        "value": 78
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.synth.SmearedPerlinNoise.addToVolume",
+        "value": 72
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.Aquifer$NoiseBasedAquifer.computeSubstance",
+        "value": 71
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.synth.PerlinNoise.addToVolume",
+        "value": 64
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.material.MaterialRuleContext$LazyYCondition.test",
+        "value": 58
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.densityfunction.DensityBuffer.set",
+        "value": 56
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.densityfunction.op.InterpolatedFunction$Sampler.fillCell",
+        "value": 53
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.material.rule.ConditionRule.lambda$compile$0",
+        "value": 53
+      },
+      {
+        "method": "net.minecraft.world.level.levelgen.material.rule.SequenceRule.lambda$compile$0",
+        "value": 42
+      }
+    ]
+  },
+  "runTiming": {
+    "elapsedMs": 27248.622,
+    "flushMs": 14134.67,
+    "loadPhaseMs": 13113.952,
+    "wallSavedDeltaMs": 27160,
+    "fingerprint": "ef9fd94b",
+    "watchdog": 1,
+    "loadTicks": 241,
+    "queue": {
+      "serializations": 950,
+      "serializeWaitNs": 739224091361,
+      "encodes": 950,
+      "encodeWaitNs": 8627781,
+      "busy": 948,
+      "streams": 950,
+      "fast": 0,
+      "flushes": 3,
+      "drainNs": 492018344
+    },
+    "cleanCounts": [
+      952,
+      0,
+      952,
+      0,
+      0
+    ]
+  }
+}

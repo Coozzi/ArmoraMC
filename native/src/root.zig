@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 const scalar = @import("scalar/palette.zig");
 const vector = @import("neon/palette.zig");
 const readout = @import("readout.zig");
+const counter = @import("count.zig");
 const neon = builtin.cpu.arch == .aarch64 and std.Target.aarch64.featureSetHas(builtin.cpu.features, .neon);
 
 export fn mc_native_abi_version() u32 {
@@ -24,6 +25,61 @@ export fn mc_readout_palette4(scratch: ?[*]u64, words: usize, out: ?[*]u32, size
 
 export fn mc_readout_palette4_scalar(scratch: ?[*]u64, words: usize, out: ?[*]u32, size: usize) i32 {
     return read4(false, scratch, words, out, size);
+}
+
+fn checkedCount(
+    comptime simd: bool,
+    words: ?[*]const u64,
+    word_count: usize,
+    rt_mask: u32,
+    counts: ?[*]u32,
+    counts_len: usize,
+    rt_coords: ?[*]u16,
+    coords_cap: usize,
+) i32 {
+    if (words == null or word_count != 256) return -1;
+    if (counts == null or counts_len != 16) return -2;
+    if (rt_mask > 0xFFFF) return -3;
+    if (rt_mask != 0 and (rt_coords == null or coords_cap != 4096)) return -2;
+    if (simd and !neon) return -4;
+    const written = counter.count(simd and neon, words.?[0..256], rt_mask, counts.?[0..16], rt_coords);
+    return @intCast(written);
+}
+
+export fn mc_count_palette4(
+    words: ?[*]const u64,
+    word_count: usize,
+    rt_mask: u32,
+    counts: ?[*]u32,
+    counts_len: usize,
+    rt_coords: ?[*]u16,
+    coords_cap: usize,
+) i32 {
+    return checkedCount(neon, words, word_count, rt_mask, counts, counts_len, rt_coords, coords_cap);
+}
+
+export fn mc_count_palette4_scalar(
+    words: ?[*]const u64,
+    word_count: usize,
+    rt_mask: u32,
+    counts: ?[*]u32,
+    counts_len: usize,
+    rt_coords: ?[*]u16,
+    coords_cap: usize,
+) i32 {
+    return checkedCount(false, words, word_count, rt_mask, counts, counts_len, rt_coords, coords_cap);
+}
+
+export fn mc_count_palette4_neon(
+    words: ?[*]const u64,
+    word_count: usize,
+    rt_mask: u32,
+    counts: ?[*]u32,
+    counts_len: usize,
+    rt_coords: ?[*]u16,
+    coords_cap: usize,
+) i32 {
+    return checkedCount(true, words, word_count, rt_mask, counts, counts_len, rt_coords, coords_cap);
 }
 
 fn checked(comptime simd: bool, in: ?[*]const u32, n: usize, out: ?[*]u64, m: usize) i32 {
@@ -151,4 +207,131 @@ test "batch section bounds, distinct sections and invalid last section" {
 
     input[15 * 4096 + 4095] = 16;
     try eq(-3, mc_pack_palette4_batch(&input, input.len, &output, output.len));
+}
+
+fn refCount4(words: *const [256]u64, rt_mask: u32, counts: *[16]u32, coords: *[4096]u16) u32 {
+    counts.* = [_]u32{0} ** 16;
+    var n: u32 = 0;
+    for (words, 0..) |w, wi| {
+        for (0..16) |j| {
+            const id: u5 = @intCast((w >> @intCast(j * 4)) & 15);
+            counts[id] += 1;
+            if (((rt_mask >> id) & 1) != 0) {
+                coords[n] = (@as(u16, id) << 12) | @as(u16, @intCast(wi * 16 + j));
+                n += 1;
+            }
+        }
+    }
+    return n;
+}
+
+test "count4 abi errors, boundaries and 10000 seeded round trips" {
+    const eq = std.testing.expectEqual;
+    var words = [_]u64{0} ** 256;
+    var ref_counts: [16]u32 = undefined;
+    var s_counts: [16]u32 = undefined;
+    var v_counts: [16]u32 = undefined;
+    var ref_coords: [4096]u16 = undefined;
+    var s_coords: [4096]u16 = undefined;
+    var v_coords: [4096]u16 = undefined;
+
+    // Validation order and error codes
+    try eq(-1, mc_count_palette4(null, 256, 0, &s_counts, 16, null, 0));
+    try eq(-1, mc_count_palette4(&words, 255, 0, &s_counts, 16, null, 0));
+    try eq(-2, mc_count_palette4(&words, 256, 0, null, 16, null, 0));
+    try eq(-2, mc_count_palette4(&words, 256, 0, &s_counts, 15, null, 0));
+    try eq(-3, mc_count_palette4(&words, 256, 0x10000, &s_counts, 16, &s_coords, 4096));
+    try eq(-2, mc_count_palette4(&words, 256, 1, &s_counts, 16, null, 4096));
+    try eq(-2, mc_count_palette4(&words, 256, 1, &s_counts, 16, &s_coords, 4095));
+    try eq(0, mc_count_palette4(&words, 256, 0, &s_counts, 16, null, 0));
+    try eq(if (neon) @as(i32, 0) else -4, mc_count_palette4_neon(&words, 256, 0, &v_counts, 16, null, 0));
+
+    // Boundary shapes: all-0, all-15, single non-uniform word, 255 non-uniform words,
+    // 256 almost-uniform words (u8 overflow check), RT only at voxel 4095, rt_mask=0xFFFF.
+    const cases = 8;
+    for (0..cases) |c| {
+        var rt_mask: u32 = 0;
+        switch (c) {
+            0 => {
+                words = [_]u64{0} ** 256;
+                rt_mask = 0;
+            },
+            1 => {
+                words = [_]u64{0xFFFFFFFFFFFFFFFF} ** 256;
+                rt_mask = 1 << 15;
+            },
+            2 => {
+                words = [_]u64{0} ** 256;
+                words[13] = 0x123456789ABCDEF0;
+                rt_mask = 0;
+            },
+            3 => {
+                words = [_]u64{0x0123456789ABCDEF} ** 256;
+                words[0] = 0;
+                rt_mask = 0;
+            },
+            4 => {
+                words = [_]u64{0x0000000000000001} ** 256;
+                rt_mask = 0;
+            },
+            5 => {
+                words = [_]u64{0x0000000000000001} ** 256;
+                rt_mask = 0x0003;
+            },
+            6 => {
+                words = [_]u64{0} ** 256;
+                words[255] = @as(u64, 9) << 60;
+                rt_mask = 1 << 9;
+            },
+            else => {
+                words = [_]u64{0xFEDCBA9876543210} ** 256;
+                rt_mask = 0xFFFF;
+            },
+        }
+        const rn = refCount4(&words, rt_mask, &ref_counts, &ref_coords);
+        const sn = mc_count_palette4_scalar(&words, 256, rt_mask, &s_counts, 16, if (rt_mask == 0) null else &s_coords, if (rt_mask == 0) 0 else 4096);
+        const vn = mc_count_palette4(&words, 256, rt_mask, &v_counts, 16, if (rt_mask == 0) null else &v_coords, if (rt_mask == 0) 0 else 4096);
+        try eq(@as(i32, @intCast(rn)), sn);
+        try eq(@as(i32, @intCast(rn)), vn);
+        try std.testing.expectEqualSlices(u32, &ref_counts, &s_counts);
+        try std.testing.expectEqualSlices(u32, &ref_counts, &v_counts);
+        if (rt_mask != 0) {
+            try std.testing.expectEqualSlices(u16, ref_coords[0..rn], s_coords[0..rn]);
+            try std.testing.expectEqualSlices(u16, ref_coords[0..rn], v_coords[0..rn]);
+        }
+    }
+
+    var prng = std.Random.DefaultPrng.init(2662);
+    const rng = prng.random();
+    for (0..10000) |round| {
+        const dense = (round & 3) != 0;
+        const limit: u32 = @intCast(1 + (round % 16));
+        for (&words, 0..) |*w, wi| {
+            if (!dense and (rng.int(u8) < 110)) {
+                const id: u64 = rng.int(u32) % limit;
+                w.* = id * 0x1111111111111111;
+            } else if (limit == 16) {
+                w.* = rng.int(u64);
+            } else {
+                var val: u64 = 0;
+                for (0..16) |j| {
+                    val |= (@as(u64, rng.int(u32) % limit)) << @intCast(j * 4);
+                }
+                w.* = val;
+            }
+            _ = wi;
+        }
+        const rt_mask: u32 = if ((round & 1) == 0) 0 else (rng.int(u16));
+        const rn = refCount4(&words, rt_mask, &ref_counts, &ref_coords);
+        const sn = mc_count_palette4_scalar(&words, 256, rt_mask, &s_counts, 16, if (rt_mask == 0) null else &s_coords, if (rt_mask == 0) 0 else 4096);
+        const vn = mc_count_palette4(&words, 256, rt_mask, &v_counts, 16, if (rt_mask == 0) null else &v_coords, if (rt_mask == 0) 0 else 4096);
+        try eq(@as(i32, @intCast(rn)), sn);
+        try eq(@as(i32, @intCast(rn)), vn);
+        try std.testing.expectEqualSlices(u32, &ref_counts, &s_counts);
+        try std.testing.expectEqualSlices(u32, &ref_counts, &v_counts);
+        if (rt_mask != 0) {
+            try std.testing.expectEqualSlices(u16, ref_coords[0..rn], s_coords[0..rn]);
+            try std.testing.expectEqualSlices(u16, ref_coords[0..rn], v_coords[0..rn]);
+        }
+    }
 }

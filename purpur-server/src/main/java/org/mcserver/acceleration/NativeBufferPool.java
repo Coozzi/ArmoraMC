@@ -15,16 +15,22 @@ final class NativeBufferPool {
     static final class Buffers {
         private final MemorySegment input;
         private final MemorySegment output;
+        private final MemorySegment countOut;
+        private final MemorySegment coordsOut;
         private final AtomicBoolean borrowed = new AtomicBoolean();
 
         private Buffers(MemorySegment slab, int index) {
             MemorySegment allocation = slab.asSlice((long) index * BYTES, BYTES);
             input = allocation.asSlice(0, INPUT_BYTES);
             output = allocation.asSlice(INPUT_BYTES, OUTPUT_BYTES);
+            countOut = input.asSlice(0, 64);
+            coordsOut = input.asSlice(64, 8192);
         }
 
         MemorySegment input() { return input; }
         MemorySegment output() { return output; }
+        MemorySegment countOut() { return countOut; }
+        MemorySegment coordsOut() { return coordsOut; }
     }
 
     NativeBufferPool() {

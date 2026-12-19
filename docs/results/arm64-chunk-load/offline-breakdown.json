@@ -1,0 +1,151 @@
+{
+  "schema": "armoramc.offline-load-breakdown.v1",
+  "chunks": 889,
+  "totalCompressedBytes": 4810835,
+  "totalRawBytes": 39016153,
+  "blockSections": 21336,
+  "singletonBlockSections": 13766,
+  "mixedBlockSections": 7570,
+  "mixedBits4": 6791,
+  "mixedBits5": 761,
+  "mixedBits6": 18,
+  "biomeSections": 21336,
+  "distinctBiomes": 10,
+  "rtSections": 1516,
+  "rtSeqMatchAscending": 1067,
+  "rtSeqDifferSetMatchAscending": 449,
+  "directDecodeVerified": 21336,
+  "histVerifiedAll": 21336,
+  "histVerifiedMixed": 7570,
+  "warmupPasses": 3,
+  "timedPasses": 5,
+  "stages": {
+    "inflateFastBuffered": {
+      "medianMs": 121.118,
+      "meanMs": 125.18,
+      "usPerChunk": 136.24,
+      "nsPerSection": 5676.7,
+      "medianAllocBytes": 133080640,
+      "medianAllocMiB": 126.916,
+      "allocBytesPerChunk": 149697.0
+    },
+    "inflateRaw": {
+      "medianMs": 120.227,
+      "meanMs": 121.267,
+      "usPerChunk": 135.24,
+      "nsPerSection": 5634.9,
+      "medianAllocBytes": 125783728,
+      "medianAllocMiB": 119.957,
+      "allocBytesPerChunk": 141489.0
+    },
+    "fastNbtParse": {
+      "medianMs": 65.871,
+      "meanMs": 64.351,
+      "usPerChunk": 74.1,
+      "nsPerSection": 3087.3,
+      "medianAllocBytes": 82342008,
+      "medianAllocMiB": 78.527,
+      "allocBytesPerChunk": 92623.2
+    },
+    "dfuBlockPaletteDecodeAll": {
+      "medianMs": 83.222,
+      "meanMs": 82.102,
+      "usPerChunk": 93.61,
+      "nsPerSection": 3900.5,
+      "medianAllocBytes": 120996768,
+      "medianAllocMiB": 115.392,
+      "allocBytesPerChunk": 136104.4
+    },
+    "dfuBlockPaletteDecodeSingleton": {
+      "medianMs": 17.646,
+      "meanMs": 16.304,
+      "usPerChunk": 19.85,
+      "nsPerSection": 1281.9,
+      "medianAllocBytes": 21474960,
+      "medianAllocMiB": 20.48,
+      "allocBytesPerChunk": 24156.3
+    },
+    "dfuBlockPaletteDecodeMixed": {
+      "medianMs": 73.667,
+      "meanMs": 72.931,
+      "usPerChunk": 82.87,
+      "nsPerSection": 9731.4,
+      "medianAllocBytes": 99939096,
+      "medianAllocMiB": 95.309,
+      "allocBytesPerChunk": 112417.4
+    },
+    "directNbtBlockDecodeAll": {
+      "medianMs": 33.915,
+      "meanMs": 33.904,
+      "usPerChunk": 38.15,
+      "nsPerSection": 1589.6,
+      "medianAllocBytes": 21414080,
+      "medianAllocMiB": 20.422,
+      "allocBytesPerChunk": 24087.8
+    },
+    "directNbtBlockDecodeMixed": {
+      "medianMs": 29.249,
+      "meanMs": 30.047,
+      "usPerChunk": 32.9,
+      "nsPerSection": 3863.8,
+      "medianAllocBytes": 16678576,
+      "medianAllocMiB": 15.906,
+      "allocBytesPerChunk": 18761.1
+    },
+    "dfuBiomePaletteDecodeAll": {
+      "medianMs": 14.928,
+      "meanMs": 14.93,
+      "usPerChunk": 16.79,
+      "nsPerSection": 699.7,
+      "medianAllocBytes": 25741440,
+      "medianAllocMiB": 24.549,
+      "allocBytesPerChunk": 28955.5
+    },
+    "recalcBlockCountsMoonriseAll": {
+      "medianMs": 79.13,
+      "meanMs": 78.697,
+      "usPerChunk": 89.01,
+      "nsPerSection": 3708.7,
+      "medianAllocBytes": 4281264,
+      "medianAllocMiB": 4.083,
+      "allocBytesPerChunk": 4815.8
+    },
+    "recalcBlockCountsMoonriseMixed": {
+      "medianMs": 75.343,
+      "meanMs": 75.945,
+      "usPerChunk": 84.75,
+      "nsPerSection": 9952.9,
+      "medianAllocBytes": 4281264,
+      "medianAllocMiB": 4.083,
+      "allocBytesPerChunk": 4815.8
+    },
+    "recalcBlockCountsJavaHistMixedAsc": {
+      "medianMs": 68.956,
+      "meanMs": 68.732,
+      "usPerChunk": 77.57,
+      "nsPerSection": 9109.2,
+      "medianAllocBytes": 0,
+      "medianAllocMiB": 0.0,
+      "allocBytesPerChunk": 0.0
+    },
+    "recalcBlockCountsJavaHistMixedOrdered": {
+      "medianMs": 65.583,
+      "meanMs": 66.079,
+      "usPerChunk": 73.77,
+      "nsPerSection": 8663.6,
+      "medianAllocBytes": 17824,
+      "medianAllocMiB": 0.017,
+      "allocBytesPerChunk": 20.0
+    },
+    "recalcBlockCountsJavaHistMixedWithShortList": {
+      "medianMs": 63.994,
+      "meanMs": 64.444,
+      "usPerChunk": 71.98,
+      "nsPerSection": 8453.6,
+      "medianAllocBytes": 0,
+      "medianAllocMiB": 0.0,
+      "allocBytesPerChunk": 0.0
+    }
+  },
+  "sink": 0
+}
