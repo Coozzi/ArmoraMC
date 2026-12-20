@@ -18,6 +18,10 @@ import org.bukkit.scheduler.BukkitRunnable;
 /** Console-only workload for a fresh, whitelisted loopback world. */
 public final class RouteProbe extends JavaPlugin implements Listener {
     private final long[] ticks = new long[2400];
+    private final long[][] edits = new long[8][4];
+    private String queueBefore, queueAfter;
+    private long[] worlds;
+    private long reused = -1;
     private final com.sun.management.OperatingSystemMXBean os =
         (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
     private int count, visited, flushTick = -1;
@@ -57,23 +61,48 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                     if (visited < 8) {
                         Location pos = player.getLocation();
                         if (pos.getBlockX() != 528 + visited * 16 || pos.getBlockZ() != 512) return;
+                        long[] edit = edits[visited];
+                        edit[0] = count;
+                        long begin = System.nanoTime();
                         var chunk = pos.getChunk();
+                        long acquired = System.nanoTime();
+                        edit[1] = acquired - begin;
                         for (int x = 0; x < 16; ++x) {
                             chunk.getBlock(x, 3, 2).setType(Material.STONE, false);
+                            if (x == 0) edit[2] = System.nanoTime() - acquired;
                             if ((x & 1) == 0) chunk.getBlock(x, 3, 2).setType(Material.AIR, false);
                         }
+                        edit[3] = System.nanoTime() - acquired - edit[2];
                         getLogger().info("ROUTE_VISIT " + ++visited);
                     } else if (flushTick < 0) {
                         flushTick = count;
+                        if (Boolean.getBoolean("armoramc.trackSaveQueue")) {
+                            queueBefore = org.mcserver.monitoring.SaveQueue.status();
+                        }
+                        if (Boolean.getBoolean("armoramc.trackSectionNbt")) {
+                            reused = org.mcserver.acceleration.SectionPalettes.counters()[1];
+                        }
                         long begin = System.nanoTime();
                         if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush"))
                             throw new IllegalStateException("Route save failed");
                         save = System.nanoTime() - begin;
+                        if (reused >= 0) reused = org.mcserver.acceleration.SectionPalettes.counters()[1] - reused;
+                        if (queueBefore != null) queueAfter = org.mcserver.monitoring.SaveQueue.status();
+                        if (Boolean.getBoolean("armoramc.trackWorldFlush")) {
+                            worlds = org.mcserver.acceleration.WorldFlush.lastSample();
+                        }
                     } else if (count == flushTick + 121) {
                         active = false;
                         cancel();
                         long elapsed = System.nanoTime() - start;
                         long usedCpu = os.getProcessCpuTime() - cpu;
+                        getLogger().info("ROUTE_EDITS " + Arrays.deepToString(edits));
+                        if (worlds != null) getLogger().info("ROUTE_WORLDS " + Arrays.toString(worlds));
+                        if (reused >= 0) getLogger().info("ROUTE_REUSED " + reused);
+                        if (queueBefore != null) {
+                            getLogger().info("ROUTE_QUEUE " + queueBefore);
+                            getLogger().info("ROUTE_QUEUE " + queueAfter);
+                        }
                         for (int i = 0; i < count; i += 80)
                             getLogger().info("ROUTE_TICKS " + Arrays.toString(Arrays.copyOfRange(ticks, i, Math.min(count, i + 80))));
                         getLogger().info("ROUTE_DONE " + flushTick + " " + save + " " + elapsed + " " + usedCpu + " " + heap);

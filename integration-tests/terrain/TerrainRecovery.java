@@ -12,10 +12,14 @@ import net.minecraft.nbt.NbtIo;
 /** Fresh JVM. Read the region captured before stop, never the server's final save. */
 public final class TerrainRecovery {
     private static String block(CompoundTag root, int index) throws IOException {
+        return block(root, index, 19);
+    }
+
+    private static String block(CompoundTag root, int index, int sectionY) throws IOException {
         var sections = root.getListOrEmpty("sections");
         for (int i = 0; i < sections.size(); ++i) {
             CompoundTag section = sections.getCompoundOrEmpty(i);
-            if (section.getIntOr("Y", -1) != 19) continue;
+            if (section.getIntOr("Y", -1) != sectionY) continue;
             var states = section.getCompoundOrEmpty("block_states");
             var palette = states.getListOrEmpty("palette");
             if (palette.isEmpty()) throw new IOException("Missing block palette");
@@ -70,6 +74,22 @@ public final class TerrainRecovery {
     }
 
     public static void main(String[] args) throws IOException {
+        if (args[1].equals("route")) {
+            int[] stats = new int[3];
+            try (var region = new RandomAccessFile(args[0], "r")) {
+                for (int x = 33; x <= 40; ++x) {
+                    var root = readChunk(region, x, 32, false, stats);
+                    for (int local = 0; local < 16; ++local) {
+                        String expected = (local & 1) == 0 ? "minecraft:air" : "minecraft:stone";
+                        if (!expected.equals(block(root, (3 << 8) | (2 << 4) | local, 0))) {
+                            throw new IOException("Bad route edit in chunk " + x + " at " + local);
+                        }
+                    }
+                }
+            }
+            System.out.println("PASS route positions=128 bytes=" + stats[1] + " sectors=" + stats[2]);
+            return;
+        }
         boolean edits = args[1].equals("edits");
         boolean load = edits || args[1].equals("load");
         String[] colors = ("white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue "

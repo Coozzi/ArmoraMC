@@ -47,6 +47,10 @@ public final class SectionPaletteChecks {
     }
 
     public static void main(String[] args) {
+        for (int mask = 0; mask < 8; ++mask) {
+            check(SectionPalettes.forLiveFlush((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0)
+                == (mask == 1 && Boolean.getBoolean("armoramc.flushSectionNbt")));
+        }
         var ids = new IdMapper<String>();
         ids.add("a");
         ids.add("b");

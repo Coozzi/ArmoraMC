@@ -23,3 +23,23 @@ class MovementTests(unittest.TestCase):
                       self.lines[:-1] + ['ROUTE_DONE 2 101 1000 60 4000']):
             with self.assertRaises(ValueError):
                 player_route.parse(lines)
+
+    def test_route_diagnostics(self):
+        edits = [[i, 1, 6, 3] for i in range(8)]
+        lines = ['ROUTE_EDITS ' + str(edits), 'ROUTE_WORLDS [0,3,0,95,10,20,40,20]',
+                 'ROUTE_QUEUE default serializations=11 encodes=9 fast=0 flushes=3 drainNs=100',
+                 'ROUTE_QUEUE default serializations=19 encodes=17 fast=0 flushes=6 drainNs=125',
+                 'ROUTE_REUSED 42', 'ArmoraMC block data warmup completed in 480 ms', 'Done (23.456s)!']
+        def read(rows):
+            return player_route.diagnostics(rows, [10] * 8 + [150], 8, 100)
+        result = read(lines)
+        self.assertEqual(result['edits'], edits)
+        self.assertEqual(result['queue']['drainNs'], 25)
+        self.assertEqual(result['paletteReuses'], 42)
+        self.assertEqual(result['warmupMs'], 480)
+        self.assertEqual(result['startupSeconds'], 23.456)
+        for broken in (lines[:1] + [lines[1].replace('95', '101')], lines[:3],
+                       lines[:2] + lines[3:1:-1], ['ROUTE_EDITS ' + str(edits[:-1])],
+                       ['ROUTE_EDITS ' + str(edits[::-1])], ['ROUTE_EDITS ' + str(edits).replace('6', '7')]):
+            with self.assertRaises(ValueError):
+                read(broken)

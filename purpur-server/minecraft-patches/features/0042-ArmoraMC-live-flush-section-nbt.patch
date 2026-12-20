@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sun, 20 Dec 2026 10:01:00 +0900
+Subject: [PATCH] Reuse singleton section encodings during live flushes on request
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -346,6 +346,7 @@
+         final int flushInterval = 200;
+         final int highLimit = FlushPriority.highLimit(flush, shutdown, emergency, holders.size());
+         final boolean fastFlush = org.mcserver.monitoring.SaveQueue.useFlushDeflate(flush, shutdown, emergency);
++        final boolean reusePalettes = org.mcserver.acceleration.SectionPalettes.forLiveFlush(flush, shutdown, emergency);
+         int lastFlush = 0;
+
+         int savedChunk = 0;
+@@ -365,7 +366,7 @@
+         for (int i = 0, len = holders.size(); i < len; ++i) {
+             final NewChunkHolder holder = holders.get(i);
+             try {
+-                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush);
++                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes);
+                 if (saveStat != null) {
+                     if (saveStat.savedChunk()) {
+                         ++savedChunk;
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -889,7 +889,7 @@
+
+             final Completable<CompoundTag>[] chunkWrite = new Completable[1];
+             if (!shouldLevelChunkNotSave) {
+-                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false);
++                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false, false);
+             }
+
+             if (chunk instanceof LevelChunk levelChunk) {
+@@ -1661,10 +1661,10 @@
+     }
+
+     SaveStat armora$save(final boolean shutdown, final boolean deferChunk) {
+-        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false);
+-    }
+-
+-    SaveStat armora$save(final boolean shutdown, final boolean deferChunk, final Priority savePriority, final boolean fastFlush) {
++        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false, false);
++    }
++
++    SaveStat armora$save(final boolean shutdown, final boolean deferChunk, final Priority savePriority, final boolean fastFlush, final boolean reusePalettes) {
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
+
+         ChunkAccess chunk = this.getCurrentChunk();
+@@ -1707,7 +1707,7 @@
+             canSaveChunk = false;
+         }
+         if (canSaveChunk) {
+-            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush);
++            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush, reusePalettes);
+         }
+         if (canSavePOI) {
+             canSavePOI = this.savePOI(poi, false, null);
+@@ -1731,7 +1731,7 @@
+     });
+
+     private boolean saveChunk(final ChunkAccess chunk, final boolean unloading, final Completable<CompoundTag>[] chunkSave,
+-                              final Priority savePriority, final boolean fastFlush) {
++                              final Priority savePriority, final boolean fastFlush, final boolean reusePalettes) {
+         if (!chunk.isUnsaved()) {
+             return false;
+         }
+@@ -1759,7 +1759,7 @@
+                 if (wait != null) wait.started(true);
+                 final CompoundTag data;
+                 try (SaveStage ignored = SaveStage.start(serialization)) {
+-                    data = chunkData.write();
++                    data = chunkData.armora$write(reusePalettes);
+                 } catch (final Throwable thr) {
+                     LOGGER.error("Failed to save chunk data (" + NewChunkHolder.this.chunkX + "," + NewChunkHolder.this.chunkZ + ") in world '" + WorldUtil.getWorldName(NewChunkHolder.this.world) + "'", thr);
+
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -650,6 +650,10 @@
+     }
+
+     public CompoundTag write() {
++        return this.armora$write(false);
++    }
++
++    public CompoundTag armora$write(final boolean flushPalettes) {
+         CompoundTag tag = NbtUtils.addCurrentDataVersion(new CompoundTag());
+         tag.putInt("xPos", this.chunkPos.x());
+         tag.putInt("yPos", this.minSectionY);
+@@ -666,8 +670,9 @@
+         ListTag sectionTags = new ListTag();
+         Codec<PalettedContainer<BlockState>> blockStatesCodec = this.containerFactory.blockStatesContainerCodec();
+         Codec<PalettedContainerRO<Holder<Biome>>> biomeCodec = this.containerFactory.biomeContainerCodec();
+-        final var blockWriter = SectionPalettes.ENABLED ? new SectionPalettes.Writer<>(blockStatesCodec) : null;
+-        final var biomeWriter = SectionPalettes.ENABLED ? new SectionPalettes.Writer<>(biomeCodec) : null;
++        final boolean reusePalettes = SectionPalettes.ENABLED || flushPalettes;
++        final var blockWriter = reusePalettes ? new SectionPalettes.Writer<>(blockStatesCodec) : null;
++        final var biomeWriter = reusePalettes ? new SectionPalettes.Writer<>(biomeCodec) : null;
+
+         for (SerializableChunkData.SectionData section : this.sectionData) {
+             CompoundTag sectionTag = new CompoundTag();

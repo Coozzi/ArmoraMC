@@ -1,7 +1,9 @@
 """One loopback protocol-777 player. Only use disposable, trusted test inputs."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import socket
 import struct
@@ -25,6 +27,49 @@ sys.path.insert(0, str(ROOT / 'integration-tests'))
 from client import Client
 
 
+def diagnostics(lines, ticks, index, save):
+    def records(label):
+        return [line.split(label, 1)[1].strip() for line in lines if label in line]
+
+    result = {}
+    if values := records('ROUTE_REUSED '):
+        raw, = values
+        result['paletteReuses'] = int(raw)
+        if result['paletteReuses'] < 0:
+            raise ValueError('invalid palette reuse count')
+    for line in lines:
+        if warm := re.search(r'ArmoraMC block data warmup completed in (\d+) ms', line):
+            result['warmupMs'] = int(warm[1])
+        if ready := re.search(r'Done \(([0-9.]+)s\)!', line):
+            result['startupSeconds'] = float(ready[1])
+    if edits := records('ROUTE_EDITS '):
+        raw, = edits
+        rows = json.loads(raw)
+        previous = -1
+        if len(rows) != 8:
+            raise ValueError('missing waypoint timings')
+        for row in rows:
+            if (len(row) != 4 or any(type(t) is not int or t < 0 for t in row)
+                    or not previous < row[0] < index or sum(row[1:]) > ticks[row[0]]):
+                raise ValueError('invalid edit timing')
+            previous = row[0]
+        result['edits'] = rows
+    if worlds := records('ROUTE_WORLDS '):
+        raw, = worlds
+        values = json.loads(raw)
+        if (len(values) != 8 or any(type(t) is not int or t < 0 for t in values)
+                or values[0] > 1 or values[1] != 3 or not sum(values[4:]) <= values[3] <= save):
+            raise ValueError('invalid world flush timing')
+        result['worlds'] = values
+    if queue := records('ROUTE_QUEUE '):
+        before, after = (dict(item.split('=') for item in s.split()[1:]) for s in queue)
+        delta = {k: int(after[k]) - int(before[k]) for k in ('serializations', 'encodes', 'fast', 'flushes', 'drainNs')}
+        if min(delta.values()) < 0 or delta['flushes'] != 3 or delta['drainNs'] > save:
+            raise ValueError('invalid save queue delta')
+        result['queue'] = delta
+    return result
+
+
 def parse(lines):
     ticks = [n for line in lines if 'ROUTE_TICKS ' in line
              for n in json.loads(line.split('ROUTE_TICKS ', 1)[1])]
@@ -39,10 +84,11 @@ def parse(lines):
     stats = block_edits_summary.distribution
     return dict(tickNs=ticks, flushIndex=index, flushNs=save, elapsedNs=elapsed,
                 cpuNs=cpu, peakHeap=heap, active=stats(ticks[:index]), post=stats(ticks[index+1:]),
-                allTicks=stats(ticks), tps=len(ticks)*1e9/elapsed)
+                allTicks=stats(ticks), tps=len(ticks)*1e9/elapsed,
+                **diagnostics(lines, ticks, index, save))
 
 
-def run(jar, cache, probe, output):
+def run(jar, cache, probe, output, capture=None):
     if output.exists():
         raise FileExistsError(output)
     with tempfile.TemporaryDirectory(prefix='armora-route-') as tmp:
@@ -87,6 +133,14 @@ def run(jar, cache, probe, output):
                 mem = process.memory_info()
                 result.update(ioReadBytes=io.read_bytes-initial.read_bytes,
                               ioWriteBytes=io.write_bytes-initial.write_bytes, endRss=mem.rss)
+            if capture is not None:
+                region = root / 'world/dimensions/minecraft/overworld/region/r.1.1.mca'
+                data = region.read_bytes()
+                if not data or data != region.read_bytes():
+                    raise ValueError('unstable pre-stop region')
+                with capture.open('xb') as stream:
+                    stream.write(data)
+                result['regionSha256'] = hashlib.sha256(data).hexdigest()
             client.close()
             client = None
             server.wait('MCTest left')
@@ -111,6 +165,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ('jar', 'cache', 'probe', 'output'):
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--capture', type=Path, help='Save the route region before disconnect and shutdown')
     parser.add_argument('--accept-eula', required=True, action='store_true',
                         help='Only if you agree to the Minecraft EULA')
     run(**{k: v for k, v in vars(parser.parse_args()).items() if k != 'accept_eula'})

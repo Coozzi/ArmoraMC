@@ -1,5 +1,9 @@
 # ArmoraMC validation record
 
+## After packaging
+
+The [first edit and live flush comparison](arm64-route-flush.md) covers six new ARM64 KVM trials and 768 pre-stop block checks. Patches 0041 and 0042 are opt-in and are absent from the original v1.0.0-alpha archive.
+
 ## v1.0.0-alpha release plan
 
 The [v1.0.0-alpha test package](releases/v1.0.0-alpha.md) is prepared locally. GitHub publication is separate. The [runtime manifest](../deployment/manifests/v1.0.0-alpha.json) pins its binaries.

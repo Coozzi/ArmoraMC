@@ -1,5 +1,7 @@
 # One connected player on a local test world
 
+For the instrumented probe, compile against ArmoraMC and follow the [first edit and flush procedure](arm64-route-flush.md#test-design). The results below use the earlier probe.
+
 This is a functional screen for v1.0.0-alpha. Each binary ran once on a busy Windows x64 development machine. The Purpur run overlapped a local build. JVM warmup, memory pressure, fresh spawn coordinates and background activity were uncontrolled. Do not rank builds from these samples or infer ARM64 performance.
 
 ## Workload

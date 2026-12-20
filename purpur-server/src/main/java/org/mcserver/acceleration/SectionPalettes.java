@@ -15,10 +15,16 @@ import net.minecraft.world.level.chunk.PalettedContainerRO;
 /** One entry per palette kind, scoped to a single chunk parse or serialization. */
 public final class SectionPalettes {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.sectionNbt");
+    private static final boolean FLUSH_ONLY = Boolean.getBoolean("armoramc.flushSectionNbt");
     private static final boolean TRACK = Boolean.getBoolean("armoramc.trackSectionNbt");
     private static final LongAdder reads = new LongAdder(), writes = new LongAdder();
 
     private SectionPalettes() {}
+
+    /** Capture this decision on the main thread before handing off the snapshot. */
+    public static boolean forLiveFlush(boolean flush, boolean shutdown, boolean emergency) {
+        return FLUSH_ONLY && flush && !shutdown && !emergency;
+    }
 
     public static long[] counters() {
         return new long[] {reads.sum(), writes.sum()};

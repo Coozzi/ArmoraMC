@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sun, 20 Dec 2026 10:00:00 +0900
+Subject: [PATCH] Warm block data before starting the tick clock when requested
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1268,6 +1268,14 @@
+                 throw new IllegalStateException("Failed to initialize server");
+             }
+
++            // Warm Paper's block-data cache after registries and plugins are ready,
++            // before starting the tick clock. No world or plugin events are involved.
++            if (Boolean.getBoolean("armoramc.warmBlockData")) {
++                final long started = System.nanoTime();
++                net.minecraft.world.level.block.Blocks.STONE.defaultBlockState().asBlockData();
++                LOGGER.info("ArmoraMC block data warmup completed in {} ms", (System.nanoTime() - started) / 1_000_000L);
++            }
++
+             this.nextTickTimeNanos = Util.getNanos();
+             this.initTickSchedule(); // Paper - improve tick loop
+             this.statusIcon = this.loadStatusIcon().orElse(null);
