@@ -1,5 +1,7 @@
 # Live flush window and shared singleton palettes on ARM64 KVM
 
+The subsequent [Windows x64 comparison](windows-flush-short.md) isolates the shorter window. The matching standalone ARM64 test remains open.
+
 These changes follow the [first edit and live flush comparison](arm64-route-flush.md). All three arms keep `-Darmoramc.warmBlockData=true` and `-Darmoramc.flushSectionNbt=true` enabled and vary only patch `0043` (`shareFlushPalettes` and `shortFlushWindow`). They require a new build and are absent from the original v1.0.0-alpha archive.
 
 ## Results on 2026-12-20
