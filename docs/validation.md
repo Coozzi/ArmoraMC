@@ -4,13 +4,14 @@
 
 The [v1.0.0-alpha test package](releases/v1.0.0-alpha.md) is prepared locally. GitHub publication is separate. The [runtime manifest](../deployment/manifests/v1.0.0-alpha.json) pins its binaries.
 
-The [local player route](player-route.md) covered all three JARs on Windows x64. The candidate passed the plugin-free and three-stage LuckPerms checks. The native SHADOW run used a Windows scalar build. The [Stage 4 screening notes](stage4-screening.md) describe earlier partial KVM results. The exact ARM64 package and a repeated moving-player comparison on physical ARM64 remain unverified.
+The [local player route](player-route.md) covered all three JARs on Windows x64. The native SHADOW run there used a Windows scalar build. The [Linux ARM64 KVM report](arm64-alpha-route.md) covers the exact archive and its NEON library. The [Stage 4 screening notes](stage4-screening.md) describe a separate experiment. Repeated moving-player tests on physical ARM64 remain outstanding.
 
 ### Internal checkpoints
 
 - [x] **Save stalls.** Repeat the [fixed-world replay](arm64-flush-replay.md) with reporting deferred until after the 240 follow-up ticks. Keep the first tick in the results. Investigate the watchdog reports during all nine blocking saves and verify completion and recovery. Completed in the [deferred flush-stall replay](arm64-flush-stalls.md) and [clean-loaded-chunks replay](arm64-flush-clean.md) on ARM64 KVM; switches stay opt-in pending physical ARM64 and multi-player validation.
-- [ ] **Gameplay.** Profile [chunk loading and block edits](gameplay-native-review.md) with moving players. Compare the candidate, the previous alpha and upstream Purpur under the [same ARM64 workload](benchmarking.md#performance-priority). Report slow ticks, p99, worst stall, throughput and resource costs. Separate KVM results from physical hardware measurements.
-- [ ] **Release candidate.** Test the exact binaries with [no plugins and with LuckPerms](compatibility.md), including login, permissions, restart and world recovery. Check Java fallback and SHADOW correctness. Keep native acceleration OFF by default and retain optional plugins.
+- [x] **Single-player screening.** The [nine ARM64 KVM routes](arm64-alpha-route.md) compare the candidate, previous alpha and upstream Purpur with the same moving test client. The candidate still shows long stalls before and during saves.
+- [ ] **Physical gameplay.** Profile [chunk loading and block edits](gameplay-native-review.md) with multiple moving players under the [same ARM64 workload](benchmarking.md#performance-priority). Separate KVM results from physical hardware measurements.
+- [x] **Release candidate.** The [ARM64 KVM checks](arm64-alpha-route.md) passed with no plugins and with LuckPerms, including loopback login, permissions, restart and world recovery. Java fallback and NEON SHADOW passed. Native acceleration remains OFF by default and plugins remain optional.
 - [ ] **Single public package.** Pin the runtime commit and file hashes in `deployment/manifests/v1.0.0-alpha.json`. Prepare release notes with known limitations and update the five language editions of the download and installation guides together. Verify the [packager](../tools/package_release.py) output, checksum and clean installation before publishing the GitHub prerelease.
 
 ### Internal results from v0.5.0-alpha development

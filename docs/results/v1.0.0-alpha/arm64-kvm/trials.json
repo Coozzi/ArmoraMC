@@ -1,0 +1,154 @@
+{
+  "archiveSha256": "287283136a3036a4c0e9b2f580fcb5e528a37716684e68b039d3fa3e5370822a",
+  "serverSha256": {
+    "candidate": "5b5cea9c3ffadaa66310f6cb15b2fe34368ecac6c6598b3bf604bd6190dc3a20",
+    "previous": "5b931cf424c6d88292aeb9541feb72906b1921d80de8ec12015ea4fcd4dfe3d6",
+    "purpur": "7de4b76859d6611764c250833d5f658166f8a756440c01a27904d2400cf7a1d3"
+  },
+  "cacheSha256": "d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64",
+  "probeSha256": "0541f55a29795bd9355c9d801ab0a1046628ad666ef688678f3337006fe4371e",
+  "smokeProbeSha256": "11bfd0d59bfe843190b3bb32453d6a8ec3594ee4f4d69c2deda2c3625550c1cf",
+  "luckPermsSha256": "7434ccd9e69dd8443f6c8ff1411f54c869058ec6d049cfcec856589c57f6e0cc",
+  "librarySha256": "6621863322384c980f7fd1e73ab09c4016af6d688fc6ada8e4005cfbd2e77026",
+  "memoryLimitBytes": 2999996416,
+  "shadow": {
+    "kernel": "neon",
+    "eligible": 1553,
+    "calls": 1553,
+    "nativeNs": 128700272,
+    "fallback": 0,
+    "mismatch": 0
+  },
+  "checks": [
+    {
+      "name": "setup",
+      "memoryPeakBytes": 930824192,
+      "cpuUsec": 9767615,
+      "readBytes": 19193856,
+      "writeBytes": 58138624,
+      "oomKills": 0
+    },
+    {
+      "name": "native",
+      "memoryPeakBytes": 71782400,
+      "cpuUsec": 11450472,
+      "readBytes": 3760128,
+      "writeBytes": 0,
+      "oomKills": 0
+    },
+    {
+      "name": "off",
+      "memoryPeakBytes": 820318208,
+      "cpuUsec": 35544875,
+      "readBytes": 42602496,
+      "writeBytes": 8028160,
+      "oomKills": 0
+    },
+    {
+      "name": "shadow",
+      "memoryPeakBytes": 1130487808,
+      "cpuUsec": 50049370,
+      "readBytes": 73728,
+      "writeBytes": 273469440,
+      "oomKills": 0
+    },
+    {
+      "name": "login",
+      "memoryPeakBytes": 1168961536,
+      "cpuUsec": 125658309,
+      "readBytes": 0,
+      "writeBytes": 276889600,
+      "oomKills": 0
+    },
+    {
+      "name": "fallback",
+      "memoryPeakBytes": 1020284928,
+      "cpuUsec": 39866389,
+      "readBytes": 0,
+      "writeBytes": 242032640,
+      "oomKills": 0
+    },
+    {
+      "name": "missing",
+      "memoryPeakBytes": 1530753024,
+      "cpuUsec": 39337829,
+      "readBytes": 2899968,
+      "writeBytes": 389595136,
+      "oomKills": 0
+    }
+  ],
+  "runs": [
+    {
+      "name": "candidate1",
+      "memoryPeakBytes": 1098612736,
+      "cpuUsec": 52368493,
+      "readBytes": 0,
+      "writeBytes": 189751296,
+      "oomKills": 0
+    },
+    {
+      "name": "previous1",
+      "memoryPeakBytes": 1118191616,
+      "cpuUsec": 53497148,
+      "readBytes": 0,
+      "writeBytes": 189739008,
+      "oomKills": 0
+    },
+    {
+      "name": "purpur1",
+      "memoryPeakBytes": 1100361728,
+      "cpuUsec": 52206066,
+      "readBytes": 0,
+      "writeBytes": 189693952,
+      "oomKills": 0
+    },
+    {
+      "name": "previous2",
+      "memoryPeakBytes": 1107353600,
+      "cpuUsec": 52691373,
+      "readBytes": 0,
+      "writeBytes": 189685760,
+      "oomKills": 0
+    },
+    {
+      "name": "purpur2",
+      "memoryPeakBytes": 1100025856,
+      "cpuUsec": 54412067,
+      "readBytes": 0,
+      "writeBytes": 189677568,
+      "oomKills": 0
+    },
+    {
+      "name": "candidate2",
+      "memoryPeakBytes": 1104351232,
+      "cpuUsec": 52745563,
+      "readBytes": 0,
+      "writeBytes": 189771776,
+      "oomKills": 0
+    },
+    {
+      "name": "purpur3",
+      "memoryPeakBytes": 1102540800,
+      "cpuUsec": 54209102,
+      "readBytes": 0,
+      "writeBytes": 189702144,
+      "oomKills": 0
+    },
+    {
+      "name": "candidate3",
+      "memoryPeakBytes": 1108488192,
+      "cpuUsec": 54573736,
+      "readBytes": 0,
+      "writeBytes": 189763584,
+      "oomKills": 0
+    },
+    {
+      "name": "previous3",
+      "memoryPeakBytes": 1107480576,
+      "cpuUsec": 54777181,
+      "readBytes": 12288,
+      "writeBytes": 189739008,
+      "oomKills": 0
+    }
+  ]
+}
