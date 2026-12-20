@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [live flush window comparison](arm64-flush-window.md) evaluates patch `0043` (`shareFlushPalettes` and `shortFlushWindow`) on top of `warmBlockData` and `flushSectionNbt` across nine ARM64 KVM trials, 1,152 pre-stop block checks and a Windows x64 LuckPerms 5.5.96 three-stage smoke test. Sharing singleton templates alone regressed median flush time (+5.53 ms), while combining it with the 32-item drain threshold beat baseline in 3/3 rounds (−15.21 ms median flush, 49.78 → 15.46 ms avg serialization wait, 91.48 → 7.91 ms final drain, 6.90 → 4.28 ms post-save p99); every blocking flush remained over 300 ms and `shortFlushWindow` was not isolated alone. Both switches stay opt-in and are absent from the original v1.0.0-alpha archive.
+
 The [first edit and live flush comparison](arm64-route-flush.md) covers six new ARM64 KVM trials and 768 pre-stop block checks. Patches 0041 and 0042 are opt-in and are absent from the original v1.0.0-alpha archive.
 
 ## v1.0.0-alpha release plan

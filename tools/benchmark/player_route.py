@@ -67,6 +67,20 @@ def diagnostics(lines, ticks, index, save):
         if min(delta.values()) < 0 or delta['flushes'] != 3 or delta['drainNs'] > save:
             raise ValueError('invalid save queue delta')
         result['queue'] = delta
+    if work := records('ROUTE_WORK '):
+        raw, = work
+        parsed = json.loads(raw)
+        if not isinstance(parsed, list) or len(parsed) != 3:
+            raise ValueError('invalid flush work counters')
+        execution, partial, hits = parsed
+        if not queue or any(type(x) is not int or x < 0 for x in (execution, partial, hits)):
+            raise ValueError('invalid flush work counters')
+        for field in ('serializeWaitNs', 'encodeWaitNs'):
+            delta[field] = int(after[field]) - int(before[field])
+        if (min(delta.values()) < 0 or partial + delta['drainNs'] > save
+                or hits > result.get('paletteReuses', 0)):
+            raise ValueError('inconsistent flush work counters')
+        delta.update(serializeNs=execution, partialDrainNs=partial, sharedHits=hits)
     return result
 
 

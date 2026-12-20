@@ -38,6 +38,15 @@ class MovementTests(unittest.TestCase):
         self.assertEqual(result['paletteReuses'], 42)
         self.assertEqual(result['warmupMs'], 480)
         self.assertEqual(result['startupSeconds'], 23.456)
+        tracked = [s + ' serializeWaitNs=9 encodeWaitNs=3' if 'ROUTE_QUEUE' in s else s for s in lines]
+        tracked[3] = tracked[3].replace('Ns=9', 'Ns=900')
+        measured = read(tracked + ['ROUTE_WORK [121,40,3]'])['queue']
+        self.assertEqual(measured['serializeWaitNs'], 891)
+        self.assertEqual(measured['serializeNs'], 121)  # summed across worker tasks
+        self.assertEqual(measured['partialDrainNs'], 40)
+        for values in ('[0,76,0]', '[0,1,43]', '[-1,0,0]', '[0,0]', '{}'):
+            with self.assertRaises(ValueError):
+                read(tracked + ['ROUTE_WORK ' + values])
         for broken in (lines[:1] + [lines[1].replace('95', '101')], lines[:3],
                        lines[:2] + lines[3:1:-1], ['ROUTE_EDITS ' + str(edits[:-1])],
                        ['ROUTE_EDITS ' + str(edits[::-1])], ['ROUTE_EDITS ' + str(edits).replace('6', '7')]):

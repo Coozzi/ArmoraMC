@@ -11,6 +11,7 @@ public final class SaveQueue implements AutoCloseable {
     private static final ThreadLocal<SaveQueue> CURRENT = new ThreadLocal<>();
     private static final LongAdder serializations = new LongAdder();
     private static final LongAdder serializeWait = new LongAdder();
+    private static final LongAdder serializeTime = new LongAdder();
     private static final LongAdder encodes = new LongAdder();
     private static final LongAdder encodeWait = new LongAdder();
     private static final LongAdder busy = new LongAdder();
@@ -63,14 +64,24 @@ public final class SaveQueue implements AutoCloseable {
     /** One timestamp per submitted task, published before queueing. */
     public static final class Timer {
         private volatile long queued;
+        private long started;
         public void queued() {
             queued = System.nanoTime();
         }
         public void started(boolean serialization) {
-            long wait = System.nanoTime() - queued;
+            started = System.nanoTime();
+            long wait = started - queued;
             (serialization ? serializeWait : encodeWait).add(wait);
             (serialization ? serializations : encodes).increment();
         }
+
+        public void serialized() {
+            serializeTime.add(System.nanoTime() - started);
+        }
+    }
+
+    public static long serializationNanos() {
+        return serializeTime.sum();
     }
 
     public static void drained(long start) {

@@ -12,6 +12,9 @@ public final class FlushPriorityChecks {
             throw new AssertionError("Wrong flush options");
         }
         for (int mask = 0; mask < 8; mask++) {
+            int threshold = FlushPriority.drainThreshold((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0);
+            if (threshold != (mask == 1 && Boolean.getBoolean("armoramc.shortFlushWindow") ? 32 : 100))
+                throw new AssertionError("Unexpected drain threshold for " + mask);
             boolean high = FlushPriority.useHigh((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0);
             if (high != (enabled && mask == 1)) throw new AssertionError("Wrong priority for " + mask);
             for (int size : new int[] {0, 1, 2, 199, 200, 201, Integer.MAX_VALUE}) {

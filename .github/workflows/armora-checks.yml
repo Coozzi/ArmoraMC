@@ -89,8 +89,11 @@ jobs:
               java -Darmoramc.trackPostFlushBudget="$track" -Darmoramc.postFlushBudget="$enabled" \
                 -cp .armora-priority-classes org.mcserver.acceleration.PostFlushBudgetChecks
               for taper in false true; do
-                java -Darmoramc.prioritizeFlush="$enabled" -Darmoramc.trackFlushPriority="$track" \
-                  -Darmoramc.taperFlushPriority="$taper" -cp .armora-priority-classes "$check" "$enabled" "$track" "$taper"
+                for shortWindow in false true; do
+                  java -Darmoramc.prioritizeFlush="$enabled" -Darmoramc.trackFlushPriority="$track" \
+                    -Darmoramc.taperFlushPriority="$taper" -Darmoramc.shortFlushWindow="$shortWindow" \
+                    -cp .armora-priority-classes "$check" "$enabled" "$track" "$taper"
+                done
               done
             done
           done

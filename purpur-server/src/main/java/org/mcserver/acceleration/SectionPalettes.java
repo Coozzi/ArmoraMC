@@ -2,6 +2,7 @@ package org.mcserver.acceleration;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.LongAdder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -12,18 +13,61 @@ import net.minecraft.util.ZeroBitStorage;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.PalettedContainerRO;
 
-/** One entry per palette kind, scoped to a single chunk parse or serialization. */
+/** One entry per palette kind, scoped to a chunk or an optional live flush batch. */
 public final class SectionPalettes {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.sectionNbt");
     private static final boolean FLUSH_ONLY = Boolean.getBoolean("armoramc.flushSectionNbt");
+    private static final boolean SHARE = Boolean.getBoolean("armoramc.shareFlushPalettes");
     private static final boolean TRACK = Boolean.getBoolean("armoramc.trackSectionNbt");
     private static final LongAdder reads = new LongAdder(), writes = new LongAdder();
+    private static final LongAdder sharedHits = new LongAdder();
 
     private SectionPalettes() {}
 
     /** Capture this decision on the main thread before handing off the snapshot. */
     public static boolean forLiveFlush(boolean flush, boolean shutdown, boolean emergency) {
         return FLUSH_ONLY && flush && !shutdown && !emergency;
+    }
+
+    public static long sharedHits() {
+        return sharedHits.sum();
+    }
+
+    public static Batch newBatch(boolean flush, boolean shutdown, boolean emergency) {
+        return SHARE && flush && !shutdown && !emergency ? new Batch() : null;
+    }
+
+    /** Passed with the work, never retained globally. Concurrent misses only redo codec work. */
+    public static final class Batch {
+        public final Slot blocks = new Slot();
+        public final Slot biomes = new Slot();
+    }
+
+    public static final class Slot {
+        private volatile Template last;
+    }
+
+    // Only immutable leaves cross task boundaries. Callers can edit every returned container.
+    private record Template(Codec<?> codec, Object value, StringTag name, boolean compound) {
+        static Template from(Codec<?> codec, Object value, CompoundTag tag) {
+            Tag entry = tag.getListOrEmpty("palette").get(0);
+            if (entry instanceof StringTag string) return new Template(codec, value, string, false);
+            return new Template(codec, value, (StringTag) ((CompoundTag) entry).get("Name"), true);
+        }
+
+        CompoundTag materialize() {
+            ListTag palette = new ListTag(new ArrayList<>(1));
+            if (compound) {
+                CompoundTag state = new CompoundTag();
+                state.put("Name", name);
+                palette.add(state);
+            } else {
+                palette.add(name);
+            }
+            CompoundTag result = new CompoundTag();
+            result.put("palette", palette);
+            return result;
+        }
     }
 
     public static long[] counters() {
@@ -68,11 +112,18 @@ public final class SectionPalettes {
 
     public static final class Writer<P extends PalettedContainerRO<?>> {
         private final Codec<P> codec;
+        private final Slot shared;
+        private Template local;
         private Object previous;
         private CompoundTag encoded;
 
         public Writer(Codec<P> codec) {
+            this(codec, null);
+        }
+
+        public Writer(Codec<P> codec, Slot shared) {
             this.codec = codec;
+            this.shared = shared;
         }
 
         public void store(CompoundTag section, String key, P value) {
@@ -81,6 +132,25 @@ public final class SectionPalettes {
                 synchronized (container) {
                     if (container.data.storage() instanceof ZeroBitStorage) {
                         Object single = value.get(0, 0, 0);
+                        if (shared != null) {
+                            Template hit = local;
+                            if (hit == null || hit.value != single) {
+                                hit = shared.last;
+                                if (hit != null && hit.codec == codec && hit.value == single) {
+                                    local = hit;
+                                    if (TRACK) sharedHits.increment();
+                                } else {
+                                    section.store(key, codec, value);
+                                    if (section.get(key) instanceof CompoundTag tag && simple(tag)) {
+                                        shared.last = local = Template.from(codec, single, tag);
+                                    }
+                                    return;
+                                }
+                            }
+                            if (TRACK) writes.increment();
+                            section.put(key, hit.materialize());
+                            return;
+                        }
                         if (encoded != null && single == previous) {
                             if (TRACK) writes.increment();
                             section.put(key, encoded.copy());

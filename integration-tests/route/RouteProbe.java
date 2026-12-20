@@ -21,6 +21,15 @@ public final class RouteProbe extends JavaPlugin implements Listener {
     private final long[][] edits = new long[8][4];
     private String queueBefore, queueAfter;
     private long[] worlds;
+    private long[] work;
+
+    private static long[] workCounters() {
+        return new long[] {
+            org.mcserver.monitoring.SaveQueue.serializationNanos(),
+            org.mcserver.acceleration.FlushPriority.counters()[1],
+            org.mcserver.acceleration.SectionPalettes.sharedHits()
+        };
+    }
     private long reused = -1;
     private final com.sun.management.OperatingSystemMXBean os =
         (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -82,10 +91,15 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                         if (Boolean.getBoolean("armoramc.trackSectionNbt")) {
                             reused = org.mcserver.acceleration.SectionPalettes.counters()[1];
                         }
+                        if (Boolean.getBoolean("armoramc.trackFlushWork")) work = workCounters();
                         long begin = System.nanoTime();
                         if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush"))
                             throw new IllegalStateException("Route save failed");
                         save = System.nanoTime() - begin;
+                        if (work != null) {
+                            long[] after = workCounters();
+                            for (int i = 0; i < work.length; ++i) work[i] = after[i] - work[i];
+                        }
                         if (reused >= 0) reused = org.mcserver.acceleration.SectionPalettes.counters()[1] - reused;
                         if (queueBefore != null) queueAfter = org.mcserver.monitoring.SaveQueue.status();
                         if (Boolean.getBoolean("armoramc.trackWorldFlush")) {
@@ -98,6 +112,7 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                         long usedCpu = os.getProcessCpuTime() - cpu;
                         getLogger().info("ROUTE_EDITS " + Arrays.deepToString(edits));
                         if (worlds != null) getLogger().info("ROUTE_WORLDS " + Arrays.toString(worlds));
+                        if (work != null) getLogger().info("ROUTE_WORK " + Arrays.toString(work));
                         if (reused >= 0) getLogger().info("ROUTE_REUSED " + reused);
                         if (queueBefore != null) {
                             getLogger().info("ROUTE_QUEUE " + queueBefore);

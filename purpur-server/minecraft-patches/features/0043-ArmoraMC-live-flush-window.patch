@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sun, 20 Dec 2026 11:00:00 +0900
+Subject: [PATCH] Bound live save queues and share immutable palette leaves within a flush
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -343,7 +343,8 @@
+
+         long start = System.nanoTime();
+         long lastLog = start;
+-        final int flushInterval = 200;
++        final int drainThreshold = FlushPriority.drainThreshold(flush, shutdown, emergency);
++        final var paletteBatch = org.mcserver.acceleration.SectionPalettes.newBatch(flush, shutdown, emergency);
+         final int highLimit = FlushPriority.highLimit(flush, shutdown, emergency, holders.size());
+         final boolean fastFlush = org.mcserver.monitoring.SaveQueue.useFlushDeflate(flush, shutdown, emergency);
+         final boolean reusePalettes = org.mcserver.acceleration.SectionPalettes.forLiveFlush(flush, shutdown, emergency);
+@@ -366,7 +367,7 @@
+         for (int i = 0, len = holders.size(); i < len; ++i) {
+             final NewChunkHolder holder = holders.get(i);
+             try {
+-                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes);
++                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes, paletteBatch);
+                 if (saveStat != null) {
+                     if (saveStat.savedChunk()) {
+                         ++savedChunk;
+@@ -384,10 +385,10 @@
+             } catch (final Throwable thr) {
+                 LOGGER.error("Failed to save chunk (" + holder.chunkX + "," + holder.chunkZ + ") in world '" + WorldUtil.getWorldName(this.world) + "'", thr);
+             }
+-            if (flush && (saved - lastFlush) > (flushInterval / 2)) {
++            if (flush && (saved - lastFlush) > drainThreshold) {
+                 lastFlush = saved;
+                 final long partialStart = FlushPriority.TRACK ? System.nanoTime() : 0L;
+-                MoonriseRegionFileIO.partialFlush(this.world, flushInterval / 2);
++                MoonriseRegionFileIO.partialFlush(this.world, drainThreshold);
+                 if (FlushPriority.TRACK) FlushPriority.drained(partialStart, false);
+             }
+             if (logProgress) {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -889,7 +889,7 @@
+
+             final Completable<CompoundTag>[] chunkWrite = new Completable[1];
+             if (!shouldLevelChunkNotSave) {
+-                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false, false);
++                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false, false, null);
+             }
+
+             if (chunk instanceof LevelChunk levelChunk) {
+@@ -1661,10 +1661,11 @@
+     }
+
+     SaveStat armora$save(final boolean shutdown, final boolean deferChunk) {
+-        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false, false);
+-    }
+-
+-    SaveStat armora$save(final boolean shutdown, final boolean deferChunk, final Priority savePriority, final boolean fastFlush, final boolean reusePalettes) {
++        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false, false, null);
++    }
++
++    SaveStat armora$save(final boolean shutdown, final boolean deferChunk, final Priority savePriority, final boolean fastFlush, final boolean reusePalettes,
++                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch) {
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
+
+         ChunkAccess chunk = this.getCurrentChunk();
+@@ -1707,7 +1708,7 @@
+             canSaveChunk = false;
+         }
+         if (canSaveChunk) {
+-            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush, reusePalettes);
++            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush, reusePalettes, paletteBatch);
+         }
+         if (canSavePOI) {
+             canSavePOI = this.savePOI(poi, false, null);
+@@ -1731,7 +1732,8 @@
+     });
+
+     private boolean saveChunk(final ChunkAccess chunk, final boolean unloading, final Completable<CompoundTag>[] chunkSave,
+-                              final Priority savePriority, final boolean fastFlush, final boolean reusePalettes) {
++                              final Priority savePriority, final boolean fastFlush, final boolean reusePalettes,
++                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch) {
+         if (!chunk.isUnsaved()) {
+             return false;
+         }
+@@ -1759,12 +1761,14 @@
+                 if (wait != null) wait.started(true);
+                 final CompoundTag data;
+                 try (SaveStage ignored = SaveStage.start(serialization)) {
+-                    data = chunkData.armora$write(reusePalettes);
++                    data = chunkData.armora$write(reusePalettes, paletteBatch);
+                 } catch (final Throwable thr) {
+                     LOGGER.error("Failed to save chunk data (" + NewChunkHolder.this.chunkX + "," + NewChunkHolder.this.chunkZ + ") in world '" + WorldUtil.getWorldName(NewChunkHolder.this.world) + "'", thr);
+
+                     completable.completeExceptionally(thr);
+                     return;
++                } finally {
++                    if (wait != null) wait.serialized();
+                 }
+
+                 completable.complete(data);
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -654,6 +654,10 @@
+     }
+
+     public CompoundTag armora$write(final boolean flushPalettes) {
++        return this.armora$write(flushPalettes, null);
++    }
++
++    public CompoundTag armora$write(final boolean flushPalettes, final SectionPalettes.Batch batch) {
+         CompoundTag tag = NbtUtils.addCurrentDataVersion(new CompoundTag());
+         tag.putInt("xPos", this.chunkPos.x());
+         tag.putInt("yPos", this.minSectionY);
+@@ -670,9 +674,9 @@
+         ListTag sectionTags = new ListTag();
+         Codec<PalettedContainer<BlockState>> blockStatesCodec = this.containerFactory.blockStatesContainerCodec();
+         Codec<PalettedContainerRO<Holder<Biome>>> biomeCodec = this.containerFactory.biomeContainerCodec();
+-        final boolean reusePalettes = SectionPalettes.ENABLED || flushPalettes;
+-        final var blockWriter = reusePalettes ? new SectionPalettes.Writer<>(blockStatesCodec) : null;
+-        final var biomeWriter = reusePalettes ? new SectionPalettes.Writer<>(biomeCodec) : null;
++        final boolean reusePalettes = SectionPalettes.ENABLED || flushPalettes || batch != null;
++        final var blockWriter = reusePalettes ? new SectionPalettes.Writer<>(blockStatesCodec, batch == null ? null : batch.blocks) : null;
++        final var biomeWriter = reusePalettes ? new SectionPalettes.Writer<>(biomeCodec, batch == null ? null : batch.biomes) : null;
+
+         for (SerializableChunkData.SectionData section : this.sectionData) {
+             CompoundTag sectionTag = new CompoundTag();
