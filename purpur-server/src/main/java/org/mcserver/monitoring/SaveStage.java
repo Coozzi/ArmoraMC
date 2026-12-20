@@ -1,5 +1,6 @@
 package org.mcserver.monitoring;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.zip.Deflater;
@@ -60,7 +61,13 @@ public final class SaveStage extends Event implements AutoCloseable {
         }
     }
 
-    /** Preserve the outer buffer and the region format. Only region DEFLATE writes use this factory. */
+    /** Moonrise already batches chunk NBT into a 32 KiB buffer before writing to this stream. */
+    public static OutputStream regionDeflater(OutputStream target) {
+        var stream = deflater(target);
+        return SaveQueue.bufferedByMoonrise() ? stream : new BufferedOutputStream(stream);
+    }
+
+    /** Only region DEFLATE writes use this factory. */
     public static DeflaterOutputStream deflater(OutputStream target) {
         SaveStage event = PROFILE ? ENCODING.get() : null;
         boolean fast = SaveQueue.fastDeflate(FAST_DEFLATE);

@@ -2,6 +2,7 @@ package org.mcserver.acceleration;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.LongAdder;
 import net.minecraft.nbt.CompoundTag;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.chunk.PalettedContainerRO;
 /** One entry per palette kind, scoped to a chunk or an optional live flush batch. */
 public final class SectionPalettes {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.sectionNbt");
+    public static final boolean COMPACT = Boolean.getBoolean("armoramc.compactNbt");
     private static final boolean FLUSH_ONLY = Boolean.getBoolean("armoramc.flushSectionNbt");
     private static final boolean SHARE = Boolean.getBoolean("armoramc.shareFlushPalettes");
     private static final boolean TRACK = Boolean.getBoolean("armoramc.trackSectionNbt");
@@ -55,16 +57,21 @@ public final class SectionPalettes {
             return new Template(codec, value, (StringTag) ((CompoundTag) entry).get("Name"), true);
         }
 
+        // Match CompoundTag.copy's allocation for a one-key tag. Never share the map.
+        private static CompoundTag singleton() {
+            return COMPACT ? new CompoundTag(new Object2ObjectOpenHashMap<>(1, 0.8f)) : new CompoundTag();
+        }
+
         CompoundTag materialize() {
             ListTag palette = new ListTag(new ArrayList<>(1));
             if (compound) {
-                CompoundTag state = new CompoundTag();
+                CompoundTag state = singleton();
                 state.put("Name", name);
                 palette.add(state);
             } else {
                 palette.add(name);
             }
-            CompoundTag result = new CompoundTag();
+            CompoundTag result = singleton();
             result.put("palette", palette);
             return result;
         }
@@ -132,17 +139,18 @@ public final class SectionPalettes {
                 synchronized (container) {
                     if (container.data.storage() instanceof ZeroBitStorage) {
                         Object single = value.get(0, 0, 0);
-                        if (shared != null) {
+                        if (COMPACT || shared != null) {
                             Template hit = local;
                             if (hit == null || hit.value != single) {
-                                hit = shared.last;
+                                hit = shared == null ? null : shared.last;
                                 if (hit != null && hit.codec == codec && hit.value == single) {
                                     local = hit;
                                     if (TRACK) sharedHits.increment();
                                 } else {
                                     section.store(key, codec, value);
                                     if (section.get(key) instanceof CompoundTag tag && simple(tag)) {
-                                        shared.last = local = Template.from(codec, single, tag);
+                                        local = Template.from(codec, single, tag);
+                                        if (shared != null) shared.last = local;
                                     }
                                     return;
                                 }

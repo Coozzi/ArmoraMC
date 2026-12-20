@@ -140,8 +140,10 @@ jobs:
           done
           for fast in false true; do
             for enabled in false true; do
-              java -Darmoramc.fastRegionDeflate="$fast" -Darmoramc.profileSaveStages="$enabled" \
-                -cp .armora-stage-classes org.mcserver.monitoring.SaveStageChecks
+              for compact in false true; do
+                java -Darmoramc.fastRegionDeflate="$fast" -Darmoramc.profileSaveStages="$enabled" \
+                  -Darmoramc.compactNbt="$compact" -cp .armora-stage-classes org.mcserver.monitoring.SaveStageChecks
+              done
             done
           done
 

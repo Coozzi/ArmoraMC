@@ -18,7 +18,11 @@ public final class SaveStageChecks {
         var target = new ByteArrayOutputStream();
         int level = Boolean.getBoolean("armoramc.fastRegionDeflate") ? Deflater.BEST_SPEED : Deflater.DEFAULT_COMPRESSION;
         try (var reference = new Deflater(level);
-             var out = new BufferedOutputStream(factory ? SaveStage.deflater(target) : new DeflaterOutputStream(target, reference))) {
+             var scope = factory ? SaveQueue.enter(0, 0) : null;
+             var out = factory ? SaveStage.regionDeflater(target)
+                 : new BufferedOutputStream(new DeflaterOutputStream(target, reference))) {
+            boolean direct = factory && Boolean.getBoolean("armoramc.compactNbt");
+            if ((out instanceof BufferedOutputStream) == direct) throw new AssertionError("Wrong buffering policy");
             for (int offset = 0; offset < data.length; offset += 4095) {
                 out.write(data, offset, Math.min(4095, data.length - offset));
             }
@@ -32,7 +36,7 @@ public final class SaveStageChecks {
         try (var recording = new Recording()) {
             recording.enable("org.armoramc.SaveStage").withoutStackTrace().withoutThreshold();
             recording.start();
-            int[] lengths = {0, 1, 8191, 8192, 8193, 131072};
+            int[] lengths = {0, 1, 8191, 8192, 8193, 32767, 32768, 32769, 131072};
             for (int size : lengths) {
                 byte[] data = new byte[size];
                 new Random(2662).nextBytes(data);
@@ -52,6 +56,9 @@ public final class SaveStageChecks {
                     if (stream.getClass().isAnonymousClass()) throw new AssertionError("Trace leaked");
                     if (!SaveStage.FAST_DEFLATE && stream.getClass() != DeflaterOutputStream.class)
                         throw new AssertionError("Default stream changed");
+                }
+                try (var outside = SaveStage.regionDeflater(new ByteArrayOutputStream())) {
+                    if (!(outside instanceof BufferedOutputStream)) throw new AssertionError("Chunk scope leaked");
                 }
             }
             recording.stop();

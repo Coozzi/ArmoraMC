@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [compact NBT experiment](windows-compact-nbt.md) measured 12.0% less Java allocation during blocking saves across the two three-run medians on Windows x64. The 768 pre-stop block checks and 18 binary NBT cases passed. Every command still exceeded the tick budget. Patch 0044 stays opt-in pending physical ARM64 testing.
+
 The [short-window-only comparison](windows-flush-short.md) isolated the queue threshold on Windows x64. The six runs passed 768 pre-stop position checks. The shared ARM64 host protection check stopped the attempted baseline, leaving no isolated ARM64 result. Keep the switch off by default.
 
 The [live flush window comparison](arm64-flush-window.md) evaluates patch `0043` (`shareFlushPalettes` and `shortFlushWindow`) on top of `warmBlockData` and `flushSectionNbt` across nine ARM64 KVM trials, 1,152 pre-stop block checks and a Windows x64 LuckPerms 5.5.96 three-stage smoke test. Sharing singleton templates alone regressed median flush time (+5.53 ms), while combining it with the 32-item drain threshold beat baseline in 3/3 rounds (−15.21 ms median flush, 49.78 → 15.46 ms avg serialization wait, 91.48 → 7.91 ms final drain, 6.90 → 4.28 ms post-save p99); every blocking flush remained over 300 ms and `shortFlushWindow` was not isolated alone. Both switches stay opt-in and are absent from the original v1.0.0-alpha archive.

@@ -22,6 +22,8 @@ public final class RouteProbe extends JavaPlugin implements Listener {
     private String queueBefore, queueAfter;
     private long[] worlds;
     private long[] work;
+    private com.sun.management.ThreadMXBean allocations;
+    private long totalBytes, serverBytes;
 
     private static long[] workCounters() {
         return new long[] {
@@ -38,6 +40,12 @@ public final class RouteProbe extends JavaPlugin implements Listener {
     private boolean active, used;
 
     @Override public void onEnable() {
+        if (Boolean.getBoolean("armoramc.trackFlushAllocations")) {
+            allocations = ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+            if (allocations == null || !allocations.isThreadAllocatedMemoryEnabled()
+                    || allocations.getTotalThreadAllocatedBytes() < 0 || allocations.getCurrentThreadAllocatedBytes() < 0)
+                throw new IllegalStateException("Flush allocation counters unavailable");
+        }
         Bukkit.getPluginManager().registerEvents(this, this);
     }
 
@@ -92,10 +100,18 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                             reused = org.mcserver.acceleration.SectionPalettes.counters()[1];
                         }
                         if (Boolean.getBoolean("armoramc.trackFlushWork")) work = workCounters();
+                        if (allocations != null) {
+                            totalBytes = allocations.getTotalThreadAllocatedBytes();
+                            serverBytes = allocations.getCurrentThreadAllocatedBytes();
+                        }
                         long begin = System.nanoTime();
                         if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all flush"))
                             throw new IllegalStateException("Route save failed");
                         save = System.nanoTime() - begin;
+                        if (allocations != null) {
+                            serverBytes = allocations.getCurrentThreadAllocatedBytes() - serverBytes;
+                            totalBytes = allocations.getTotalThreadAllocatedBytes() - totalBytes;
+                        }
                         if (work != null) {
                             long[] after = workCounters();
                             for (int i = 0; i < work.length; ++i) work[i] = after[i] - work[i];
@@ -113,6 +129,7 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                         getLogger().info("ROUTE_EDITS " + Arrays.deepToString(edits));
                         if (worlds != null) getLogger().info("ROUTE_WORLDS " + Arrays.toString(worlds));
                         if (work != null) getLogger().info("ROUTE_WORK " + Arrays.toString(work));
+                        if (allocations != null) getLogger().info("ROUTE_ALLOC " + totalBytes + " " + serverBytes);
                         if (reused >= 0) getLogger().info("ROUTE_REUSED " + reused);
                         if (queueBefore != null) {
                             getLogger().info("ROUTE_QUEUE " + queueBefore);

@@ -7,7 +7,8 @@ public final class SaveQueue implements AutoCloseable {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.queueDeflate");
     public static final boolean FLUSH = Boolean.getBoolean("armoramc.flushDeflate");
     public static final boolean TRACK = Boolean.getBoolean("armoramc.trackSaveQueue");
-    public static final boolean ACTIVE = ENABLED || FLUSH || TRACK;
+    private static final boolean COMPACT = Boolean.getBoolean("armoramc.compactNbt");
+    public static final boolean ACTIVE = ENABLED || FLUSH || TRACK || COMPACT;
     private static final ThreadLocal<SaveQueue> CURRENT = new ThreadLocal<>();
     private static final LongAdder serializations = new LongAdder();
     private static final LongAdder serializeWait = new LongAdder();
@@ -47,6 +48,10 @@ public final class SaveQueue implements AutoCloseable {
     @Override public void close() {
         if (previous == null) CURRENT.remove();
         else CURRENT.set(previous);
+    }
+
+    static boolean bufferedByMoonrise() {
+        return COMPACT && CURRENT.get() != null;
     }
 
     static boolean fastDeflate(boolean forced) {

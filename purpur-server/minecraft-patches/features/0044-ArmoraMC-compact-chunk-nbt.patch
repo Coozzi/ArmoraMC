@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sun, 20 Dec 2026 23:00:00 +0900
+Subject: [PATCH] Pre-size section NBT and avoid redundant buffering of chunk DEFLATE
+
+diff --git a/net/minecraft/world/level/chunk/storage/RegionFileVersion.java b/net/minecraft/world/level/chunk/storage/RegionFileVersion.java
+--- a/net/minecraft/world/level/chunk/storage/RegionFileVersion.java
++++ b/net/minecraft/world/level/chunk/storage/RegionFileVersion.java
+@@ -28,7 +28,7 @@
+     );
+     public static final RegionFileVersion VERSION_DEFLATE = register(
+         new RegionFileVersion(
+-            2, "deflate", in -> new FastBufferedInputStream(new InflaterInputStream(in)), out -> new BufferedOutputStream(SaveStage.deflater(out))
++            2, "deflate", in -> new FastBufferedInputStream(new InflaterInputStream(in)), SaveStage::regionDeflater
+         )
+     );
+     public static final RegionFileVersion VERSION_NONE = register(new RegionFileVersion(3, "none", FastBufferedInputStream::new, BufferedOutputStream::new));
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -671,7 +671,7 @@
+             tag.put("UpgradeData", this.upgradeData.write());
+         }
+
+-        ListTag sectionTags = new ListTag();
++        ListTag sectionTags = SectionPalettes.COMPACT ? new ListTag(new ArrayList<>(this.sectionData.size())) : new ListTag();
+         Codec<PalettedContainer<BlockState>> blockStatesCodec = this.containerFactory.blockStatesContainerCodec();
+         Codec<PalettedContainerRO<Holder<Biome>>> biomeCodec = this.containerFactory.biomeContainerCodec();
+         final boolean reusePalettes = SectionPalettes.ENABLED || flushPalettes || batch != null;
+@@ -881,10 +881,11 @@
+     }
+
+     private static ListTag packOffsets(final @Nullable ShortList[] sections) {
+-        ListTag listTag = new ListTag();
++        ListTag listTag = SectionPalettes.COMPACT ? new ListTag(new ArrayList<>(sections.length)) : new ListTag();
+
+         for (ShortList offsetList : sections) {
+-            ListTag offsetsTag = new ListTag();
++            ListTag offsetsTag = SectionPalettes.COMPACT && offsetList != null && !offsetList.isEmpty()
++                ? new ListTag(new ArrayList<>(offsetList.size())) : new ListTag();
+             if (offsetList != null) {
+                 for (int i = 0; i < offsetList.size(); i++) {
+                     offsetsTag.add(ShortTag.valueOf(offsetList.getShort(i)));

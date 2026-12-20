@@ -81,7 +81,11 @@ public final class SectionPaletteChecks {
         check(a != b && b.get(0, 0, 0).equals("a"));
         var third = new CompoundTag();
         writer.store(third, "s", source);
+        // The template may share a StringTag, never a mutable list, compound or map.
+        var entry = second.getCompoundOrEmpty("s").getListOrEmpty("palette").get(0);
+        if (entry instanceof CompoundTag state) state.putString("Name", "changed");
         second.getCompoundOrEmpty("s").getListOrEmpty("palette").clear();
+        second.getCompoundOrEmpty("s").putString("unexpected", "changed");
         check(third.getCompoundOrEmpty("s").equals(expected));
         var before = SectionPalettes.counters();
         var extra = expected.copy();

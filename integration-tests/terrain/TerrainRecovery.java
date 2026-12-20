@@ -38,7 +38,7 @@ public final class TerrainRecovery {
         throw new IOException("Missing marker section");
     }
 
-    private static CompoundTag readChunk(RandomAccessFile region, int x, int z, boolean expectFastAllowed,
+    static CompoundTag readChunk(RandomAccessFile region, int x, int z, boolean expectFastAllowed,
                                          int[] stats) throws IOException {
         region.seek(4L * ((x & 31) + 32 * (z & 31)));
         int entry = region.readInt();

@@ -32,6 +32,13 @@ def diagnostics(lines, ticks, index, save):
         return [line.split(label, 1)[1].strip() for line in lines if label in line]
 
     result = {}
+    if allocations := records('ROUTE_ALLOC '):
+        raw, = allocations
+        total, server = map(int, raw.split())
+        if not 0 < server <= total:
+            raise ValueError('invalid flush allocation counters')
+        result['flushAllocatedBytes'] = total
+        result['flushServerAllocatedBytes'] = server
     if values := records('ROUTE_REUSED '):
         raw, = values
         result['paletteReuses'] = int(raw)

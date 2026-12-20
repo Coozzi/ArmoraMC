@@ -16,6 +16,15 @@ class MovementTests(unittest.TestCase):
         self.assertEqual(r['post']['worstMs'], 4 / 1e6)
         self.assertEqual(r['allTicks']['count'], 123)
 
+    def test_optional_allocation_counters(self):
+        self.assertNotIn('flushAllocatedBytes', player_route.parse(self.lines))
+        row = player_route.parse(self.lines + ['ROUTE_ALLOC 42000 1700'])
+        self.assertEqual(row['flushAllocatedBytes'], 42000)
+        self.assertEqual(row['flushServerAllocatedBytes'], 1700)
+        for bad in ('1 2', '-1 0', '2 0', '42', '42 7 2'):
+            with self.assertRaises(ValueError):
+                player_route.parse(self.lines + ['ROUTE_ALLOC ' + bad])
+
     def test_incomplete_or_reordered(self):
         for lines in (self.lines[1:], self.lines[:2][::-1] + self.lines[2:],
                       self.lines + ['Saved the game'], self.lines + ['Failed to save chunk'],
