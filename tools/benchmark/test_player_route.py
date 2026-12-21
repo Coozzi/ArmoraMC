@@ -44,6 +44,12 @@ class MovementTests(unittest.TestCase):
         result = read(lines)
         self.assertEqual(result['edits'], edits)
         self.assertEqual(result['queue']['drainNs'], 25)
+        files = read(lines + ['ROUTE_FILES [30,20,15,10,6,2,8,3]'])['files']
+        self.assertEqual((files['levelDataNs'], files['pairs']), (15, 3))
+        for bad in ('{}', '[1]', '[1,2,1,1,2,0,0,1]', '[5,3,0,45,2,0,0,0]',
+                    '[10,5,2,0,1,0,0,1]', '[10,5,2,0,1,0,1,0]', '[10,5,2,0,1,1,1,-1]'):
+            with self.assertRaises(ValueError):
+                read(lines + ['ROUTE_FILES ' + bad])
         snapshots = lines.copy()
         snapshots[2] += ' snapshots=7 snapshotNs=21'
         snapshots[3] += ' snapshots=15 snapshotNs=41'

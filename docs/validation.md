@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [file flush experiment](windows-file-flush.md) covers patch 0047 across nine Windows x64 routes and three repeated-save windows. Staging helped median player write time in the repeated test, but the first-command median regressed. Pairing region forces did not reliably improve total latency. Both options remain disabled. Pre-disconnect checks passed for current and backup player data, world metadata and 1,152 block positions.
+
 The [partial drain experiment](windows-flush-assist.md) tested patch 0046 in twelve Windows x64 runs. Main-thread assistance reduced median partial drain time at both thresholds, but five of six paired commands finished later. All 1,536 pre-stop block checks passed. Leave `armoramc.assistPartialFlush` disabled.
 
 The [live snapshot and queue comparison](windows-live-snapshot.md) covers nine Windows x64 routes and 1,152 pre-stop block checks. Patch 0045 reduced main-thread allocation. Shortening the queue also lowered mean task age, but the combined median command was 24.5% slower than the compact NBT control. Keep both options off.

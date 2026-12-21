@@ -43,6 +43,20 @@ jobs:
           java -Darmoramc.trackChunkSaves=true -cp .armora-autosave-classes org.mcserver.acceleration.ChunkSaveBatchChecks observe
           java -Darmoramc.coalesceChunkSaves=true -cp .armora-autosave-classes org.mcserver.acceleration.ChunkSaveBatchChecks batch
 
+      - name: Check forced metadata and region file barriers
+        run: |
+          javac -d .armora-files \
+            purpur-server/src/main/java/org/mcserver/acceleration/FileFlush.java \
+            integration-tests/native/FileFlushChecks.java
+          for stage in false true; do
+            for pair in false true; do
+              for track in false true; do
+                java -Darmoramc.stageFileFlush="$stage" -Darmoramc.parallelRegionForce="$pair" \
+                  -Darmoramc.trackFileFlush="$track" -cp .armora-files org.mcserver.acceleration.FileFlushChecks
+              done
+            done
+          done
+
       - name: Check region flush completion and interrupt handling
         run: |
           mkdir -p .armora-flush-classes

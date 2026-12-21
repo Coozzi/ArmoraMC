@@ -21,6 +21,7 @@ public final class RouteProbe extends JavaPlugin implements Listener {
     private final long[][] edits = new long[8][4];
     private String queueBefore, queueAfter;
     private long[] worlds;
+    private long[] files;
     private long[] work;
     private com.sun.management.ThreadMXBean allocations;
     private long totalBytes, serverBytes;
@@ -122,6 +123,10 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                             serverBytes = allocations.getCurrentThreadAllocatedBytes() - serverBytes;
                             totalBytes = allocations.getTotalThreadAllocatedBytes() - totalBytes;
                         }
+                        if (Boolean.getBoolean("armoramc.trackFileFlush")) {
+                            files = org.mcserver.acceleration.FileFlush.lastSample();
+                            if (files == null) throw new IllegalStateException("Missing file timings");
+                        }
                         if (work != null) {
                             long[] after = workCounters();
                             for (int i = 0; i < work.length; ++i) work[i] = after[i] - work[i];
@@ -140,6 +145,7 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                         long usedCpu = os.getProcessCpuTime() - cpu;
                         getLogger().info("ROUTE_EDITS " + Arrays.deepToString(edits));
                         if (worlds != null) getLogger().info("ROUTE_WORLDS " + Arrays.toString(worlds));
+                        if (files != null) getLogger().info("ROUTE_FILES " + Arrays.toString(files));
                         if (work != null) getLogger().info("ROUTE_WORK " + Arrays.toString(work));
                         if (allocations != null) getLogger().info("ROUTE_ALLOC " + totalBytes + " " + serverBytes);
                         if (reused >= 0) getLogger().info("ROUTE_REUSED " + reused);

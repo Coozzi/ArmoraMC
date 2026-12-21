@@ -1,5 +1,6 @@
 """One loopback protocol-777 player. Only use disposable, trusted test inputs."""
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -68,6 +69,17 @@ def diagnostics(lines, ticks, index, save):
                 or values[0] > 1 or values[1] != 3 or not sum(values[4:]) <= values[3] <= save):
             raise ValueError('invalid world flush timing')
         result['worlds'] = values
+    if files := records('ROUTE_FILES '):
+        raw, = files
+        values = json.loads(raw)
+        if not isinstance(values, list) or len(values) != 8 or any(type(t) is not int or t < 0 for t in values):
+            raise ValueError('invalid file counters')
+        players, player, level, force, channels, staged, joins, pairs = values
+        if (player > players or players + level + force > save or joins > save or pairs * 2 > channels
+                or (not staged and joins) or ('worlds' in result and force > result['worlds'][6])):
+            raise ValueError('invalid file timings')
+        result['files'] = dict(playersNs=players, playerDataNs=player, levelDataNs=level,
+                               forceNs=force, channels=channels, staged=staged, joinNs=joins, pairs=pairs)
     if queue := records('ROUTE_QUEUE '):
         before, after = (dict(item.split('=') for item in s.split()[1:]) for s in queue)
         delta = {k: int(after[k]) - int(before[k]) for k in ('serializations', 'encodes', 'fast', 'flushes', 'drainNs')}
@@ -178,6 +190,16 @@ def run(jar, cache, probe, output, capture=None):
                 with capture.open('xb') as stream:
                     stream.write(data)
                 result['regionSha256'] = hashlib.sha256(data).hexdigest()
+                if 'files' in result:
+                    for key, relative in [('level', 'level.dat'),
+                                          ('player', 'players/data/deaea73f-02d3-37de-9848-1abaa24659e7.dat')]:
+                        path = root / 'world' / relative
+                        payload = path.read_bytes()
+                        if path.read_bytes() != payload or not gzip.decompress(payload).startswith(b'\x0a\x00\x00'):
+                            raise ValueError('unstable or invalid ' + key + ' snapshot')
+                        with capture.with_suffix('.' + key + '.dat').open('xb') as stream:
+                            stream.write(payload)
+                        result[key + 'Sha256'] = hashlib.sha256(payload).hexdigest()
             client.close()
             client = None
             server.wait('MCTest left')

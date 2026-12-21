@@ -1,0 +1,182 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Mon, 21 Dec 2026 16:00:00 +0900
+Subject: [PATCH] Stage forced metadata saves and pair region channel syncs
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.server;
+
++import org.mcserver.acceleration.FileFlush;
+ import com.google.common.base.Splitter;
+ import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.Lists;
+@@ -937,6 +938,7 @@
+         // Paper end - add close param
+         try (var batch = org.mcserver.acceleration.WorldFlush.open(flush, force, close)) {
+             this.saveGlobalData(flush); // Paper - move to saveGlobalData()
++            FileFlush.globalDone();
+             if (batch != null) batch.globalDone();
+             boolean result = false;
+
+@@ -967,9 +969,10 @@
+     }
+
+     public boolean saveEverything(final boolean silent, final boolean flush, final boolean force) {
+-        try {
++        try (var files = FileFlush.open(flush, force)) {
+             this.isSaving = true;
+             this.getPlayerList().saveAll(); // Paper - Incremental chunk and player saving; diff on change
++            if (files != null) files.playersDone();
+             boolean result = this.saveAllChunks(silent, flush, force);
+             this.warnOnLowDiskSpace();
+             return result;
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.server.players;
+
++import org.mcserver.acceleration.FileFlush;
+ import com.google.common.collect.Lists;
+ import com.google.common.collect.Maps;
+ import com.google.common.collect.Sets;
+@@ -419,15 +420,19 @@
+     protected void save(final ServerPlayer player) {
+         if (!player.getBukkitEntity().isPersistent()) return; // CraftBukkit
+         player.lastSave = MinecraftServer.currentTick; // Paper - Incremental chunk and player saving
+-        this.playerIo.save(player);
+-        ServerStatsCounter stats = player.getStats(); // CraftBukkit
+-        if (stats != null) {
+-            stats.save();
+-        }
+-
+-        PlayerAdvancements advancements = player.getAdvancements(); // CraftBukkit
+-        if (advancements != null) {
+-            advancements.save();
++        try {
++            this.playerIo.save(player);
++            ServerStatsCounter stats = player.getStats(); // CraftBukkit
++            if (stats != null) {
++                stats.save();
++            }
++
++            PlayerAdvancements advancements = player.getAdvancements(); // CraftBukkit
++            if (advancements != null) {
++                advancements.save();
++            }
++        } finally {
++            FileFlush.playerDone();
+         }
+     }
+
+diff --git a/net/minecraft/world/level/storage/PlayerDataStorage.java b/net/minecraft/world/level/storage/PlayerDataStorage.java
+--- a/net/minecraft/world/level/storage/PlayerDataStorage.java
++++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.world.level.storage;
+
++import org.mcserver.acceleration.FileFlush;
+ import com.mojang.datafixers.DataFixer;
+ import com.mojang.logging.LogUtils;
+ import java.io.File;
+@@ -32,18 +33,25 @@
+
+     public void save(final Player player) {
+         if (org.spigotmc.SpigotConfig.disablePlayerDataSaving) return; // Spigot
++        long fileStart = FileFlush.start();
+         try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+             TagValueOutput output = TagValueOutput.createWithContext(reporter, player.registryAccess());
+             player.saveWithoutId(output);
+             Path playerDirPath = this.playerDir.toPath();
+-            Path tmpFile = Files.createTempFile(playerDirPath, player.getStringUUID() + "-", ".dat");
+             CompoundTag dataToStore = output.buildResult();
++            String id = player.getStringUUID();
++            Path realFile = playerDirPath.resolve(id + ".dat");
++            Path oldFile = playerDirPath.resolve(id + ".dat_old");
++            if (FileFlush.canStage(true) && FileFlush.stage(true, playerDirPath, id + "-",
++                    out -> NbtIo.writeCompressed(dataToStore, out), temp -> Util.safeReplaceFile(realFile, temp, oldFile),
++                    Util.DIMENSION_DATA_IO_POOL)) return;
++            Path tmpFile = Files.createTempFile(playerDirPath, id + "-", ".dat");
+             NbtIo.writeCompressed(dataToStore, tmpFile);
+-            Path realFile = playerDirPath.resolve(player.getStringUUID() + ".dat");
+-            Path oldFile = playerDirPath.resolve(player.getStringUUID() + ".dat_old");
+             Util.safeReplaceFile(realFile, tmpFile, oldFile);
+         } catch (Exception ignored) {
+             LOGGER.warn("Failed to save player data for {}", player.getPlainTextName(), ignored); // Paper - Print exception
++        } finally {
++            FileFlush.recorded(fileStart, true);
+         }
+     }
+
+diff --git a/net/minecraft/world/level/storage/LevelStorageSource.java b/net/minecraft/world/level/storage/LevelStorageSource.java
+--- a/net/minecraft/world/level/storage/LevelStorageSource.java
++++ b/net/minecraft/world/level/storage/LevelStorageSource.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.world.level.storage;
+
++import org.mcserver.acceleration.FileFlush;
+ import com.google.common.collect.Maps;
+ import com.mojang.datafixers.DataFixer;
+ import com.mojang.logging.LogUtils;
+@@ -609,10 +610,15 @@
+         }
+
+         public void saveDataTag(final WorldData levelData, final @Nullable UUID singleplayerUUID) {
+-            CompoundTag dataTag = levelData.createTag(singleplayerUUID);
+-            CompoundTag root = new CompoundTag();
+-            root.put("Data", dataTag);
+-            this.saveLevelData(root);
++            long fileStart = FileFlush.start();
++            try {
++                CompoundTag dataTag = levelData.createTag(singleplayerUUID);
++                CompoundTag root = new CompoundTag();
++                root.put("Data", dataTag);
++                this.saveLevelData(root);
++            } finally {
++                FileFlush.recorded(fileStart, false);
++            }
+         }
+
+         public void saveLevelData(final Dynamic<?> tag) {
+@@ -626,10 +632,13 @@
+             Path worldDir = this.levelDirectory.path();
+
+             try {
++                Path oldDataFile = this.levelDirectory.oldDataFile();
++                Path currentFile = this.levelDirectory.dataFile();
++                if (FileFlush.canStage(false) && FileFlush.stage(false, worldDir, "level",
++                        out -> NbtIo.writeCompressed(root, out), temp -> Util.safeReplaceFile(currentFile, temp, oldDataFile),
++                        Util.DIMENSION_DATA_IO_POOL)) return;
+                 Path dataFile = Files.createTempFile(worldDir, "level", ".dat");
+                 NbtIo.writeCompressed(root, dataFile);
+-                Path oldDataFile = this.levelDirectory.oldDataFile();
+-                Path currentFile = this.levelDirectory.dataFile();
+                 Util.safeReplaceFile(currentFile, dataFile, oldDataFile);
+             } catch (Exception e) {
+                 LevelStorageSource.LOGGER.error("Failed to save level {}", worldDir, e);
+diff --git a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+--- a/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
++++ b/net/minecraft/world/level/chunk/storage/RegionFileStorage.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.world.level.chunk.storage;
+
++import org.mcserver.acceleration.FileFlush;
+ import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+ import java.io.DataInputStream;
+ import java.io.DataOutputStream;
+@@ -382,6 +383,12 @@
+     public void flush() throws IOException {
+         // Paper start - rewrite chunk system
+         synchronized (this) {
++            if (FileFlush.measureOrPair()) {
++                var files = new java.util.ArrayList<RegionFile>(this.regionCache.size());
++                for (final Optional<RegionFile> entry : this.regionCache.values()) entry.ifPresent(files::add);
++                FileFlush.forceRegions(files, RegionFile::flush);
++                return;
++            }
+             final ExceptionCollector<IOException> exceptionCollector = new ExceptionCollector<>();
+             for (final Optional<RegionFile> entry : this.regionCache.values()) {
+                 if (entry.isEmpty()) {
