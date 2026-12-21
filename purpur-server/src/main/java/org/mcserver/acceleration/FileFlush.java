@@ -18,9 +18,13 @@ public final class FileFlush implements AutoCloseable {
     private static final boolean STAGE = Boolean.getBoolean("armoramc.stageFileFlush");
     private static final boolean PARALLEL = Boolean.getBoolean("armoramc.parallelRegionForce");
     private static final boolean TRACK = Boolean.getBoolean("armoramc.trackFileFlush");
+    public static final boolean FAST_JSON = Boolean.getBoolean("armoramc.fastPlayerJson");
+    public static final boolean TRACK_JSON = Boolean.getBoolean("armoramc.trackPlayerJson");
     private static final ThreadLocal<FileFlush> CURRENT = new ThreadLocal<>();
     private static final int LIMIT = 256 * 1024;
     private static volatile long[] last;
+    private static volatile long[] lastJson;
+    private final long[] json = TRACK_JSON ? new long[8] : null;
     private final FileFlush previous = CURRENT.get();
     private final long started = TRACK ? System.nanoTime() : 0;
     private long players, playerData, levelData, forceTime, forces, staged, joins, pairs;
@@ -33,7 +37,28 @@ public final class FileFlush implements AutoCloseable {
     }
 
     public static FileFlush open(boolean flush, boolean force) {
-        return (STAGE || PARALLEL || TRACK) && flush && force ? new FileFlush() : null;
+        return (STAGE || PARALLEL || TRACK || FAST_JSON || TRACK_JSON) && flush && force ? new FileFlush() : null;
+    }
+
+    public static boolean playerJson() {
+        var scope = (FAST_JSON || TRACK_JSON) ? CURRENT.get() : null;
+        return scope != null && scope.phase == 0;
+    }
+
+    public static void jsonSaved(boolean stats, long start, long encoding, boolean optimized) {
+        if (!TRACK_JSON) return;
+        long elapsed = System.nanoTime() - start;
+        long[] totals = CURRENT.get().json;
+        int offset = stats ? 0 : 4;
+        totals[offset] += encoding;
+        totals[offset + 1] += elapsed - encoding;
+        if (optimized) totals[offset + 2]++;
+        totals[offset + 3]++;
+    }
+
+    public static long[] lastJsonSample() {
+        long[] sample = lastJson;
+        return sample == null ? null : sample.clone();
     }
 
     public static long start() {
@@ -191,6 +216,7 @@ public final class FileFlush implements AutoCloseable {
         try {
             finish();
             if (TRACK) last = new long[] {players, playerData, levelData, forceTime, forces, staged, joins, pairs};
+            if (TRACK_JSON) lastJson = json;
         } finally {
             if (previous == null) CURRENT.remove();
             else CURRENT.set(previous);

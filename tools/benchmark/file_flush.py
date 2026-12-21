@@ -14,7 +14,21 @@ else:
     from player_route import Client, ROOT, compare
 
 
-def run(jar, cache, probe):
+def player_json_metrics(rows, samples, window):
+    if len(rows) != 25 or len(window) != 3 or any(v <= 0 for v in window):
+        raise ValueError('invalid JSON window')
+    for r, sample in zip(rows, samples):
+        if (not isinstance(r, list) or len(r) != 8 or any(type(v) is not int or v < 0 for v in r)
+                or r[3] != 1 or r[7] != 1 or r[2] > 1 or r[6] > 1 or r[0]+r[1]+r[4]+r[5] > sample[1]):
+            raise ValueError('invalid JSON timing')
+    if any(rows[i][6] for i in (0, 6, 12, 18)):
+        raise ValueError('changed advancement skipped')
+    return dict(jsonSamples=rows, elapsedNs=window[0], cpuNs=window[1], peakHeap=window[2])
+
+
+def run(jar, cache, probe, player_json=False, restart=False):
+    if restart and not player_json:
+        raise ValueError('restart requires the player JSON workload')
     with tempfile.TemporaryDirectory(prefix='armora-files-') as tmp:
         root = Path(tmp)
         (root / 'plugins').mkdir()
@@ -35,7 +49,11 @@ def run(jar, cache, probe):
             compare.check_workers(server, 1)
             client = Client(route=True)
             server.wait('MCTest joined')
-            server.command('mcfiles')
+            if player_json:
+                import psutil
+                process = psutil.Process(server.proc.pid)
+                initial = process.io_counters()
+            server.command('mcfiles json' if player_json else 'mcfiles')
             server.wait('FILE_TICKS ', 180)
 
             def record(key):
@@ -59,15 +77,50 @@ def run(jar, cache, probe):
                 if (b'\x03\x00\x07XpLevel' + struct.pack('>i', expected) not in player
                         or not level.startswith(b'\x0a\0\0\x0a\0\x04Data')):
                     raise ValueError('unexpected current or backup metadata')
-            return dict(samples=samples, tickNs=ticks, levels=[25, 24],
-                        sha256=dict(server=compare.jar_hash(jar), probe=compare.jar_hash(probe),
-                                    cache=compare.jar_hash(cache)))
+            result = dict(samples=samples, tickNs=ticks, levels=[25, 24],
+                          sha256=dict(server=compare.jar_hash(jar), probe=compare.jar_hash(probe),
+                                      cache=compare.jar_hash(cache)))
+            if player_json:
+                io = process.io_counters()
+                result.update(endRss=process.memory_info().rss, ioReadBytes=io.read_bytes-initial.read_bytes,
+                              ioWriteBytes=io.write_bytes-initial.write_bytes)
+                window, = [line.split('JSON_WINDOW ', 1)[1] for line in server.all_lines if 'JSON_WINDOW ' in line]
+                result.update(player_json_metrics(record('JSON_SAMPLES '), samples, list(map(int, window.split()))))
+                paths = [folder / 'players' / k / (uuid + '.json') for k in ('stats', 'advancements')]
+                captured = [path.read_bytes() for path in paths]
+                stats, advancements = map(json.loads, captured)
+                progress = advancements['minecraft:story/mine_stone']
+                if (stats['stats']['minecraft:custom']['minecraft:jump'] != 125
+                        or not progress['done'] or not progress['criteria']['get_stone']
+                        or stats['DataVersion'] != advancements['DataVersion']):
+                    raise ValueError('invalid pre-disconnect player JSON')
+                result.update(jump=125, mineStone=True, reloaded=False)
         finally:
             try:
                 if client:
                     client.close()
             finally:
                 server.stop()
+        if restart:
+            # Logout can rewrite both files. Reload the exact pre-disconnect data in this disposable world.
+            for path, payload in zip(paths, captured):
+                path.write_bytes(payload)
+            server = compare.Server(jar, root, 'OFF', workers=1)
+            client = None
+            try:
+                server.wait(r'Done \(', 300)
+                client = Client(route=True)
+                server.wait('MCTest joined')
+                server.command('mcfiles verify')
+                server.wait('JSON_RELOADED', 30)
+                result['reloaded'] = True
+            finally:
+                try:
+                    if client:
+                        client.close()
+                finally:
+                    server.stop()
+        return result
 
 
 if __name__ == '__main__':
@@ -75,10 +128,12 @@ if __name__ == '__main__':
     for name in ('server', 'cache', 'probe', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--accept-eula', required=True, action='store_true')
+    parser.add_argument('--player-json', action='store_true')
+    parser.add_argument('--restart', action='store_true')
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
-    result = run(args.server.resolve(), args.cache.resolve(), args.probe.resolve())
+    result = run(args.server.resolve(), args.cache.resolve(), args.probe.resolve(), args.player_json, args.restart)
     with args.output.open('x', encoding='utf-8') as stream:
         json.dump(result, stream)
         stream.write('\n')
