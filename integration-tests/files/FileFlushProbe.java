@@ -39,9 +39,16 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
         boolean verify = args.length == 1 && args[0].equals("verify");
         var progress = json || verify ? player.getAdvancementProgress(
             java.util.Objects.requireNonNull(Bukkit.getAdvancement(NamespacedKey.minecraft("story/mine_stone")))) : null;
+        // Two already loaded chunks next to the player, so forcing them never generates terrain.
+        var here = player.getLocation().getChunk();
+        var world = player.getWorld();
+        int x = here.getX(), z = here.getZ();
         if (verify) {
             if (player.getStatistic(Statistic.JUMP) != 125 || !progress.isDone())
                 throw new IllegalStateException("Reloaded JSON markers missing");
+            // The first forced chunk was released during the warm-up, the second was forced near the end.
+            if (world.isChunkForceLoaded(x - 2, z - 2) || !world.isChunkForceLoaded(x + 2, z + 2))
+                throw new IllegalStateException("Reloaded forced chunks wrong");
             getLogger().info("JSON_RELOADED");
             return true;
         }
@@ -69,12 +76,16 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
                         getLogger().info("WORLD_SAMPLES " + Arrays.deepToString(worldSamples));
                         getLogger().info("WORLD_WRITTEN " + org.mcserver.acceleration.WorldFlush.written());
                         getLogger().info("FILE_DETAIL " + Arrays.deepToString(fileDetail));
+                        getLogger().info("WORLD_ENCODED " + org.mcserver.acceleration.WorldFlush.encoded());
+                        if (org.mcserver.acceleration.UnsavedTrace.ENABLED)
+                            getLogger().info("UNSAVED_SITES " + org.mcserver.acceleration.UnsavedTrace.sites());
                     }
                     getLogger().info("FILE_SAMPLES " + Arrays.deepToString(samples));
                     getLogger().info("FILE_TICKS " + Arrays.toString(ticks));
                     return;
                 }
                 measuring = i >= 5;
+                if (i == 5 && org.mcserver.acceleration.UnsavedTrace.ENABLED) org.mcserver.acceleration.UnsavedTrace.reset();
                 if (json) {
                     if (i == 5) {
                         cpu = os.getProcessCpuTime();
@@ -85,6 +96,10 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
                     if ((i == 6 || i == 18) && !progress.awardCriteria("get_stone")) throw new IllegalStateException("Award failed");
                     if (i == 12 && !progress.revokeCriteria("get_stone")) throw new IllegalStateException("Revoke failed");
                 }
+                // Persistent tickets: the overworld list fills and empties in the warm-up, then fills again.
+                if (i == 0) world.setChunkForceLoaded(x - 2, z - 2, true);
+                if (i == 2) world.setChunkForceLoaded(x - 2, z - 2, false);
+                if (i == 20) world.setChunkForceLoaded(x + 2, z + 2, true);
                 player.setLevel(i + 1);
                 block.setType((i & 1) == 0 ? Material.STONE : Material.AIR, false);
                 long start = System.nanoTime();
@@ -108,6 +123,7 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
                     var times = new java.util.TreeMap<String, Long>();
                     for (var world : Bukkit.getWorlds()) times.put(world.getKey().toString(), world.getGameTime());
                     getLogger().info("WORLD_TIMES " + times);
+                    getLogger().info("IDLE_TICKETS " + org.mcserver.acceleration.IdleTickets.skipped());
                 }
             }
         }.runTaskTimer(this, 60, 10);

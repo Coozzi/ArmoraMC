@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Tue, 22 Dec 2026 02:00:00 +0900
+Subject: [PATCH] Keep idle chunk ticket data clean and time world data and holder saves
+
+
+diff --git a/ca/spottedleaf/moonrise/paper/PaperHooks.java b/ca/spottedleaf/moonrise/paper/PaperHooks.java
+--- a/ca/spottedleaf/moonrise/paper/PaperHooks.java
++++ b/ca/spottedleaf/moonrise/paper/PaperHooks.java
+@@ -164,6 +164,9 @@
+         if (type.shouldKeepDimensionActive()) {
+             ret.add(ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicketType.COUNTER_TYPE_KEEP_DIMENSION_ACTIVE);
+         }
++        if (org.mcserver.acceleration.IdleTickets.ENABLED && type.persist()) {
++            ret.add(org.mcserver.acceleration.IdleTickets.COUNTER_PERSIST); // ArmoraMC - idle chunk tickets
++        }
+
+         return ret.toLongArray();
+     }
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -359,6 +359,7 @@
+         final org.mcserver.acceleration.WorldFlush tracked = flush && !shutdown && !emergency
+             ? org.mcserver.acceleration.WorldFlush.current() : null;
+         final long loopStart = tracked != null ? System.nanoTime() : 0L;
++        final long loopCpu = tracked != null ? org.mcserver.acceleration.WorldFlush.threadCpu() : 0L;
+
+         if (shutdown && !emergency) {
+             // Normal unload process does not occur during shutdown: fire event manually
+@@ -373,7 +374,9 @@
+         for (int i = 0, len = holders.size(); i < len; ++i) {
+             final NewChunkHolder holder = holders.get(i);
+             try {
++                final long holderStart = tracked != null ? System.nanoTime() : 0L;
+                 final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes, paletteBatch, leanSnapshot, assist);
++                if (tracked != null && saveStat != null) tracked.holderSaved(holderStart);
+                 if (saveStat != null) {
+                     if (saveStat.savedChunk()) {
+                         ++savedChunk;
+@@ -409,7 +412,7 @@
+                 }
+             }
+         }
+-        if (tracked != null) tracked.loopDone(loopStart, holders.size(), savedChunk, savedEntity, savedPoi);
++        if (tracked != null) tracked.loopDone(loopStart, loopCpu, holders.size(), savedChunk, savedEntity, savedPoi);
+         if (flush) {
+             final org.mcserver.acceleration.WorldFlush deferred = !shutdown && !emergency
+                 ? org.mcserver.acceleration.WorldFlush.deferringDrain() : null;
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1600,8 +1600,9 @@
+         }
+
+         final long dataStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
++        final long dataCpu = batch != null ? org.mcserver.acceleration.WorldFlush.threadCpu() : 0L;
+         this.saveLevelData(flush, batch);
+-        if (batch != null) batch.dataDone(dataStart);
++        if (batch != null) batch.dataDone(dataStart, dataCpu);
+         if (progressListener != null) {
+             progressListener.progressStage(Component.translatable("menu.savingChunks"));
+         }
+diff --git a/net/minecraft/world/level/TicketStorage.java b/net/minecraft/world/level/TicketStorage.java
+--- a/net/minecraft/world/level/TicketStorage.java
++++ b/net/minecraft/world/level/TicketStorage.java
+@@ -45,6 +45,7 @@
+     // Paper - rewrite chunk system
+     private TicketStorage.@Nullable ChunkUpdated loadingChunkUpdatedListener;
+     private TicketStorage.@Nullable ChunkUpdated simulationChunkUpdatedListener;
++    private volatile boolean armora$storedTickets = true; // ArmoraMC - idle chunk tickets: unknown until the first save
+
+     // Paper start - rewrite chunk system
+     private ChunkMap chunkMap;
+@@ -89,6 +90,7 @@
+                 tickets.add(new Pair<>(pos, ticket));
+             }
+         });
++        this.armora$storedTickets = !tickets.isEmpty(); // ArmoraMC - idle chunk tickets
+         return tickets;
+     }
+
+@@ -259,6 +261,15 @@
+
+     public void purgeStaleTickets(final ChunkMap chunkMap) {
+         ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)chunkMap.level).moonrise$getChunkTaskScheduler().chunkHolderManager.tick(); // Paper - rewrite chunk system
++        // ArmoraMC start - idle chunk tickets
++        if (org.mcserver.acceleration.IdleTickets.ENABLED) {
++            final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2LongHashTable persistent = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)chunkMap.level)
++                .moonrise$getChunkTaskScheduler().chunkHolderManager.getTicketCounters(org.mcserver.acceleration.IdleTickets.COUNTER_PERSIST);
++            if (!org.mcserver.acceleration.IdleTickets.markDirty(persistent != null && !persistent.isEmpty(), !this.deactivatedTickets.isEmpty(), this.armora$storedTickets)) {
++                return;
++            }
++        }
++        // ArmoraMC end - idle chunk tickets
+         this.setDirty();
+     }
+
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -248,6 +248,7 @@
+         boolean wasUnsaved = this.isUnsaved();
+         super.markUnsaved();
+         if (!wasUnsaved) {
++            if (org.mcserver.acceleration.UnsavedTrace.ENABLED) org.mcserver.acceleration.UnsavedTrace.marked();
+             if (this.armora$saveBatch != null) {
+                 this.armora$saveBatch.dirty(net.minecraft.server.MinecraftServer.currentTick);
+             }
+diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
+--- a/net/minecraft/world/level/storage/SavedDataStorage.java
++++ b/net/minecraft/world/level/storage/SavedDataStorage.java
+@@ -192,8 +192,11 @@
+     private Map<SavedDataType<?>, CompoundTag> collectDirtyTagsToSave() {
+         Map<SavedDataType<?>, CompoundTag> tagsToSave = new Object2ObjectArrayMap<>();
+         RegistryOps<Tag> ops = this.registries.createSerializationContext(NbtOps.INSTANCE);
++        final org.mcserver.acceleration.WorldFlush tracked = org.mcserver.acceleration.WorldFlush.current();
+         this.cache.forEach((type, optional) -> optional.filter(SavedData::isDirty).ifPresent(data -> {
++            final long encodeStart = tracked != null ? System.nanoTime() : 0L;
+             tagsToSave.put(type, this.encodeUnchecked(type, data, ops));
++            if (tracked != null) tracked.dataEncoded(type.id().toString(), encodeStart);
+             data.setDirty(false);
+         }));
+         return tagsToSave;

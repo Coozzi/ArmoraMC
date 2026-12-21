@@ -22,6 +22,7 @@ public final class WorldFlush implements AutoCloseable {
     private static final ThreadLocal<WorldFlush> CURRENT = new ThreadLocal<>();
     private static final ThreadLocal<WorldFlush> DEFERRING = new ThreadLocal<>();
     private static final ConcurrentHashMap<String, LongAdder> WRITTEN = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, LongAdder> ENCODED = new ConcurrentHashMap<>();
     private static volatile long[] lastSample;
     private static volatile long[] lastOuter;
     private final ArrayList<CompletableFuture<?>> writes = new ArrayList<>(3);
@@ -29,7 +30,8 @@ public final class WorldFlush implements AutoCloseable {
     private final long started = TRACK ? System.nanoTime() : 0;
     private final WorldFlush previous = TRACK ? CURRENT.get() : null;
     private boolean global = true;
-    private long globalNs, dataNs, chunksNs, waitNs, eventNs, loopNs, drainNs, syncNs;
+    private long globalNs, dataNs, chunksNs, waitNs, eventNs, loopNs, drainNs, syncNs, savedHolderNs, encodeNs;
+    private long dataCpuNs, loopCpuNs;
     private int worlds, overlap, holders, savedChunks, savedEntities, savedPoi, globalFiles, worldFiles;
 
     private WorldFlush() {
@@ -108,20 +110,46 @@ public final class WorldFlush implements AutoCloseable {
         if (TRACK) eventNs += System.nanoTime() - start;
     }
 
-    public void dataDone(long start) {
-        if (TRACK) dataNs += System.nanoTime() - start;
+    /** cpuStart comes from {@link #threadCpu()} on the same thread. */
+    public void dataDone(long start, long cpuStart) {
+        if (TRACK) {
+            dataNs += System.nanoTime() - start;
+            dataCpuNs += threadCpu() - cpuStart;
+        }
+    }
+
+    /** CPU time of the calling thread while tracking, otherwise 0. */
+    public static long threadCpu() {
+        return TRACK ? Cpu.THREADS.getCurrentThreadCpuTime() : 0L;
+    }
+
+    private static final class Cpu {
+        static final java.lang.management.ThreadMXBean THREADS = java.lang.management.ManagementFactory.getThreadMXBean();
     }
 
     public void chunksDone(long start) {
         if (TRACK) chunksNs += System.nanoTime() - start;
     }
 
-    public void loopDone(long start, int visited, int chunks, int entities, int poi) {
+    public void loopDone(long start, long cpuStart, int visited, int chunks, int entities, int poi) {
         loopNs += System.nanoTime() - start;
+        loopCpuNs += threadCpu() - cpuStart;
         holders += visited;
         savedChunks += chunks;
         savedEntities += entities;
         savedPoi += poi;
+    }
+
+    /** Time inside holder saves that wrote a chunk, entity or POI snapshot. */
+    public void holderSaved(long start) {
+        savedHolderNs += System.nanoTime() - start;
+    }
+
+    /** Saved-data codec encoding on the server thread, by type id. */
+    public void dataEncoded(String id, long start) {
+        long elapsed = System.nanoTime() - start;
+        encodeNs += elapsed;
+        ENCODED.computeIfAbsent((global ? "global " : "world ") + id, key -> new LongAdder()).add(elapsed);
     }
 
     public void drainDone(long start) {
@@ -179,7 +207,7 @@ public final class WorldFlush implements AutoCloseable {
                 lastSample = new long[] {CHUNKS_FIRST ? 3 : EARLY ? 2 : ENABLED ? 1 : 0, worlds, overlap, System.nanoTime() - started,
                     globalNs, dataNs - (DEFER ? 0 : waitNs), chunksNs, waitNs,
                     eventNs, loopNs, drainNs, syncNs, holders, savedChunks, savedEntities, savedPoi,
-                    globalFiles, worldFiles};
+                    globalFiles, worldFiles, savedHolderNs, encodeNs, dataCpuNs, loopCpuNs};
             }
         } finally {
             if (TRACK) {
@@ -203,6 +231,13 @@ public final class WorldFlush implements AutoCloseable {
     public static long[] lastOuter() {
         long[] sample = lastOuter;
         return sample == null ? null : sample.clone();
+    }
+
+    /** Total encoding nanoseconds by type since startup. */
+    public static Map<String, Long> encoded() {
+        var copy = new TreeMap<String, Long>();
+        ENCODED.forEach((id, total) -> copy.put(id, total.sum()));
+        return copy;
     }
 
     public static Map<String, Long> written() {

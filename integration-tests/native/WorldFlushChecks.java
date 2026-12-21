@@ -55,17 +55,18 @@ public final class WorldFlushChecks {
                 batch.dataWritten(java.util.List.of("minecraft:global_probe"));
                 batch.globalDone();
                 batch.dataWritten(java.util.List.of("minecraft:world_probe", "minecraft:world_probe"));
-                batch.loopDone(System.nanoTime(), 4, 2, 1, 0);
+                batch.loopDone(System.nanoTime(), WorldFlush.threadCpu(), 4, 2, 1, 0);
             }
             batch.globalDone();
             long start = System.nanoTime();
             batch.submit(CompletableFuture.completedFuture(null));
-            batch.dataDone(start);
+            batch.dataDone(start, WorldFlush.threadCpu());
         }
         if (WorldFlush.TRACK) {
             long[] first = WorldFlush.lastSample();
             check(first[1] == 1 && first[0] == (WorldFlush.CHUNKS_FIRST ? 3 : WorldFlush.EARLY ? 2 : WorldFlush.ENABLED ? 1 : 0));
-            check(first.length == 18 && WorldFlush.current() == null);
+            check(first.length == 22 && WorldFlush.current() == null);
+            check(first[20] >= 0 && first[21] >= 0);
             check(first[12] == 4 && first[13] == 2 && first[14] == 1 && first[16] == 1 && first[17] == 2);
             check(WorldFlush.written().get("world minecraft:world_probe") == 2L);
             first[1] = 99;

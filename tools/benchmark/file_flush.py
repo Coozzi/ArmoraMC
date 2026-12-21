@@ -28,7 +28,7 @@ def player_json_metrics(rows, samples, window):
 
 WORLD_COLUMNS = ('parallel', 'worlds', 'overlap', 'total', 'global', 'data', 'chunks', 'wait', 'event', 'loop',
                  'drain', 'sync', 'holders', 'savedChunks', 'savedEntities', 'savedPoi', 'globalFiles',
-                 'worldFiles', 'saveEverything', 'disk')
+                 'worldFiles', 'savedHolders', 'encode', 'dataCpu', 'loopCpu', 'saveEverything', 'disk')
 
 
 def world_breakdown(rows, samples):
@@ -42,6 +42,7 @@ def world_breakdown(rows, samples):
         w = dict(zip(WORLD_COLUMNS, r))
         if (w['worlds'] != 3 or w['global'] != sample[2] or w['chunks'] != sample[4]
                 or w['loop'] + w['drain'] + w['sync'] > w['chunks'] or w['total'] > w['saveEverything']
+                or w['savedHolders'] > w['loop'] or w['encode'] > w['data'] + w['global']
                 or w['disk'] > w['saveEverything'] or w['saveEverything'] > sample[0]
                 or w['global'] + w['event'] + w['data'] + w['wait'] + w['chunks'] > w['total']):
             raise ValueError('inconsistent world breakdown')
@@ -116,6 +117,25 @@ def check_world_times(lines, overrides):
     return {k: int(v) for k, v in times.items()}
 
 
+FORCED = b'minecraft:forced'
+
+
+def check_forced_tickets(lines, tickets):
+    """The stored ticket lists must match the probe's final forced chunks.
+
+    The probe forces an overworld chunk and releases it during the warm-up, then forces another one for
+    the last saves, so only the overworld list may hold a forced ticket, and exactly one. tickets maps a path relative to the world
+    folder to the captured chunk_tickets.dat bytes. Returns the count of purges that left the data clean.
+    """
+    if len(tickets) != 3:
+        raise ValueError('expected three chunk ticket files')
+    for path, payload in tickets.items():
+        expected = 0 if 'the_nether' in path or 'the_end' in path else 1
+        if gzip.decompress(payload).count(FORCED) != expected:
+            raise ValueError('stored forced tickets wrong in ' + path)
+    return int(record_text(lines, 'IDLE_TICKETS '))
+
+
 def record_text(lines, key):
     line, = [s.split(key, 1)[1] for s in lines if key in s]
     return line
@@ -133,6 +153,9 @@ def world_result(lines, samples):
                                                for r, s in zip(detail, samples))):
             raise ValueError('inconsistent file detail')
         result['fileDetail'] = detail
+    for key, name in (('WORLD_ENCODED ', 'worldEncoded'), ('UNSAVED_SITES ', 'unsavedSites')):
+        if any(key in line for line in lines):
+            result[name] = record_text(lines, key)
     return result
 
 
@@ -173,6 +196,9 @@ def run(jar, cache, probe, player_json=False, restart=False):
             if world:
                 world['worldTimes'] = check_world_times(lines, {
                     str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob('level_overrides.dat')})
+                if any('IDLE_TICKETS ' in line for line in lines):
+                    world['idleTickets'] = check_forced_tickets(lines, {
+                        str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob('chunk_tickets.dat')})
             result = dict(samples=samples, tickNs=ticks, levels=[25, 24], **world,
                           sha256=dict(server=compare.jar_hash(jar), probe=compare.jar_hash(probe),
                                       cache=compare.jar_hash(cache)))

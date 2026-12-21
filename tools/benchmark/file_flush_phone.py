@@ -111,6 +111,9 @@ def run(jar, cache, probe, name, props, log_path):
             raise ValueError('run with -Darmoramc.trackWorldFlush=true')
         paths = out(f'cd {world} && find . -name level_overrides.dat').decode().split()
         result['worldTimes'] = ff.check_world_times(lines, {p[2:]: out(f'cat {world}/{p[2:]}') for p in paths})
+        if any('IDLE_TICKETS ' in line for line in lines):
+            paths = out(f'cd {world} && find . -name chunk_tickets.dat').decode().split()
+            result['idleTickets'] = ff.check_forced_tickets(lines, {p[2:]: out(f'cat {world}/{p[2:]}') for p in paths})
         io = proc_io(pid)
         result.update(endRss=rss(pid), ioReadBytes=io[0] - initial[0], ioWriteBytes=io[1] - initial[1])
         window, = [line.split('JSON_WINDOW ', 1)[1] for line in lines if 'JSON_WINDOW ' in line]
