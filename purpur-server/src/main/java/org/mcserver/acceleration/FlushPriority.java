@@ -8,11 +8,16 @@ public final class FlushPriority {
     public static final boolean TAPER = ENABLED && Boolean.getBoolean("armoramc.taperFlushPriority");
     public static final boolean TRACK = Boolean.getBoolean("armoramc.trackFlushPriority");
     private static final boolean SHORT_WINDOW = Boolean.getBoolean("armoramc.shortFlushWindow");
+    private static final boolean LEAN = Boolean.getBoolean("armoramc.leanSnapshot");
     private static final LongAdder promoted = new LongAdder();
     private static final LongAdder partial = new LongAdder();
     private static final LongAdder full = new LongAdder();
 
     private FlushPriority() {}
+
+    public static boolean leanSnapshot(boolean flush, boolean shutdown, boolean emergency) {
+        return LEAN && flush && !shutdown && !emergency;
+    }
 
     public static int drainThreshold(boolean flush, boolean shutdown, boolean emergency) {
         return SHORT_WINDOW && flush && !shutdown && !emergency ? 32 : 100;

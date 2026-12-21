@@ -71,6 +71,13 @@ def diagnostics(lines, ticks, index, save):
     if queue := records('ROUTE_QUEUE '):
         before, after = (dict(item.split('=') for item in s.split()[1:]) for s in queue)
         delta = {k: int(after[k]) - int(before[k]) for k in ('serializations', 'encodes', 'fast', 'flushes', 'drainNs')}
+        snapshot_fields = ('snapshots', 'snapshotNs')
+        if any(k in row for k in snapshot_fields for row in (before, after)):
+            if not all(k in row for k in snapshot_fields for row in (before, after)):
+                raise ValueError('incomplete snapshot counters')
+            delta.update({k: int(after[k]) - int(before[k]) for k in snapshot_fields})
+            if delta['snapshotNs'] > save or (delta['snapshots'] == 0 and delta['snapshotNs'] != 0):
+                raise ValueError('invalid snapshot timing')
         if min(delta.values()) < 0 or delta['flushes'] != 3 or delta['drainNs'] > save:
             raise ValueError('invalid save queue delta')
         result['queue'] = delta

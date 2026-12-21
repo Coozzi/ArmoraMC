@@ -25,6 +25,15 @@ public final class RouteProbe extends JavaPlugin implements Listener {
     private com.sun.management.ThreadMXBean allocations;
     private long totalBytes, serverBytes;
 
+    private static String queueStatus() {
+        String queue = org.mcserver.monitoring.SaveQueue.status();
+        try {
+            return queue + org.mcserver.monitoring.SaveQueue.snapshotStatus();
+        } catch (NoSuchMethodError olderControl) {
+            return queue;
+        }
+    }
+
     private static long[] workCounters() {
         return new long[] {
             org.mcserver.monitoring.SaveQueue.serializationNanos(),
@@ -94,7 +103,7 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                     } else if (flushTick < 0) {
                         flushTick = count;
                         if (Boolean.getBoolean("armoramc.trackSaveQueue")) {
-                            queueBefore = org.mcserver.monitoring.SaveQueue.status();
+                            queueBefore = queueStatus();
                         }
                         if (Boolean.getBoolean("armoramc.trackSectionNbt")) {
                             reused = org.mcserver.acceleration.SectionPalettes.counters()[1];
@@ -117,7 +126,9 @@ public final class RouteProbe extends JavaPlugin implements Listener {
                             for (int i = 0; i < work.length; ++i) work[i] = after[i] - work[i];
                         }
                         if (reused >= 0) reused = org.mcserver.acceleration.SectionPalettes.counters()[1] - reused;
-                        if (queueBefore != null) queueAfter = org.mcserver.monitoring.SaveQueue.status();
+                        if (queueBefore != null) {
+                            queueAfter = queueStatus();
+                        }
                         if (Boolean.getBoolean("armoramc.trackWorldFlush")) {
                             worlds = org.mcserver.acceleration.WorldFlush.lastSample();
                         }

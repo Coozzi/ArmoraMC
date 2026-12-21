@@ -1,0 +1,260 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Mon, 21 Dec 2026 01:00:00 +0900
+Subject: [PATCH] Trim temporary allocations in live flush snapshots
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -343,6 +343,7 @@
+
+         long start = System.nanoTime();
+         long lastLog = start;
++        final boolean leanSnapshot = FlushPriority.leanSnapshot(flush, shutdown, emergency);
+         final int drainThreshold = FlushPriority.drainThreshold(flush, shutdown, emergency);
+         final var paletteBatch = org.mcserver.acceleration.SectionPalettes.newBatch(flush, shutdown, emergency);
+         final int highLimit = FlushPriority.highLimit(flush, shutdown, emergency, holders.size());
+@@ -367,7 +368,7 @@
+         for (int i = 0, len = holders.size(); i < len; ++i) {
+             final NewChunkHolder holder = holders.get(i);
+             try {
+-                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes, paletteBatch);
++                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes, paletteBatch, leanSnapshot);
+                 if (saveStat != null) {
+                     if (saveStat.savedChunk()) {
+                         ++savedChunk;
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -889,7 +889,7 @@
+
+             final Completable<CompoundTag>[] chunkWrite = new Completable[1];
+             if (!shouldLevelChunkNotSave) {
+-                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false, false, null);
++                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false, false, null, false);
+             }
+
+             if (chunk instanceof LevelChunk levelChunk) {
+@@ -1661,11 +1661,11 @@
+     }
+
+     SaveStat armora$save(final boolean shutdown, final boolean deferChunk) {
+-        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false, false, null);
++        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false, false, null, false);
+     }
+
+     SaveStat armora$save(final boolean shutdown, final boolean deferChunk, final Priority savePriority, final boolean fastFlush, final boolean reusePalettes,
+-                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch) {
++                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch, final boolean leanSnapshot) {
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
+
+         ChunkAccess chunk = this.getCurrentChunk();
+@@ -1708,7 +1708,7 @@
+             canSaveChunk = false;
+         }
+         if (canSaveChunk) {
+-            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush, reusePalettes, paletteBatch);
++            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush, reusePalettes, paletteBatch, leanSnapshot);
+         }
+         if (canSavePOI) {
+             canSavePOI = this.savePOI(poi, false, null);
+@@ -1733,7 +1733,7 @@
+
+     private boolean saveChunk(final ChunkAccess chunk, final boolean unloading, final Completable<CompoundTag>[] chunkSave,
+                               final Priority savePriority, final boolean fastFlush, final boolean reusePalettes,
+-                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch) {
++                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch, final boolean leanSnapshot) {
+         if (!chunk.isUnsaved()) {
+             return false;
+         }
+@@ -1742,7 +1742,9 @@
+
+             DO_NOT_COPY_SAVED_DATA.set(Boolean.valueOf(unloading));
+             try (SaveStage ignored = SaveStage.start(SaveStage.create("snapshot"))) {
+-                chunkData = SerializableChunkData.copyOf(this.world, chunk);
++                final long snapshotStart = SaveQueue.TRACK ? System.nanoTime() : 0L;
++                chunkData = SerializableChunkData.armora$copyOf(this.world, chunk, leanSnapshot);
++                if (SaveQueue.TRACK) SaveQueue.snapshot(snapshotStart);
+             } finally {
+                 DO_NOT_COPY_SAVED_DATA.set(Boolean.FALSE);
+             }
+diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
+--- a/net/minecraft/world/level/chunk/LevelChunkSection.java
++++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
+@@ -28,7 +28,9 @@
+     private boolean isClient;
+     private static final short CLIENT_FORCED_SPECIAL_COLLIDING_BLOCKS = (short)9999;
+     private short specialCollidingBlocks;
+-    private final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
++    private final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks;
++    // A save copy normally only reads palettes. Hooks can still request a private, mutable list.
++    private ca.spottedleaf.moonrise.common.list.ShortList armora$deferredTicks;
+
+     @Override
+     public final boolean moonrise$hasSpecialCollidingBlocks() {
+@@ -37,11 +39,17 @@
+
+     @Override
+     public final ca.spottedleaf.moonrise.common.list.ShortList moonrise$getTickingBlockList() {
+-        return this.tickingBlocks;
++        return this.tickingBlocks != null ? this.tickingBlocks : this.armora$snapshotTicks();
++    }
++
++    private synchronized ca.spottedleaf.moonrise.common.list.ShortList armora$snapshotTicks() {
++        if (this.armora$deferredTicks == null) this.armora$deferredTicks = new ca.spottedleaf.moonrise.common.list.ShortList();
++        return this.armora$deferredTicks;
+     }
+     // Paper end - block counting
+
+-    private LevelChunkSection(final LevelChunkSection source) {
++    private LevelChunkSection(final LevelChunkSection source, final boolean leanSnapshot) {
++        this.tickingBlocks = leanSnapshot ? null : new ca.spottedleaf.moonrise.common.list.ShortList();
+         this.nonEmptyBlockCount = source.nonEmptyBlockCount;
+         this.fluidCount = source.fluidCount;
+         this.tickingBlockCount = source.tickingBlockCount;
+@@ -51,6 +59,7 @@
+     }
+
+     public LevelChunkSection(final PalettedContainer<BlockState> states, final PalettedContainer<Holder<Biome>> biomes) { // CraftBukkit - read/write
++        this.tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
+         this.states = states;
+         this.biomes = biomes;
+         this.recalcBlockCounts();
+@@ -62,6 +71,7 @@
+         this(containerFactory, null, null, 0);
+     }
+     public LevelChunkSection(final PalettedContainerFactory containerFactory, final net.minecraft.world.level.Level level, final net.minecraft.world.level.ChunkPos chunkPos, final int chunkSectionY) {
++        this.tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
+         this.states = containerFactory.createForBlockStates(level, chunkPos, chunkSectionY);
+         // Paper end - Anti-Xray - Add parameters
+         this.biomes = containerFactory.createForBiomes();
+@@ -114,7 +124,7 @@
+         final boolean oldTicking = oldState.isRandomlyTicking();
+         final boolean newTicking = newState.isRandomlyTicking();
+         if (oldTicking != newTicking) {
+-            final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks;
++            final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.moonrise$getTickingBlockList();
+             final short position = (short)(x | (z << 4) | (y << (4+4)));
+
+             if (oldTicking) {
+@@ -197,7 +207,7 @@
+         this.tickingBlockCount = (short)0;
+         this.tickingFluidCount = (short)0;
+         this.specialCollidingBlocks = (short)0;
+-        this.tickingBlocks.clear();
++        this.moonrise$getTickingBlockList().clear();
+
+         if (this.maybeHas((final BlockState state) -> !state.isAir())) {
+             final PalettedContainer.Data<BlockState> data = this.states.data;
+@@ -207,7 +217,7 @@
+
+             if (org.mcserver.acceleration.BlockCounting.ACTIVE && paletteSize > 1
+                 && storage instanceof net.minecraft.util.SimpleBitStorage sbs && sbs.getBits() <= 6 && sbs.getSize() == 4096) {
+-                final org.mcserver.acceleration.BlockCounting.Scratch counted = org.mcserver.acceleration.BlockCounting.recalcMixed(sbs, palette, this.tickingBlocks);
++                final org.mcserver.acceleration.BlockCounting.Scratch counted = org.mcserver.acceleration.BlockCounting.recalcMixed(sbs, palette, this.moonrise$getTickingBlockList());
+                 if (counted != null) {
+                     this.nonEmptyBlockCount = counted.nonEmpty;
+                     this.fluidCount = counted.fluid;
+@@ -245,7 +255,7 @@
+                     final short[] raw = coordinates.elements();
+                     final int rawLen = raw.length;
+
+-                    final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks;
++                    final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.moonrise$getTickingBlockList();
+
+                     tickingBlocks.setMinCapacity(Math.min((rawLen + tickingBlocks.size()) * 3 / 2, 16 * 16 * 16));
+
+@@ -355,6 +365,10 @@
+     }
+
+     public LevelChunkSection copy() {
+-        return new LevelChunkSection(this);
++        return new LevelChunkSection(this, false);
++    }
++
++    public final LevelChunkSection armora$snapshot() {
++        return this.getClass() == LevelChunkSection.class ? new LevelChunkSection(this, true) : this.copy();
+     }
+ }
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -547,12 +547,15 @@
+     }
+
+     public static SerializableChunkData copyOf(final ServerLevel level, final ChunkAccess chunk) {
++        return armora$copyOf(level, chunk, false);
++    }
++
++    public static SerializableChunkData armora$copyOf(final ServerLevel level, final ChunkAccess chunk, final boolean leanSnapshot) {
+         if (!chunk.canBeSerialized()) {
+             throw new IllegalArgumentException("Chunk can't be serialized: " + chunk);
+         }
+
+         ChunkPos pos = chunk.getPos();
+-        List<SerializableChunkData.SectionData> sectionData = new ArrayList<>();
+         // Paper start - starlight
+         final int minLightSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinLightSection(level);
+         final int maxLightSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMaxLightSection(level);
+@@ -560,6 +563,7 @@
+
+         final boolean copy = !ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder.DO_NOT_COPY_SAVED_DATA.get().booleanValue();
+
++        final List<SectionData> sectionData = leanSnapshot ? new ArrayList<>(maxLightSection - minLightSection + 1) : new ArrayList<>();
+         final LevelChunkSection[] chunkSections = chunk.getSections();
+         final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] blockNibbles = ((ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk)chunk).starlight$getBlockNibbles();
+         final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] skyNibbles = ((ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk)chunk).starlight$getSkyNibbles();
+@@ -568,7 +572,13 @@
+             final int lightSectionIdx = lightSection - minLightSection;
+             final int blockSectionIdx = lightSection - minBlockSection;
+
+-            final LevelChunkSection chunkSection = (blockSectionIdx >= 0 && blockSectionIdx < chunkSections.length) ? (copy ? chunkSections[blockSectionIdx].copy() : chunkSections[blockSectionIdx]) : null;
++            final LevelChunkSection chunkSection;
++            if (blockSectionIdx >= 0 && blockSectionIdx < chunkSections.length) {
++                final LevelChunkSection source = chunkSections[blockSectionIdx];
++                chunkSection = !copy ? source : leanSnapshot ? source.armora$snapshot() : source.copy();
++            } else {
++                chunkSection = null;
++            }
+             final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.SaveState blockNibble = blockNibbles[lightSectionIdx].getSaveState();
+             final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray.SaveState skyNibble = skyNibbles[lightSectionIdx].getSaveState();
+
+@@ -594,9 +604,10 @@
+         }
+         // Paper end - starlight
+
+-        List<CompoundTag> blockEntities = new ArrayList<>(chunk.getBlockEntitiesPos().size());
+-
+-        for (BlockPos blockPos : chunk.getBlockEntitiesPos()) {
++        var positions = chunk.getBlockEntitiesPos();
++        List<CompoundTag> blockEntities = new ArrayList<>(positions.size());
++
++        for (BlockPos blockPos : leanSnapshot ? positions : chunk.getBlockEntitiesPos()) {
+             CompoundTag blockEntityTag = chunk.getBlockEntityNbtForSaving(blockPos, level.registryAccess());
+             if (blockEntityTag != null) {
+                 blockEntities.add(blockEntityTag);
+@@ -617,7 +628,7 @@
+         }
+
+         ChunkAccess.PackedTicks ticksForSerialization = chunk.getTicksForSerialization(level.getGameTime());
+-        ShortList[] postProcessingSections = Arrays.stream(chunk.getPostProcessing())
++        ShortList[] postProcessingSections = leanSnapshot ? armora$copyOffsets(chunk.getPostProcessing()) : Arrays.stream(chunk.getPostProcessing())
+             .map(shorts -> shorts != null && !shorts.isEmpty() ? new ShortArrayList(shorts) : null)
+             .toArray(ShortList[]::new);
+         CompoundTag structureData = packStructureData(StructurePieceSerializationContext.fromLevel(level), pos, chunk.getAllStarts(), chunk.getAllReferences());
+@@ -647,6 +658,15 @@
+             structureData
+             , persistentDataContainer // CraftBukkit - persistentDataContainer
+         );
++    }
++
++    static ShortList[] armora$copyOffsets(final ShortList[] source) {
++        final ShortList[] copy = new ShortList[source.length];
++        for (int i = 0; i < source.length; ++i) {
++            final ShortList offsets = source[i];
++            if (offsets != null && !offsets.isEmpty()) copy[i] = new ShortArrayList(offsets);
++        }
++        return copy;
+     }
+
+     public CompoundTag write() {

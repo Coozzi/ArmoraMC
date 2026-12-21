@@ -52,6 +52,9 @@ public final class SaveQueueChecks {
             if (serialize) timer.serialized();
         }
         check(SaveQueue.serializationNanos() > 0);
+        check(SaveQueue.snapshotStatus().equals(" snapshots=0 snapshotNs=0"));
+        SaveQueue.snapshot(System.nanoTime() - 1000);
+        check(SaveQueue.snapshotStatus().matches(" snapshots=1 snapshotNs=[1-9][0-9]{3,}"));
         SaveQueue.drained(System.nanoTime());
         check(SaveQueue.status().matches((enabled ? "queue" : "default")
             + " serializations=1 serializeWaitNs=[0-9]+ encodes=1 encodeWaitNs=[0-9]+ busy=1 streams=4 fast="

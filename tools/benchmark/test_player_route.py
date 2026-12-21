@@ -44,6 +44,16 @@ class MovementTests(unittest.TestCase):
         result = read(lines)
         self.assertEqual(result['edits'], edits)
         self.assertEqual(result['queue']['drainNs'], 25)
+        snapshots = lines.copy()
+        snapshots[2] += ' snapshots=7 snapshotNs=21'
+        snapshots[3] += ' snapshots=15 snapshotNs=41'
+        self.assertEqual(read(snapshots)['queue']['snapshotNs'], 20)
+        self.assertEqual(read(snapshots)['queue']['snapshots'], 8)
+        for suffix in ('', ' snapshots=6 snapshotNs=41', ' snapshots=7 snapshotNs=41',
+                       ' snapshots=15 snapshotNs=122', ' snapshots=15 snapshotNs=20'):
+            snapshots[3] = lines[3] + suffix
+            with self.assertRaises(ValueError):
+                read(snapshots)
         self.assertEqual(result['paletteReuses'], 42)
         self.assertEqual(result['warmupMs'], 480)
         self.assertEqual(result['startupSeconds'], 23.456)

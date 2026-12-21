@@ -12,6 +12,9 @@ public final class FlushPriorityChecks {
             throw new AssertionError("Wrong flush options");
         }
         for (int mask = 0; mask < 8; mask++) {
+            boolean lean = FlushPriority.leanSnapshot((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0);
+            if (lean != (mask == 1 && Boolean.getBoolean("armoramc.leanSnapshot")))
+                throw new AssertionError("Unexpected snapshot policy for " + mask);
             int threshold = FlushPriority.drainThreshold((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0);
             if (threshold != (mask == 1 && Boolean.getBoolean("armoramc.shortFlushWindow") ? 32 : 100))
                 throw new AssertionError("Unexpected drain threshold for " + mask);

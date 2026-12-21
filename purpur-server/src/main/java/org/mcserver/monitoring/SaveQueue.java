@@ -11,6 +11,8 @@ public final class SaveQueue implements AutoCloseable {
     public static final boolean ACTIVE = ENABLED || FLUSH || TRACK || COMPACT;
     private static final ThreadLocal<SaveQueue> CURRENT = new ThreadLocal<>();
     private static final LongAdder serializations = new LongAdder();
+    private static final LongAdder snapshots = new LongAdder();
+    private static final LongAdder snapshotTime = new LongAdder();
     private static final LongAdder serializeWait = new LongAdder();
     private static final LongAdder serializeTime = new LongAdder();
     private static final LongAdder encodes = new LongAdder();
@@ -87,6 +89,15 @@ public final class SaveQueue implements AutoCloseable {
 
     public static long serializationNanos() {
         return serializeTime.sum();
+    }
+
+    public static void snapshot(long start) {
+        snapshotTime.add(System.nanoTime() - start);
+        snapshots.increment();
+    }
+
+    public static String snapshotStatus() {
+        return " snapshots=" + snapshots.sum() + " snapshotNs=" + snapshotTime.sum();
     }
 
     public static void drained(long start) {

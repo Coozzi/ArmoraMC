@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [live snapshot and queue comparison](windows-live-snapshot.md) covers nine Windows x64 routes and 1,152 pre-stop block checks. Patch 0045 reduced main-thread allocation. Shortening the queue also lowered mean task age, but the combined median command was 24.5% slower than the compact NBT control. Keep both options off.
+
 The [compact NBT experiment](windows-compact-nbt.md) measured 12.0% less Java allocation during blocking saves across the two three-run medians on Windows x64. The 768 pre-stop block checks and 18 binary NBT cases passed. Every command still exceeded the tick budget. Patch 0044 stays opt-in pending physical ARM64 testing.
 
 The [short-window-only comparison](windows-flush-short.md) isolated the queue threshold on Windows x64. The six runs passed 768 pre-stop position checks. The shared ARM64 host protection check stopped the attempted baseline, leaving no isolated ARM64 result. Keep the switch off by default.
