@@ -28,8 +28,9 @@ public final class RouteProbe extends JavaPlugin implements Listener {
     private static String queueStatus() {
         String queue = org.mcserver.monitoring.SaveQueue.status();
         try {
-            return queue + org.mcserver.monitoring.SaveQueue.snapshotStatus();
-        } catch (NoSuchMethodError olderControl) {
+            queue += org.mcserver.monitoring.SaveQueue.snapshotStatus();
+            return queue + org.mcserver.acceleration.FlushAssist.status();
+        } catch (NoSuchMethodError | NoClassDefFoundError olderControl) {
             return queue;
         }
     }

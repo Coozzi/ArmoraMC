@@ -63,6 +63,16 @@ class MovementTests(unittest.TestCase):
         self.assertEqual(measured['serializeWaitNs'], 891)
         self.assertEqual(measured['serializeNs'], 121)  # summed across worker tasks
         self.assertEqual(measured['partialDrainNs'], 40)
+        assisted = tracked + ['ROUTE_WORK [121,40,3]']
+        assisted[2] += ' assisted=1 assistNs=11'
+        for suffix in ('', ' assisted=2', ' assisted=10 assistNs=14', ' assisted=1 assistNs=12',
+                       ' assisted=2 assistNs=52', ' assisted=0 assistNs=0', ' assisted=2 assistNs=10'):
+            assisted[3] = tracked[3] + suffix
+            with self.assertRaises(ValueError):
+                read(assisted)
+        assisted[3] = tracked[3] + ' assisted=4 assistNs=48'
+        self.assertEqual(read(assisted)['queue']['assisted'], 3)
+        self.assertEqual(read(assisted)['queue']['assistNs'], 37)
         for values in ('[0,76,0]', '[0,1,43]', '[-1,0,0]', '[0,0]', '{}'):
             with self.assertRaises(ValueError):
                 read(tracked + ['ROUTE_WORK ' + values])

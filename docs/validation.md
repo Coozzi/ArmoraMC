@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [partial drain experiment](windows-flush-assist.md) tested patch 0046 in twelve Windows x64 runs. Main-thread assistance reduced median partial drain time at both thresholds, but five of six paired commands finished later. All 1,536 pre-stop block checks passed. Leave `armoramc.assistPartialFlush` disabled.
+
 The [live snapshot and queue comparison](windows-live-snapshot.md) covers nine Windows x64 routes and 1,152 pre-stop block checks. Patch 0045 reduced main-thread allocation. Shortening the queue also lowered mean task age, but the combined median command was 24.5% slower than the compact NBT control. Keep both options off.
 
 The [compact NBT experiment](windows-compact-nbt.md) measured 12.0% less Java allocation during blocking saves across the two three-run medians on Windows x64. The 768 pre-stop block checks and 18 binary NBT cases passed. Every command still exceeded the tick budget. Patch 0044 stays opt-in pending physical ARM64 testing.

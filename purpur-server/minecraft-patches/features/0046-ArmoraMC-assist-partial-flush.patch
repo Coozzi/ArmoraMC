@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Mon, 21 Dec 2026 09:15:00 +0900
+Subject: [PATCH] Assist queued snapshot serialization during live partial drains
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -1,5 +1,6 @@
+ package ca.spottedleaf.moonrise.patches.chunk_system.scheduling;
+
++import org.mcserver.acceleration.FlushAssist;
+ import ca.spottedleaf.common.util.DecimalFormats;
+ import ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue;
+ import ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock;
+@@ -345,6 +346,7 @@
+         long lastLog = start;
+         final boolean leanSnapshot = FlushPriority.leanSnapshot(flush, shutdown, emergency);
+         final int drainThreshold = FlushPriority.drainThreshold(flush, shutdown, emergency);
++        final FlushAssist assist = FlushAssist.begin(flush, shutdown, emergency, drainThreshold);
+         final var paletteBatch = org.mcserver.acceleration.SectionPalettes.newBatch(flush, shutdown, emergency);
+         final int highLimit = FlushPriority.highLimit(flush, shutdown, emergency, holders.size());
+         final boolean fastFlush = org.mcserver.monitoring.SaveQueue.useFlushDeflate(flush, shutdown, emergency);
+@@ -368,7 +370,7 @@
+         for (int i = 0, len = holders.size(); i < len; ++i) {
+             final NewChunkHolder holder = holders.get(i);
+             try {
+-                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes, paletteBatch, leanSnapshot);
++                final NewChunkHolder.SaveStat saveStat = holder.armora$save(shutdown, false, i < highLimit ? Priority.HIGH : Priority.NORMAL, fastFlush, reusePalettes, paletteBatch, leanSnapshot, assist);
+                 if (saveStat != null) {
+                     if (saveStat.savedChunk()) {
+                         ++savedChunk;
+@@ -389,7 +391,7 @@
+             if (flush && (saved - lastFlush) > drainThreshold) {
+                 lastFlush = saved;
+                 final long partialStart = FlushPriority.TRACK ? System.nanoTime() : 0L;
+-                MoonriseRegionFileIO.partialFlush(this.world, drainThreshold);
++                MoonriseRegionFileIO.partialFlush(this.world, drainThreshold, assist);
+                 if (FlushPriority.TRACK) FlushPriority.drained(partialStart, false);
+             }
+             if (logProgress) {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -1,5 +1,6 @@
+ package ca.spottedleaf.moonrise.patches.chunk_system.scheduling;
+
++import org.mcserver.acceleration.FlushAssist;
+ import org.mcserver.monitoring.SaveStage;
+ import org.mcserver.acceleration.FlushPriority;
+ import org.mcserver.monitoring.SaveQueue;
+@@ -889,7 +890,7 @@
+
+             final Completable<CompoundTag>[] chunkWrite = new Completable[1];
+             if (!shouldLevelChunkNotSave) {
+-                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false, false, null, false);
++                this.saveChunk(chunk, true, chunkWrite, Priority.NORMAL, false, false, null, false, null);
+             }
+
+             if (chunk instanceof LevelChunk levelChunk) {
+@@ -1661,11 +1662,11 @@
+     }
+
+     SaveStat armora$save(final boolean shutdown, final boolean deferChunk) {
+-        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false, false, null, false);
++        return this.armora$save(shutdown, deferChunk, Priority.NORMAL, false, false, null, false, null);
+     }
+
+     SaveStat armora$save(final boolean shutdown, final boolean deferChunk, final Priority savePriority, final boolean fastFlush, final boolean reusePalettes,
+-                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch, final boolean leanSnapshot) {
++                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch, final boolean leanSnapshot, final FlushAssist assist) {
+         TickThread.ensureTickThread(this.world, this.chunkX, this.chunkZ, "Cannot save data off-main");
+
+         ChunkAccess chunk = this.getCurrentChunk();
+@@ -1708,7 +1709,7 @@
+             canSaveChunk = false;
+         }
+         if (canSaveChunk) {
+-            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush, reusePalettes, paletteBatch, leanSnapshot);
++            canSaveChunk = this.saveChunk(chunk, false, null, savePriority, fastFlush, reusePalettes, paletteBatch, leanSnapshot, assist);
+         }
+         if (canSavePOI) {
+             canSavePOI = this.savePOI(poi, false, null);
+@@ -1733,7 +1734,7 @@
+
+     private boolean saveChunk(final ChunkAccess chunk, final boolean unloading, final Completable<CompoundTag>[] chunkSave,
+                               final Priority savePriority, final boolean fastFlush, final boolean reusePalettes,
+-                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch, final boolean leanSnapshot) {
++                              final org.mcserver.acceleration.SectionPalettes.Batch paletteBatch, final boolean leanSnapshot, final FlushAssist assist) {
+         if (!chunk.isUnsaved()) {
+             return false;
+         }
+@@ -1791,6 +1792,7 @@
+             MoonriseRegionFileIO.scheduleSave(
+                 this.world, this.chunkX, this.chunkZ, completable, task, MoonriseRegionFileIO.RegionFileType.CHUNK_DATA, savePriority, fastFlush
+             );
++            if (assist != null) assist.remember(task);
+             if (FlushPriority.TRACK && savePriority == Priority.HIGH) FlushPriority.submitted();
+             if (chunkSave != null) {
+                 chunkSave[0] = completable;
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
+@@ -1,5 +1,6 @@
+ package ca.spottedleaf.moonrise.patches.chunk_system.io;
+
++import org.mcserver.acceleration.FlushAssist;
+ import org.mcserver.monitoring.SaveStage;
+ import org.mcserver.monitoring.SaveQueue;
+ import ca.spottedleaf.concurrentutil.collection.MultiThreadedQueue;
+@@ -194,6 +195,10 @@
+     }
+
+     public static void partialFlush(final ServerLevel world, final int tasksRemaining) {
++        partialFlush(world, tasksRemaining, null);
++    }
++
++    public static void partialFlush(final ServerLevel world, final int tasksRemaining, final FlushAssist assist) {
+         for (long failures = 1L;;) { // start at 0.13ms
+             long totalTasks = 0L;
+             for (final RegionFileType regionFileType : CACHED_REGIONFILE_TYPES) {
+@@ -201,6 +206,9 @@
+             }
+
+             if (totalTasks > (long)tasksRemaining) {
++                if (assist != null && assist.tryOne()) {
++                    continue;
++                }
+                 Thread.yield();
+                 failures = ConcurrentUtil.linearLongBackoff(failures, 125_000L, 5_000_000L); // 125us, 5ms
+             } else {

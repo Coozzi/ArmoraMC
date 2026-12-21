@@ -94,6 +94,15 @@ def diagnostics(lines, ticks, index, save):
         if (min(delta.values()) < 0 or partial + delta['drainNs'] > save
                 or hits > result.get('paletteReuses', 0)):
             raise ValueError('inconsistent flush work counters')
+        assistance = ('assisted', 'assistNs')
+        if any(k in row for k in assistance for row in (before, after)):
+            if not all(k in row for k in assistance for row in (before, after)):
+                raise ValueError('incomplete partial flush counters')
+            count, elapsed = (int(after[k]) - int(before[k]) for k in assistance)
+            if (not 0 <= count <= delta['serializations'] or not 0 <= elapsed <= partial
+                    or (not count and elapsed)):
+                raise ValueError('inconsistent partial flush counters')
+            delta.update(assisted=count, assistNs=elapsed)
         delta.update(serializeNs=execution, partialDrainNs=partial, sharedHits=hits)
     return result
 
