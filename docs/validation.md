@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [Windows x64 release soak](windows-release-soak.md) ran ArmoraMC with every switch unset against Purpur 2662 in two paired 30-minute runs with a moving player over fresh terrain. All four runs restarted cleanly and matched a ledger of 900 block positions and 55 armor stands. No failed save or exception was logged. Tick p50 and p99, `save-all` stalls and CPU time varied more between rounds than between servers. Periodic `save-all` caused the longest ticks, 89 to 971 ms, in both servers.
+
 The [Android ARM64 idle chunk ticket comparison](android-idle-tickets.md) covers patch 0051 across six Galaxy A23 JVMs and 120 measured forced saves. `idleChunkTickets` cut world files per save from 10 to 7 and data preparation CPU from 8.53 ms to 6.50 ms. Process writes fell 16% and pooled tick p99 fell 12.0%, but the median command did not improve (58.15 ms against 55.33 ms). Every stored forced ticket list, two restarts and the LuckPerms smoke test passed. The chunk loop got no code change: its cost is mostly the required snapshots of light-changed chunks. The switch stays off.
 
 The [Android ARM64 chunks-first comparison](android-chunks-first.md) covers patch 0050 across 12 Galaxy A23 JVMs and 240 measured forced saves. `chunksBeforePlayers` overlapped chunk I/O with the player and global passes. The final chunk drain fell from 23.30 ms to 1.20 ms, the median command fell 48.3% and pooled tick p99 fell 38.6%. Adding staged player writes and fast player JSON cut the 60-command maximum from 173.97 ms to 94.03 ms. Save ticks still exceeded 50 ms. All per-world game time checks, four restarts and the LuckPerms smoke test passed. The switches stay off pending dedicated ARM64 Linux trials.
