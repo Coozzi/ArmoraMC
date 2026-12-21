@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [Android ARM64 player JSON comparison](android-player-json.md) repeated the patch 0048 workload on a Galaxy A23. The median forced save took 3.7% less time and pooled tick p99 fell 2.9%. Both arms recorded 66 ticks over 50 ms out of 600. Both reloads passed. Keep the feature off pending sustained ARM64 Linux tests.
+
 The [player JSON experiment](windows-player-json.md) covers patch 0048 across six Windows x64 JVMs, 120 measured forced saves and two pre-logout JSON reloads. Combined JSON time fell by 26.1%, while median command time and pooled tick p99 rose. The default is off.
 
 The [file flush experiment](windows-file-flush.md) covers patch 0047 across nine Windows x64 routes and three repeated-save windows. Staging helped median player write time in the repeated test, but the first-command median regressed. Pairing region forces did not reliably improve total latency. Both options remain disabled. Pre-disconnect checks passed for current and backup player data, world metadata and 1,152 block positions.
