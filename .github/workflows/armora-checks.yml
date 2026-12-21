@@ -83,10 +83,12 @@ jobs:
             integration-tests/native/WorldFlushChecks.java
           for enabled in false true; do
             for early in false true; do
-              for track in false true; do
-                java -Darmoramc.parallelWorldFlush="$enabled" -Darmoramc.earlyWorldData="$early" \
-                  -Darmoramc.trackWorldFlush="$track" \
-                  -cp .armora-world-classes org.mcserver.acceleration.WorldFlushChecks
+              for chunks in false true; do
+                for track in false true; do
+                  java -Darmoramc.parallelWorldFlush="$enabled" -Darmoramc.earlyWorldData="$early" \
+                    -Darmoramc.chunksBeforePlayers="$chunks" -Darmoramc.trackWorldFlush="$track" \
+                    -cp .armora-world-classes org.mcserver.acceleration.WorldFlushChecks
+                done
               done
             done
           done

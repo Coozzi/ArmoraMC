@@ -27,6 +27,7 @@ public final class FileFlush implements AutoCloseable {
     private final long[] json = TRACK_JSON ? new long[8] : null;
     private final FileFlush previous = CURRENT.get();
     private final long started = TRACK ? System.nanoTime() : 0;
+    private long playerStart;
     private long players, playerData, levelData, forceTime, forces, staged, joins, pairs;
     private int phase;
     private CompletableFuture<Path> pending;
@@ -198,9 +199,14 @@ public final class FileFlush implements AutoCloseable {
         if (scope != null && scope.phase == 0) scope.finish();
     }
 
+    /** Start the player-pass timer here instead of at open when other work precedes the player pass. */
+    public void beginPlayers() {
+        if (TRACK) playerStart = System.nanoTime();
+    }
+
     public void playersDone() {
         finish();
-        if (TRACK) players = System.nanoTime() - started;
+        if (TRACK) players = System.nanoTime() - (playerStart != 0 ? playerStart : started);
         phase = 1;
     }
 

@@ -124,8 +124,16 @@ def record_text(lines, key):
 def world_result(lines, samples):
     if not any('WORLD_SAMPLES ' in line for line in lines):
         return {}
-    return dict(worldSamples=world_breakdown(record(lines, 'WORLD_SAMPLES '), samples),
-                worldColumns=list(WORLD_COLUMNS), worldWritten=record_text(lines, 'WORLD_WRITTEN '))
+    result = dict(worldSamples=world_breakdown(record(lines, 'WORLD_SAMPLES '), samples),
+                  worldColumns=list(WORLD_COLUMNS), worldWritten=record_text(lines, 'WORLD_WRITTEN '))
+    if any('FILE_DETAIL ' in line for line in lines):
+        # FileFlush: player pass, player NBT, level.dat, region force ns and count, staged, joins ns, pairs.
+        detail = record(lines, 'FILE_DETAIL ')
+        if (len(detail) != len(samples) or any(len(r) != 8 or r[0] != s[1] or r[3] != s[3]
+                                               for r, s in zip(detail, samples))):
+            raise ValueError('inconsistent file detail')
+        result['fileDetail'] = detail
+    return result
 
 
 def run(jar, cache, probe, player_json=False, restart=False):

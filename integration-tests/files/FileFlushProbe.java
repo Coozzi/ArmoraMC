@@ -18,6 +18,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 public final class FileFlushProbe extends JavaPlugin implements Listener {
     private final long[][] samples = new long[25][];
     private final long[][] worldSamples = new long[25][];
+    private final long[][] fileDetail = new long[25][];
     private final long[] ticks = new long[200];
     private int count;
     private boolean used, measuring;
@@ -67,6 +68,7 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
                     if (worldSamples[0] != null) {
                         getLogger().info("WORLD_SAMPLES " + Arrays.deepToString(worldSamples));
                         getLogger().info("WORLD_WRITTEN " + org.mcserver.acceleration.WorldFlush.written());
+                        getLogger().info("FILE_DETAIL " + Arrays.deepToString(fileDetail));
                     }
                     getLogger().info("FILE_SAMPLES " + Arrays.deepToString(samples));
                     getLogger().info("FILE_TICKS " + Arrays.toString(ticks));
@@ -92,6 +94,7 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
                 long[] files = org.mcserver.acceleration.FileFlush.lastSample();
                 long[] worlds = org.mcserver.acceleration.WorldFlush.lastSample();
                 if (json) jsonSamples[i] = org.mcserver.acceleration.FileFlush.lastJsonSample();
+                fileDetail[i] = files;
                 long[] outer = org.mcserver.acceleration.WorldFlush.lastOuter();
                 if (outer != null && worlds.length > 8) {
                     // Full WorldFlush sample, then saveEverything total and its low disk space check.

@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [Android ARM64 chunks-first comparison](android-chunks-first.md) covers patch 0050 across 12 Galaxy A23 JVMs and 240 measured forced saves. `chunksBeforePlayers` overlapped chunk I/O with the player and global passes. The final chunk drain fell from 23.30 ms to 1.20 ms, the median command fell 48.3% and pooled tick p99 fell 38.6%. Adding staged player writes and fast player JSON cut the 60-command maximum from 173.97 ms to 94.03 ms. Save ticks still exceeded 50 ms. All per-world game time checks, four restarts and the LuckPerms smoke test passed. The switches stay off pending dedicated ARM64 Linux trials.
+
 The [Android ARM64 early world data comparison](android-world-data.md) covers patch 0049 across 12 Galaxy A23 JVMs and 240 measured forced saves. With `earlyWorldData` the per-world saved-data wait fell from 17.97 ms to about 10 µs and the median command fell 20.4%. Adding `cacheDiskStore` made it 23.1% and lowered pooled tick p99 by 19.1%. Every save tick still exceeded 50 ms. Game time in each world's level overrides matched the last flush in all runs, four restarts passed, and the LuckPerms smoke test passed with both switches on. Both stay off pending dedicated ARM64 Linux trials.
 
 The [Android ARM64 player JSON comparison](android-player-json.md) repeated the patch 0048 workload on a Galaxy A23. The median forced save took 3.7% less time and pooled tick p99 fell 2.9%. Both arms recorded 66 ticks over 50 ms out of 600. Both reloads passed. Keep the feature off pending sustained ARM64 Linux tests.

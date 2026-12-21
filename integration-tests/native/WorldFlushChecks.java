@@ -11,11 +11,39 @@ public final class WorldFlushChecks {
         if (!condition) throw new AssertionError();
     }
 
+    private static void drains() {
+        var order = new java.util.ArrayList<Integer>();
+        try (var batch = WorldFlush.open(true, true, false)) {
+            batch.beginDeferredDrains();
+            check(WorldFlush.deferringDrain() == (WorldFlush.CHUNKS_FIRST ? batch : null));
+            batch.deferDrain(() -> order.add(1));
+            batch.deferDrain(() -> order.add(2));
+            batch.endDeferredDrains();
+            check(WorldFlush.deferringDrain() == null && order.isEmpty());
+            batch.runDrains();
+            check(order.equals(java.util.List.of(1, 2)));
+            batch.runDrains();
+            check(order.size() == 2);
+        }
+        // A failing drain must not stop later worlds, and close runs drains left behind by an exception.
+        try (var batch = WorldFlush.open(true, true, false)) {
+            batch.beginDeferredDrains();
+            batch.deferDrain(() -> { throw new IllegalStateException(); });
+            batch.deferDrain(() -> order.add(3));
+            throw new IllegalArgumentException();
+        } catch (IllegalArgumentException expected) {
+            check(order.contains(3) && expected.getSuppressed().length == 1
+                && expected.getSuppressed()[0] instanceof IllegalStateException);
+        }
+        check(WorldFlush.deferringDrain() == null);
+    }
+
     public static void main(String[] args) throws Exception {
         check(WorldFlush.open(false, true, false) == null);
         check(WorldFlush.open(true, false, false) == null);
         check(WorldFlush.open(true, true, true) == null);
-        check(WorldFlush.DEFER == (WorldFlush.ENABLED || WorldFlush.EARLY));
+        check(WorldFlush.DEFER == (WorldFlush.ENABLED || WorldFlush.EARLY || WorldFlush.CHUNKS_FIRST));
+        check(WorldFlush.deferringDrain() == null);
         if (!WorldFlush.DEFER && !WorldFlush.TRACK) {
             check(WorldFlush.open(true, true, false) == null);
             return;
@@ -36,13 +64,14 @@ public final class WorldFlushChecks {
         }
         if (WorldFlush.TRACK) {
             long[] first = WorldFlush.lastSample();
-            check(first[1] == 1 && first[0] == (WorldFlush.EARLY ? 2 : WorldFlush.ENABLED ? 1 : 0));
+            check(first[1] == 1 && first[0] == (WorldFlush.CHUNKS_FIRST ? 3 : WorldFlush.EARLY ? 2 : WorldFlush.ENABLED ? 1 : 0));
             check(first.length == 18 && WorldFlush.current() == null);
             check(first[12] == 4 && first[13] == 2 && first[14] == 1 && first[16] == 1 && first[17] == 2);
             check(WorldFlush.written().get("world minecraft:world_probe") == 2L);
             first[1] = 99;
             check(WorldFlush.lastSample()[1] == 1);
         }
+        if (WorldFlush.DEFER || WorldFlush.TRACK) drains();
         if (!WorldFlush.DEFER) {
             try (var batch = WorldFlush.open(true, true, false)) {
                 batch.submit(CompletableFuture.failedFuture(new IllegalStateException()));

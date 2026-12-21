@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Tue, 22 Dec 2026 00:10:00 +0900
+Subject: [PATCH] Overlap forced chunk I/O with the player and global passes
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -411,6 +411,27 @@
+         }
+         if (tracked != null) tracked.loopDone(loopStart, holders.size(), savedChunk, savedEntity, savedPoi);
+         if (flush) {
++            final org.mcserver.acceleration.WorldFlush deferred = !shutdown && !emergency
++                ? org.mcserver.acceleration.WorldFlush.deferringDrain() : null;
++            if (deferred != null) {
++                // The caller runs this after its player and global passes, still inside the same forced save.
++                deferred.deferDrain(() -> this.armora$finishFlush(shutdown, emergency, start, tracked));
++            } else {
++                this.armora$finishFlush(shutdown, emergency, start, tracked);
++            }
++        }
++        if (logProgress) {
++            LOGGER.info(
++                    "Saved " + savedChunk + " block chunks, " + savedEntity + " entity chunks, " + savedPoi
++                            + " poi chunks in world '" + WorldUtil.getWorldName(this.world) + "' in "
++                            + format.format(1.0E-9 * (System.nanoTime() - start)) + "s"
++            );
++        }
++    }
++
++    private void armora$finishFlush(final boolean shutdown, final boolean emergency, final long start,
++                                    final org.mcserver.acceleration.WorldFlush tracked) {
++        {
+             final long drainStart = org.mcserver.monitoring.SaveQueue.TRACK || FlushPriority.TRACK || tracked != null ? System.nanoTime() : 0L;
+             MoonriseRegionFileIO.flush(this.world);
+             if (FlushPriority.TRACK) FlushPriority.drained(drainStart, true);
+@@ -427,13 +448,6 @@
+             } finally {
+                 if (tracked != null) tracked.syncDone(syncStart);
+             }
+-        }
+-        if (logProgress) {
+-            LOGGER.info(
+-                    "Saved " + savedChunk + " block chunks, " + savedEntity + " entity chunks, " + savedPoi
+-                            + " poi chunks in world '" + WorldUtil.getWorldName(this.world) + "' in "
+-                            + format.format(1.0E-9 * (System.nanoTime() - start)) + "s"
+-            );
+         }
+     }
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -978,9 +978,14 @@
+         final long outerStart = org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+         try (var files = FileFlush.open(flush, force)) {
+             this.isSaving = true;
+-            this.getPlayerList().saveAll(); // Paper - Incremental chunk and player saving; diff on change
+-            if (files != null) files.playersDone();
+-            boolean result = this.saveAllChunks(silent, flush, force);
++            final boolean result;
++            if (org.mcserver.acceleration.WorldFlush.CHUNKS_FIRST && flush && force) {
++                result = this.armora$saveChunksFirst(silent, force, files);
++            } else {
++                this.getPlayerList().saveAll(); // Paper - Incremental chunk and player saving; diff on change
++                if (files != null) files.playersDone();
++                result = this.saveAllChunks(silent, flush, force);
++            }
+             final long diskStart = org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+             this.warnOnLowDiskSpace();
+             if (org.mcserver.acceleration.WorldFlush.TRACK && flush && force) {
+@@ -990,5 +995,48 @@
+             return result;
+         } finally {
+             this.isSaving = false;
++        }
++    }
++
++    /**
++     * Forced, non-closing flush that starts chunk and saved-data I/O before the player and global passes.
++     * Every world event still precedes its saved-data snapshot and chunk pass. Players are still saved
++     * before level.dat, and region files are synced last. The command returns only after all of it completes.
++     */
++    private boolean armora$saveChunksFirst(final boolean silent, final boolean force, final @Nullable FileFlush files) {
++        try (var batch = org.mcserver.acceleration.WorldFlush.open(true, force, false)) {
++            boolean result = false;
++            batch.globalPhase(false);
++            final List<ServerLevel> levels = new java.util.ArrayList<>();
++            for (ServerLevel level : this.getAllLevels()) {
++                result = true;
++                if (!(SharedConstants.DEBUG_DONT_SAVE_WORLD || level.noSave && !force)) {
++                    levels.add(level);
++                    level.armora$saveData(null, true, batch);
++                }
++            }
++            batch.beginDeferredDrains();
++            try {
++                for (ServerLevel level : levels) {
++                    if (!silent) {
++                        LOGGER.info("Saving chunks for level '{}'/{}", level, level.dimension().identifier());
++                    }
++                    final long chunkStart = org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
++                    level.getChunkSource().save(true);
++                    batch.chunksDone(chunkStart);
++                }
++            } finally {
++                batch.endDeferredDrains();
++            }
++            if (files != null) files.beginPlayers();
++            this.getPlayerList().saveAll(); // Paper - Incremental chunk and player saving; diff on change
++            if (files != null) files.playersDone();
++            final long globalStart = org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
++            batch.globalPhase(true);
++            this.saveGlobalData(true); // Paper - move to saveGlobalData()
++            FileFlush.globalDone();
++            batch.globalDone(globalStart);
++            batch.runDrains();
++            return result;
+         }
+     }

@@ -12,16 +12,20 @@ public final class WorldFlush implements AutoCloseable {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.parallelWorldFlush");
     /** Submit every world's saved data before the first chunk pass. Implies deferred waits. */
     public static final boolean EARLY = Boolean.getBoolean("armoramc.earlyWorldData");
+    /** Submit chunk saves for every world before the player pass, then drain and sync chunk I/O after it. */
+    public static final boolean CHUNKS_FIRST = Boolean.getBoolean("armoramc.chunksBeforePlayers");
     /** Saved-data futures are awaited together when the batch closes instead of after each world. */
-    public static final boolean DEFER = ENABLED || EARLY;
+    public static final boolean DEFER = ENABLED || EARLY || CHUNKS_FIRST;
     public static final boolean TRACK = Boolean.getBoolean("armoramc.trackWorldFlush");
     /** Reuse the level directory's FileStore for the low disk space check. Usable space is still read each call. */
     public static final boolean CACHE_STORE = Boolean.getBoolean("armoramc.cacheDiskStore");
     private static final ThreadLocal<WorldFlush> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<WorldFlush> DEFERRING = new ThreadLocal<>();
     private static final ConcurrentHashMap<String, LongAdder> WRITTEN = new ConcurrentHashMap<>();
     private static volatile long[] lastSample;
     private static volatile long[] lastOuter;
     private final ArrayList<CompletableFuture<?>> writes = new ArrayList<>(3);
+    private final ArrayList<Runnable> drains = new ArrayList<>(3);
     private final long started = TRACK ? System.nanoTime() : 0;
     private final WorldFlush previous = TRACK ? CURRENT.get() : null;
     private boolean global = true;
@@ -49,6 +53,55 @@ public final class WorldFlush implements AutoCloseable {
     public void globalDone() {
         global = false;
         if (TRACK) globalNs = System.nanoTime() - started;
+    }
+
+    /** Classify saved-data snapshots taken from now on as global or per-world. */
+    public void globalPhase(boolean value) {
+        global = value;
+    }
+
+    /** Chunks-first order: global data is saved after the world passes, so time only that call. */
+    public void globalDone(long start) {
+        global = false;
+        if (TRACK) globalNs = System.nanoTime() - start;
+    }
+
+    /** While open, a forced chunk save on this thread hands its final drain and region sync to this batch. */
+    public void beginDeferredDrains() {
+        DEFERRING.set(this);
+    }
+
+    public void endDeferredDrains() {
+        DEFERRING.remove();
+    }
+
+    public static WorldFlush deferringDrain() {
+        return CHUNKS_FIRST ? DEFERRING.get() : null;
+    }
+
+    public void deferDrain(Runnable drain) {
+        drains.add(drain);
+    }
+
+    /** Run every deferred chunk drain in world order. Each runs even if an earlier one fails. */
+    public void runDrains() {
+        if (drains.isEmpty()) return;
+        long start = TRACK ? System.nanoTime() : 0;
+        RuntimeException failure = null;
+        try {
+            for (Runnable drain : drains) {
+                try {
+                    drain.run();
+                } catch (RuntimeException error) {
+                    if (failure == null) failure = error;
+                    else failure.addSuppressed(error);
+                }
+            }
+        } finally {
+            drains.clear();
+            if (TRACK) chunksNs += System.nanoTime() - start;
+        }
+        if (failure != null) throw failure;
     }
 
     public void eventDone(long start) {
@@ -114,10 +167,16 @@ public final class WorldFlush implements AutoCloseable {
     @Override
     public void close() {
         try {
-            // allOf also waits for the remaining worlds when one write completes exceptionally.
-            if (!writes.isEmpty()) await(CompletableFuture.allOf(writes.toArray(CompletableFuture<?>[]::new)));
+            if (DEFERRING.get() == this) DEFERRING.remove();
+            try {
+                // Region syncs submitted before an exception still run before the command returns.
+                runDrains();
+            } finally {
+                // allOf also waits for the remaining worlds when one write completes exceptionally.
+                if (!writes.isEmpty()) await(CompletableFuture.allOf(writes.toArray(CompletableFuture<?>[]::new)));
+            }
             if (TRACK) {
-                lastSample = new long[] {EARLY ? 2 : ENABLED ? 1 : 0, worlds, overlap, System.nanoTime() - started,
+                lastSample = new long[] {CHUNKS_FIRST ? 3 : EARLY ? 2 : ENABLED ? 1 : 0, worlds, overlap, System.nanoTime() - started,
                     globalNs, dataNs - (DEFER ? 0 : waitNs), chunksNs, waitNs,
                     eventNs, loopNs, drainNs, syncNs, holders, savedChunks, savedEntities, savedPoi,
                     globalFiles, worldFiles};
