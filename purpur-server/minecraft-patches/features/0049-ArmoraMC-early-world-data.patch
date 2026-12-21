@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Mon, 21 Dec 2026 23:30:00 +0900
+Subject: [PATCH] Start forced world data writes before chunk passes
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -941,6 +941,12 @@
+             FileFlush.globalDone();
+             if (batch != null) batch.globalDone();
+             boolean result = false;
++            if (batch != null && batch.early()) {
++                // Start every world's saved-data writes before the first chunk pass so they overlap all chunk work.
++                for (ServerLevel level : this.getAllLevels()) {
++                    if (!(SharedConstants.DEBUG_DONT_SAVE_WORLD || level.noSave && !force)) level.armora$saveData(null, flush, batch);
++                }
++            }
+
+             for (ServerLevel level : this.getAllLevels()) {
+                 if (!silent) {
+@@ -969,12 +975,18 @@
+     }
+
+     public boolean saveEverything(final boolean silent, final boolean flush, final boolean force) {
++        final long outerStart = org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+         try (var files = FileFlush.open(flush, force)) {
+             this.isSaving = true;
+             this.getPlayerList().saveAll(); // Paper - Incremental chunk and player saving; diff on change
+             if (files != null) files.playersDone();
+             boolean result = this.saveAllChunks(silent, flush, force);
++            final long diskStart = org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+             this.warnOnLowDiskSpace();
++            if (org.mcserver.acceleration.WorldFlush.TRACK && flush && force) {
++                final long end = System.nanoTime();
++                org.mcserver.acceleration.WorldFlush.outer(end - outerStart, end - diskStart);
++            }
+             return result;
+         } finally {
+             this.isSaving = false;
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1568,17 +1568,8 @@
+                      final boolean close, final org.mcserver.acceleration.@Nullable WorldFlush batch) {
+         ServerChunkCache chunkSource = this.getChunkSource();
+         if (!noSave) {
+-            new org.bukkit.event.world.WorldSaveEvent(this.getWorld()).callEvent(); // CraftBukkit
+-            if (progressListener != null) {
+-                progressListener.progressStartNoAbort(Component.translatable("menu.savingLevel"));
+-            }
+-
+-            final long dataStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+-            this.saveLevelData(flush, batch);
+-            if (batch != null) batch.dataDone(dataStart);
+-            if (progressListener != null) {
+-                progressListener.progressStage(Component.translatable("menu.savingChunks"));
+-            }
++            // An early batch already fired this world's event and submitted its saved data before any chunk pass.
++            if (batch == null || !batch.early()) this.armora$saveData(progressListener, flush, batch);
+
+             if (!close) {
+                 final long chunkStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+@@ -1596,6 +1587,24 @@
+             }
+         }
+         // Paper end - add close param
++    }
++
++    /** Fire this world's save event and snapshot its dirty saved data, then submit or write it. */
++    public void armora$saveData(final @Nullable ProgressListener progressListener, final boolean flush,
++                                final org.mcserver.acceleration.@Nullable WorldFlush batch) {
++        final long eventStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
++        new org.bukkit.event.world.WorldSaveEvent(this.getWorld()).callEvent(); // CraftBukkit
++        if (batch != null) batch.eventDone(eventStart);
++        if (progressListener != null) {
++            progressListener.progressStartNoAbort(Component.translatable("menu.savingLevel"));
++        }
++
++        final long dataStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
++        this.saveLevelData(flush, batch);
++        if (batch != null) batch.dataDone(dataStart);
++        if (progressListener != null) {
++            progressListener.progressStage(Component.translatable("menu.savingChunks"));
++        }
+     }
+
+     private void saveLevelData(final boolean sync, final org.mcserver.acceleration.@Nullable WorldFlush batch) {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -356,6 +356,9 @@
+         int savedChunk = 0;
+         int savedEntity = 0;
+         int savedPoi = 0;
++        final org.mcserver.acceleration.WorldFlush tracked = flush && !shutdown && !emergency
++            ? org.mcserver.acceleration.WorldFlush.current() : null;
++        final long loopStart = tracked != null ? System.nanoTime() : 0L;
+
+         if (shutdown && !emergency) {
+             // Normal unload process does not occur during shutdown: fire event manually
+@@ -406,11 +409,14 @@
+                 }
+             }
+         }
++        if (tracked != null) tracked.loopDone(loopStart, holders.size(), savedChunk, savedEntity, savedPoi);
+         if (flush) {
+-            final long drainStart = org.mcserver.monitoring.SaveQueue.TRACK || FlushPriority.TRACK ? System.nanoTime() : 0L;
++            final long drainStart = org.mcserver.monitoring.SaveQueue.TRACK || FlushPriority.TRACK || tracked != null ? System.nanoTime() : 0L;
+             MoonriseRegionFileIO.flush(this.world);
+             if (FlushPriority.TRACK) FlushPriority.drained(drainStart, true);
+             if (org.mcserver.monitoring.SaveQueue.TRACK) org.mcserver.monitoring.SaveQueue.drained(drainStart);
++            if (tracked != null) tracked.drainDone(drainStart);
++            final long syncStart = tracked != null ? System.nanoTime() : 0L;
+             try {
+                 MoonriseRegionFileIO.flushRegionStorages(this.world);
+                 if (org.mcserver.acceleration.PostFlushBudget.ACTIVE) {
+@@ -418,6 +424,8 @@
+                 }
+             } catch (final IOException ex) {
+                 LOGGER.error("Exception when flushing regions in world '" + WorldUtil.getWorldName(this.world) + "'", ex);
++            } finally {
++                if (tracked != null) tracked.syncDone(syncStart);
+             }
+         }
+         if (logProgress) {
+diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
+--- a/net/minecraft/world/level/storage/SavedDataStorage.java
++++ b/net/minecraft/world/level/storage/SavedDataStorage.java
+@@ -151,6 +151,8 @@
+         }
+
+         Map<SavedDataType<?>, CompoundTag> tagsToSave = this.collectDirtyTagsToSave();
++        final org.mcserver.acceleration.WorldFlush tracked = org.mcserver.acceleration.WorldFlush.current();
++        if (tracked != null) tracked.dataWritten(() -> tagsToSave.keySet().stream().map(type -> type.id().toString()).iterator());
+         if (tagsToSave.isEmpty()) {
+             return CompletableFuture.completedFuture(null);
+         }
+diff --git a/net/minecraft/world/level/storage/LevelStorageSource.java b/net/minecraft/world/level/storage/LevelStorageSource.java
+--- a/net/minecraft/world/level/storage/LevelStorageSource.java
++++ b/net/minecraft/world/level/storage/LevelStorageSource.java
+@@ -509,10 +509,19 @@
+             }
+         }
+
++        private java.nio.file.@Nullable FileStore armora$store;
++
+         public long estimateDiskSpace() {
+             try {
++                if (org.mcserver.acceleration.WorldFlush.CACHE_STORE) {
++                    // Linux resolves the mount table on every lookup. getUsableSpace queries the file system each call.
++                    java.nio.file.FileStore store = this.armora$store;
++                    if (store == null) this.armora$store = store = Files.getFileStore(this.levelDirectory.path);
++                    return store.getUsableSpace();
++                }
+                 return Files.getFileStore(this.levelDirectory.path).getUsableSpace();
+             } catch (Exception ignored) {
++                this.armora$store = null;
+                 return Long.MAX_VALUE;
+             }
+         }

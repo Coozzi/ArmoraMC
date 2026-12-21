@@ -82,9 +82,12 @@ jobs:
             purpur-server/src/main/java/org/mcserver/acceleration/WorldFlush.java \
             integration-tests/native/WorldFlushChecks.java
           for enabled in false true; do
-            for track in false true; do
-              java -Darmoramc.parallelWorldFlush="$enabled" -Darmoramc.trackWorldFlush="$track" \
-                -cp .armora-world-classes org.mcserver.acceleration.WorldFlushChecks
+            for early in false true; do
+              for track in false true; do
+                java -Darmoramc.parallelWorldFlush="$enabled" -Darmoramc.earlyWorldData="$early" \
+                  -Darmoramc.trackWorldFlush="$track" \
+                  -cp .armora-world-classes org.mcserver.acceleration.WorldFlushChecks
+              done
             done
           done
 

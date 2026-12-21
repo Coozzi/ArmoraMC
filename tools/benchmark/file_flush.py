@@ -26,6 +26,108 @@ def player_json_metrics(rows, samples, window):
     return dict(jsonSamples=rows, elapsedNs=window[0], cpuNs=window[1], peakHeap=window[2])
 
 
+WORLD_COLUMNS = ('parallel', 'worlds', 'overlap', 'total', 'global', 'data', 'chunks', 'wait', 'event', 'loop',
+                 'drain', 'sync', 'holders', 'savedChunks', 'savedEntities', 'savedPoi', 'globalFiles',
+                 'worldFiles', 'saveEverything', 'disk')
+
+
+def world_breakdown(rows, samples):
+    """Validate per-command WorldFlush phases recorded with trackWorldFlush."""
+    if len(rows) != len(samples):
+        raise ValueError('invalid world breakdown length')
+    for r, sample in zip(rows, samples):
+        if (not isinstance(r, list) or len(r) != len(WORLD_COLUMNS)
+                or any(type(v) is not int or v < 0 for v in r)):
+            raise ValueError('invalid world breakdown row')
+        w = dict(zip(WORLD_COLUMNS, r))
+        if (w['worlds'] != 3 or w['global'] != sample[2] or w['chunks'] != sample[4]
+                or w['loop'] + w['drain'] + w['sync'] > w['chunks'] or w['total'] > w['saveEverything']
+                or w['disk'] > w['saveEverything'] or w['saveEverything'] > sample[0]
+                or w['global'] + w['event'] + w['data'] + w['wait'] + w['chunks'] > w['total']):
+            raise ValueError('inconsistent world breakdown')
+    return rows
+
+
+UUID = 'deaea73f-02d3-37de-9848-1abaa24659e7'
+
+
+def record(lines, key):
+    line, = [s.split(key, 1)[1] for s in lines if key in s]
+    return json.loads(line)
+
+
+def check_window(lines):
+    """Validate the 25 command rows and 200 measured ticks printed by MCProbe."""
+    samples, ticks = record(lines, 'FILE_SAMPLES '), record(lines, 'FILE_TICKS ')
+    if (len(samples) != 25 or len(ticks) != 200
+            or any(type(t) is not int or t <= 0 for t in ticks)
+            or any(len(row) != 7 or any(type(x) is not int or x < 0 for x in row)
+                   or row[0] <= 0 or row[3] > row[4] or sum(row[1:3]) + row[4] > row[0]
+                   for row in samples)
+            or any(row[0] > ticks[i * 10] for i, row in enumerate(samples[5:]))
+            or sum('Saved the game' in s for s in lines) != 25
+            or any('Failed to save' in s or 'Exception when flushing' in s or 'Could not save data' in s
+                   for s in lines)):
+        raise ValueError('invalid repeated save window')
+    return samples, ticks
+
+
+def check_metadata(read):
+    """read(path relative to the world folder) returns bytes captured before disconnect."""
+    for suffix, expected in [('', 25), ('_old', 24)]:
+        player = gzip.decompress(read('players/data/' + UUID + '.dat' + suffix))
+        level = gzip.decompress(read('level.dat' + suffix))
+        if (b'\x03\x00\x07XpLevel' + struct.pack('>i', expected) not in player
+                or not level.startswith(b'\x0a\0\0\x0a\0\x04Data')):
+            raise ValueError('unexpected current or backup metadata')
+
+
+def check_player_json(stats_bytes, advancement_bytes):
+    stats, advancements = json.loads(stats_bytes), json.loads(advancement_bytes)
+    progress = advancements['minecraft:story/mine_stone']
+    if (stats['stats']['minecraft:custom']['minecraft:jump'] != 125
+            or not progress['done'] or not progress['criteria']['get_stone']
+            or stats['DataVersion'] != advancements['DataVersion']):
+        raise ValueError('invalid pre-disconnect player JSON')
+
+
+GAME_TIME = b'\x04\x00\x09game_time'
+
+
+def check_world_times(lines, overrides):
+    """Each world's level_overrides file must hold the game time of the final flush.
+
+    overrides maps a path relative to the world folder to the captured gzip bytes.
+    """
+    times = dict(item.split('=') for item in record_text(lines, 'WORLD_TIMES ').strip('{}').split(', '))
+    if len(times) != 3 or len(overrides) != len(times):
+        raise ValueError('expected three worlds and their level overrides')
+    found = {}
+    for path, payload in overrides.items():
+        tag = gzip.decompress(payload)
+        at = tag.find(GAME_TIME)
+        if at < 0 or tag.find(GAME_TIME, at + 1) >= 0:
+            raise ValueError('expected one game_time in ' + path)
+        value, = struct.unpack('>q', tag[at + len(GAME_TIME):at + len(GAME_TIME) + 8])
+        key, = [k for k in times if '/'.join(k.split(':')) in path.replace('\\', '/')]
+        found[key] = value
+    if any(found.get(k) != int(v) for k, v in times.items()):
+        raise ValueError('level overrides do not match the final flush: %r %r' % (found, times))
+    return {k: int(v) for k, v in times.items()}
+
+
+def record_text(lines, key):
+    line, = [s.split(key, 1)[1] for s in lines if key in s]
+    return line
+
+
+def world_result(lines, samples):
+    if not any('WORLD_SAMPLES ' in line for line in lines):
+        return {}
+    return dict(worldSamples=world_breakdown(record(lines, 'WORLD_SAMPLES '), samples),
+                worldColumns=list(WORLD_COLUMNS), worldWritten=record_text(lines, 'WORLD_WRITTEN '))
+
+
 def run(jar, cache, probe, player_json=False, restart=False):
     if restart and not player_json:
         raise ValueError('restart requires the player JSON workload')
@@ -38,7 +140,7 @@ def run(jar, cache, probe, player_json=False, restart=False):
         shutil.copyfile(ROOT / 'deployment/mcserver.yml', root / 'mcserver.yml')
         shutil.copyfile(ROOT / 'integration-tests/server.properties', root / 'server.properties')
         (root / 'eula.txt').write_text('eula=true\n')
-        uuid = 'deaea73f-02d3-37de-9848-1abaa24659e7'
+        uuid = UUID
         (root / 'whitelist.json').write_text(json.dumps([dict(uuid=uuid, name='MCTest')]))
         with socket.socket() as check:
             check.bind(('127.0.0.1', 25598))
@@ -55,29 +157,15 @@ def run(jar, cache, probe, player_json=False, restart=False):
                 initial = process.io_counters()
             server.command('mcfiles json' if player_json else 'mcfiles')
             server.wait('FILE_TICKS ', 180)
-
-            def record(key):
-                line, = [s.split(key, 1)[1] for s in server.all_lines if key in s]
-                return json.loads(line)
-
-            samples, ticks = record('FILE_SAMPLES '), record('FILE_TICKS ')
-            if (len(samples) != 25 or len(ticks) != 200
-                    or any(type(t) is not int or t <= 0 for t in ticks)
-                    or any(len(row) != 7 or any(type(x) is not int or x < 0 for x in row)
-                           or row[0] <= 0 or row[3] > row[4] or sum(row[1:3]) + row[4] > row[0]
-                           for row in samples)
-                    or any(row[0] > ticks[i * 10] for i, row in enumerate(samples[5:]))
-                    or sum('Saved the game' in s for s in server.all_lines) != 25
-                    or any('Failed to save' in s or 'Exception when flushing' in s for s in server.all_lines)):
-                raise ValueError('invalid repeated save window')
-            for suffix, expected in [('', 25), ('_old', 24)]:
-                folder = root / 'world'
-                player = gzip.decompress((folder / 'players/data' / (uuid + '.dat' + suffix)).read_bytes())
-                level = gzip.decompress((folder / ('level.dat' + suffix)).read_bytes())
-                if (b'\x03\x00\x07XpLevel' + struct.pack('>i', expected) not in player
-                        or not level.startswith(b'\x0a\0\0\x0a\0\x04Data')):
-                    raise ValueError('unexpected current or backup metadata')
-            result = dict(samples=samples, tickNs=ticks, levels=[25, 24],
+            lines = server.all_lines
+            samples, ticks = check_window(lines)
+            folder = root / 'world'
+            check_metadata(lambda rel: (folder / rel).read_bytes())
+            world = world_result(lines, samples)
+            if world:
+                world['worldTimes'] = check_world_times(lines, {
+                    str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob('level_overrides.dat')})
+            result = dict(samples=samples, tickNs=ticks, levels=[25, 24], **world,
                           sha256=dict(server=compare.jar_hash(jar), probe=compare.jar_hash(probe),
                                       cache=compare.jar_hash(cache)))
             if player_json:
@@ -85,15 +173,11 @@ def run(jar, cache, probe, player_json=False, restart=False):
                 result.update(endRss=process.memory_info().rss, ioReadBytes=io.read_bytes-initial.read_bytes,
                               ioWriteBytes=io.write_bytes-initial.write_bytes)
                 window, = [line.split('JSON_WINDOW ', 1)[1] for line in server.all_lines if 'JSON_WINDOW ' in line]
-                result.update(player_json_metrics(record('JSON_SAMPLES '), samples, list(map(int, window.split()))))
+                result.update(player_json_metrics(record(lines, 'JSON_SAMPLES '), samples,
+                                                  list(map(int, window.split()))))
                 paths = [folder / 'players' / k / (uuid + '.json') for k in ('stats', 'advancements')]
                 captured = [path.read_bytes() for path in paths]
-                stats, advancements = map(json.loads, captured)
-                progress = advancements['minecraft:story/mine_stone']
-                if (stats['stats']['minecraft:custom']['minecraft:jump'] != 125
-                        or not progress['done'] or not progress['criteria']['get_stone']
-                        or stats['DataVersion'] != advancements['DataVersion']):
-                    raise ValueError('invalid pre-disconnect player JSON')
+                check_player_json(*captured)
                 result.update(jump=125, mineStone=True, reloaded=False)
         finally:
             try:

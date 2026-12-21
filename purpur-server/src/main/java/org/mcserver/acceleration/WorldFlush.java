@@ -1,26 +1,58 @@
 package org.mcserver.acceleration;
 
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
 
 /** One forced flush on the server thread. Only saved-data I/O futures cross world boundaries. */
 public final class WorldFlush implements AutoCloseable {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.parallelWorldFlush");
+    /** Submit every world's saved data before the first chunk pass. Implies deferred waits. */
+    public static final boolean EARLY = Boolean.getBoolean("armoramc.earlyWorldData");
+    /** Saved-data futures are awaited together when the batch closes instead of after each world. */
+    public static final boolean DEFER = ENABLED || EARLY;
     public static final boolean TRACK = Boolean.getBoolean("armoramc.trackWorldFlush");
+    /** Reuse the level directory's FileStore for the low disk space check. Usable space is still read each call. */
+    public static final boolean CACHE_STORE = Boolean.getBoolean("armoramc.cacheDiskStore");
+    private static final ThreadLocal<WorldFlush> CURRENT = new ThreadLocal<>();
+    private static final ConcurrentHashMap<String, LongAdder> WRITTEN = new ConcurrentHashMap<>();
     private static volatile long[] lastSample;
+    private static volatile long[] lastOuter;
     private final ArrayList<CompletableFuture<?>> writes = new ArrayList<>(3);
     private final long started = TRACK ? System.nanoTime() : 0;
-    private long globalNs, dataNs, chunksNs, waitNs;
-    private int worlds, overlap;
+    private final WorldFlush previous = TRACK ? CURRENT.get() : null;
+    private boolean global = true;
+    private long globalNs, dataNs, chunksNs, waitNs, eventNs, loopNs, drainNs, syncNs;
+    private int worlds, overlap, holders, savedChunks, savedEntities, savedPoi, globalFiles, worldFiles;
 
-    private WorldFlush() {}
+    private WorldFlush() {
+        if (TRACK) CURRENT.set(this);
+    }
 
     public static WorldFlush open(boolean flush, boolean force, boolean close) {
-        return (ENABLED || TRACK) && flush && force && !close ? new WorldFlush() : null;
+        return (DEFER || TRACK) && flush && force && !close ? new WorldFlush() : null;
+    }
+
+    /** True when the caller must run every world's event and saved-data submission before any chunk pass. */
+    public boolean early() {
+        return EARLY;
+    }
+
+    /** The tracked flush on this thread, or null. Only server-thread phases inside saveAllChunks see one. */
+    public static WorldFlush current() {
+        return TRACK ? CURRENT.get() : null;
     }
 
     public void globalDone() {
+        global = false;
         if (TRACK) globalNs = System.nanoTime() - started;
+    }
+
+    public void eventDone(long start) {
+        if (TRACK) eventNs += System.nanoTime() - start;
     }
 
     public void dataDone(long start) {
@@ -31,9 +63,34 @@ public final class WorldFlush implements AutoCloseable {
         if (TRACK) chunksNs += System.nanoTime() - start;
     }
 
+    public void loopDone(long start, int visited, int chunks, int entities, int poi) {
+        loopNs += System.nanoTime() - start;
+        holders += visited;
+        savedChunks += chunks;
+        savedEntities += entities;
+        savedPoi += poi;
+    }
+
+    public void drainDone(long start) {
+        drainNs += System.nanoTime() - start;
+    }
+
+    public void syncDone(long start) {
+        syncNs += System.nanoTime() - start;
+    }
+
+    /** Dirty saved-data snapshots taken inside this flush, by type id. */
+    public void dataWritten(Iterable<String> ids) {
+        for (String id : ids) {
+            if (global) globalFiles++;
+            else worldFiles++;
+            WRITTEN.computeIfAbsent((global ? "global " : "world ") + id, key -> new LongAdder()).increment();
+        }
+    }
+
     public void submit(CompletableFuture<?> write) {
         if (TRACK) worlds++;
-        if (ENABLED) {
+        if (DEFER) {
             if (TRACK && !write.isDone()) {
                 for (var earlier : writes) {
                     if (!earlier.isDone()) {
@@ -56,17 +113,42 @@ public final class WorldFlush implements AutoCloseable {
 
     @Override
     public void close() {
-        // allOf also waits for the remaining worlds when one write completes exceptionally.
-        if (!writes.isEmpty()) await(CompletableFuture.allOf(writes.toArray(CompletableFuture<?>[]::new)));
-        if (TRACK) {
-            lastSample = new long[] {ENABLED ? 1 : 0, worlds, overlap, System.nanoTime() - started,
-                globalNs, dataNs - (ENABLED ? 0 : waitNs), chunksNs, waitNs};
+        try {
+            // allOf also waits for the remaining worlds when one write completes exceptionally.
+            if (!writes.isEmpty()) await(CompletableFuture.allOf(writes.toArray(CompletableFuture<?>[]::new)));
+            if (TRACK) {
+                lastSample = new long[] {EARLY ? 2 : ENABLED ? 1 : 0, worlds, overlap, System.nanoTime() - started,
+                    globalNs, dataNs - (DEFER ? 0 : waitNs), chunksNs, waitNs,
+                    eventNs, loopNs, drainNs, syncNs, holders, savedChunks, savedEntities, savedPoi,
+                    globalFiles, worldFiles};
+            }
+        } finally {
+            if (TRACK) {
+                if (previous == null) CURRENT.remove();
+                else CURRENT.set(previous);
+            }
         }
+    }
+
+    /** Whole saveEverything call and its trailing low disk space check, recorded by the server thread. */
+    public static void outer(long total, long disk) {
+        if (TRACK) lastOuter = new long[] {total, disk};
     }
 
     /** MCProbe reads this on the server thread immediately after its command. */
     public static long[] lastSample() {
         long[] sample = lastSample;
         return sample == null ? null : sample.clone();
+    }
+
+    public static long[] lastOuter() {
+        long[] sample = lastOuter;
+        return sample == null ? null : sample.clone();
+    }
+
+    public static Map<String, Long> written() {
+        var copy = new TreeMap<String, Long>();
+        WRITTEN.forEach((id, count) -> copy.put(id, count.sum()));
+        return copy;
     }
 }

@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [Android ARM64 early world data comparison](android-world-data.md) covers patch 0049 across 12 Galaxy A23 JVMs and 240 measured forced saves. With `earlyWorldData` the per-world saved-data wait fell from 17.97 ms to about 10 µs and the median command fell 20.4%. Adding `cacheDiskStore` made it 23.1% and lowered pooled tick p99 by 19.1%. Every save tick still exceeded 50 ms. Game time in each world's level overrides matched the last flush in all runs, four restarts passed, and the LuckPerms smoke test passed with both switches on. Both stay off pending dedicated ARM64 Linux trials.
+
 The [Android ARM64 player JSON comparison](android-player-json.md) repeated the patch 0048 workload on a Galaxy A23. The median forced save took 3.7% less time and pooled tick p99 fell 2.9%. Both arms recorded 66 ticks over 50 ms out of 600. Both reloads passed. Keep the feature off pending sustained ARM64 Linux tests.
 
 The [player JSON experiment](windows-player-json.md) covers patch 0048 across six Windows x64 JVMs, 120 measured forced saves and two pre-logout JSON reloads. Combined JSON time fell by 26.1%, while median command time and pooled tick p99 rose. The default is off.

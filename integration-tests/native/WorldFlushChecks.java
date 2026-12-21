@@ -15,11 +15,20 @@ public final class WorldFlushChecks {
         check(WorldFlush.open(false, true, false) == null);
         check(WorldFlush.open(true, false, false) == null);
         check(WorldFlush.open(true, true, true) == null);
-        if (!WorldFlush.ENABLED && !WorldFlush.TRACK) {
+        check(WorldFlush.DEFER == (WorldFlush.ENABLED || WorldFlush.EARLY));
+        if (!WorldFlush.DEFER && !WorldFlush.TRACK) {
             check(WorldFlush.open(true, true, false) == null);
             return;
         }
         try (var batch = WorldFlush.open(true, true, false)) {
+            check(batch.early() == WorldFlush.EARLY);
+            check(WorldFlush.current() == (WorldFlush.TRACK ? batch : null));
+            if (WorldFlush.TRACK) {
+                batch.dataWritten(java.util.List.of("minecraft:global_probe"));
+                batch.globalDone();
+                batch.dataWritten(java.util.List.of("minecraft:world_probe", "minecraft:world_probe"));
+                batch.loopDone(System.nanoTime(), 4, 2, 1, 0);
+            }
             batch.globalDone();
             long start = System.nanoTime();
             batch.submit(CompletableFuture.completedFuture(null));
@@ -27,11 +36,14 @@ public final class WorldFlushChecks {
         }
         if (WorldFlush.TRACK) {
             long[] first = WorldFlush.lastSample();
-            check(first[1] == 1 && first[0] == (WorldFlush.ENABLED ? 1 : 0));
+            check(first[1] == 1 && first[0] == (WorldFlush.EARLY ? 2 : WorldFlush.ENABLED ? 1 : 0));
+            check(first.length == 18 && WorldFlush.current() == null);
+            check(first[12] == 4 && first[13] == 2 && first[14] == 1 && first[16] == 1 && first[17] == 2);
+            check(WorldFlush.written().get("world minecraft:world_probe") == 2L);
             first[1] = 99;
             check(WorldFlush.lastSample()[1] == 1);
         }
-        if (!WorldFlush.ENABLED) {
+        if (!WorldFlush.DEFER) {
             try (var batch = WorldFlush.open(true, true, false)) {
                 batch.submit(CompletableFuture.failedFuture(new IllegalStateException()));
                 throw new AssertionError("serial write failure was swallowed");

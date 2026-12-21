@@ -17,6 +17,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 /** One warm run on a newly generated, disposable flat test world. */
 public final class FileFlushProbe extends JavaPlugin implements Listener {
     private final long[][] samples = new long[25][];
+    private final long[][] worldSamples = new long[25][];
     private final long[] ticks = new long[200];
     private int count;
     private boolean used, measuring;
@@ -63,6 +64,10 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
                         getLogger().info("JSON_WINDOW " + elapsed + " " + (os.getProcessCpuTime() - cpu) + " " + heap);
                         getLogger().info("JSON_SAMPLES " + Arrays.deepToString(jsonSamples));
                     }
+                    if (worldSamples[0] != null) {
+                        getLogger().info("WORLD_SAMPLES " + Arrays.deepToString(worldSamples));
+                        getLogger().info("WORLD_WRITTEN " + org.mcserver.acceleration.WorldFlush.written());
+                    }
                     getLogger().info("FILE_SAMPLES " + Arrays.deepToString(samples));
                     getLogger().info("FILE_TICKS " + Arrays.toString(ticks));
                     return;
@@ -87,7 +92,20 @@ public final class FileFlushProbe extends JavaPlugin implements Listener {
                 long[] files = org.mcserver.acceleration.FileFlush.lastSample();
                 long[] worlds = org.mcserver.acceleration.WorldFlush.lastSample();
                 if (json) jsonSamples[i] = org.mcserver.acceleration.FileFlush.lastJsonSample();
+                long[] outer = org.mcserver.acceleration.WorldFlush.lastOuter();
+                if (outer != null && worlds.length > 8) {
+                    // Full WorldFlush sample, then saveEverything total and its low disk space check.
+                    worldSamples[i] = Arrays.copyOf(worlds, worlds.length + 2);
+                    worldSamples[i][worlds.length] = outer[0];
+                    worldSamples[i][worlds.length + 1] = outer[1];
+                }
                 samples[i++] = new long[] {command, files[0], worlds[4], files[3], worlds[6], files[5], files[7]};
+                if (i == samples.length && worldSamples[0] != null) {
+                    // Game time cannot advance inside this task, so each world's last flush wrote these values.
+                    var times = new java.util.TreeMap<String, Long>();
+                    for (var world : Bukkit.getWorlds()) times.put(world.getKey().toString(), world.getGameTime());
+                    getLogger().info("WORLD_TIMES " + times);
+                }
             }
         }.runTaskTimer(this, 60, 10);
         return true;
