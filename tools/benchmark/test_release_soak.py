@@ -75,6 +75,10 @@ class ReleaseSoakTest(unittest.TestCase):
         server.lines.put(None)
         rs.finish(server, 0)
         self.assertEqual((server.stopped, server.proc.calls), (False, ['kill', 'wait']))
+        offline = ['com.mojang.authlib.exceptions.MinecraftClientException: Services are unavailable',
+                   'Caused by: java.net.UnknownHostException: discovery.minecraftservices.com']
+        self.assertEqual(rs.bad_lines(offline + ['java.net.UnknownHostException: other.example']),
+                         ['java.net.UnknownHostException: other.example'])
         server = Server()
         for line in ('[INFO]: Stopping server', '[ERROR]: Failed to save chunk', None):
             server.lines.put(line)

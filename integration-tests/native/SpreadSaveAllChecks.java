@@ -50,6 +50,11 @@ public final class SpreadSaveAllChecks {
         check(SpreadSaveAll.allowance(10L) == SpreadSaveAll.BUDGET_NS - 1_500L);
         check(SpreadSaveAll.allowance(11L) == SpreadSaveAll.BUDGET_NS);
         check(SpreadSaveAll.status().contains("drained=5 forced=1"));
+        // Player saves use the same budget, and need the main switch.
+        SpreadSaveAll.spentPlayers(12L, 2_000L, 4);
+        check(SpreadSaveAll.allowance(12L) == SpreadSaveAll.BUDGET_NS - 2_000L);
+        check(SpreadSaveAll.status().contains("drained=5 forced=1") && SpreadSaveAll.status().endsWith(" players=4"));
+        check(SpreadSaveAll.PLAYERS == (SpreadSaveAll.ENABLED && Boolean.getBoolean("armoramc.spreadSaveAllPlayers")));
 
         check(SpreadSaveAll.BUDGET_NS >= 250_000L && SpreadSaveAll.BUDGET_NS <= 40_000_000L);
         check(SpreadSaveAll.MAX_TICKS >= 1 && SpreadSaveAll.MAX_TICKS <= 1200);

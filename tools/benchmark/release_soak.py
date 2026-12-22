@@ -34,6 +34,8 @@ SAFE = re.compile(r'^-D(armoramc|Paper)\.[A-Za-z]+=[A-Za-z0-9]+$')
 # Lines that mean the server lost data or broke a subsystem. These fail the soak.
 BAD = re.compile(r'Failed to save|Exception|\bERROR\]|Could not save|Couldn\'t save|Chunk file at .* is in the wrong '
                  r'location|corrupt', re.I)
+# Account service lookups that fail on a host without internet access. They say nothing about the world.
+OFFLINE = re.compile(r'authlib\.exceptions\.MinecraftClientException|UnknownHostException: \S+\.minecraftservices\.com')
 # Lag symptoms. Reported, but they do not fail the soak by themselves.
 WARN = re.compile(r'moved too quickly|Can\'t keep up', re.I)
 WARMUP = 15  # seconds the player stays still after joining, while the spawn area generates
@@ -88,7 +90,7 @@ def records(lines, key):
 
 
 def bad_lines(lines):
-    return [line for line in lines if BAD.search(line)]
+    return [line for line in lines if BAD.search(line) and not OFFLINE.search(line)]
 
 
 def warn_lines(lines):

@@ -13,9 +13,15 @@ package org.mcserver.acceleration;
  * closing or emergency save, plugin calls to {@code World.save()} and shutdown still save every chunk
  * immediately, and drop any queue they cover, including a {@code World.save()} from a world save
  * listener. Closing a world without saving first completes its queue.
+ *
+ * <p>With {@link #PLAYERS} on as well, these calls also spread the player saves over the following ticks,
+ * within the same tick limit. Each player is still saved synchronously on the server thread, so a save
+ * is complete before the tick goes on. The time counts against the shared budget.
  */
 public final class SpreadSaveAll {
     public static final boolean ENABLED = Boolean.getBoolean("armoramc.spreadSaveAll");
+    /** Also spread the player saves. Has no effect without {@link #ENABLED}. */
+    public static final boolean PLAYERS = ENABLED && Boolean.getBoolean("armoramc.spreadSaveAllPlayers");
     /** Snapshot time allowed per tick, shared by all worlds. */
     public static final long BUDGET_NS = 1000L * clamp(Long.getLong("armoramc.spreadSaveAllMicros", 4000L), 250L, 40_000L);
     /** Ticks a queued save may take at most. */
@@ -30,6 +36,7 @@ public final class SpreadSaveAll {
     private static long drained;
     private static long forced;
     private static long maxTickNs;
+    private static long players;
 
     private SpreadSaveAll() {}
 
@@ -98,9 +105,16 @@ public final class SpreadSaveAll {
         maxTickNs = Math.max(maxTickNs, spentNs);
     }
 
+    /** Records the player saves of this server tick. */
+    public static void spentPlayers(final long tick, final long ns, final int count) {
+        spent(tick, ns, 0, false);
+        players += count;
+    }
+
     public static String status() {
         return "requests=" + requests + " queued=" + queued + " drained=" + drained + " forced=" + forced
-            + " maxTickUs=" + maxTickNs / 1000L + " budgetUs=" + BUDGET_NS / 1000L + " maxTicks=" + MAX_TICKS;
+            + " maxTickUs=" + maxTickNs / 1000L + " budgetUs=" + BUDGET_NS / 1000L + " maxTicks=" + MAX_TICKS
+            + " players=" + players;
     }
 
     public static final class Scope implements AutoCloseable {

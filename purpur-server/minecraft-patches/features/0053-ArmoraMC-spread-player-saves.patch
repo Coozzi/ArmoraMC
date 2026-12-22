@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Tue, 22 Dec 2026 18:00:00 +0900
+Subject: [PATCH] Spread save-all player saves over ticks behind a switch
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -336,9 +336,16 @@
+
+     private void armora$queueSaveAll() {
+         final List<NewChunkHolder> holders = this.getChunkHolders();
+-        // The new list holds every loaded holder of an earlier request too, so it replaces that queue.
++        // The new list holds every loaded holder of an earlier request too. Those still waiting go first, so
++        // that requests in quick succession do not keep starting over with the same holders.
+         this.armora$spreadTicksLeft = org.mcserver.acceleration.SpreadSaveAll.MAX_TICKS;
+-        this.armora$spreadQueue = new java.util.ArrayDeque<>(holders);
++        if (this.armora$spreadQueue == null) {
++            this.armora$spreadQueue = new java.util.ArrayDeque<>(holders);
++        } else {
++            final java.util.LinkedHashSet<NewChunkHolder> merged = new java.util.LinkedHashSet<>(this.armora$spreadQueue);
++            merged.addAll(holders);
++            this.armora$spreadQueue = new java.util.ArrayDeque<>(merged);
++        }
+         org.mcserver.acceleration.SpreadSaveAll.queued(holders.size());
+     }
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -982,7 +982,11 @@
+             if (org.mcserver.acceleration.WorldFlush.CHUNKS_FIRST && flush && force) {
+                 result = this.armora$saveChunksFirst(silent, force, files);
+             } else {
+-                this.getPlayerList().saveAll(); // Paper - Incremental chunk and player saving; diff on change
++                if (!flush && org.mcserver.acceleration.SpreadSaveAll.PLAYERS) {
++                    this.getPlayerList().armora$queueSaveAll();
++                } else {
++                    this.getPlayerList().saveAll(); // Paper - Incremental chunk and player saving; diff on change
++                }
+                 if (files != null) files.playersDone();
+                 result = this.saveAllChunks(silent, flush, force);
+             }
+@@ -1904,6 +1908,9 @@
+         while (!this.processQueue.isEmpty()) {
+             this.processQueue.remove().run();
+         }
++
++        // Before the levels, so that queued chunk snapshots get what is left of this tick's budget.
++        this.getPlayerList().armora$drainSaveAll(!this.isAutoSave()); // ArmoraMC - spread save-all
+
+         profiler.push("levels");
+         this.updateEffectiveRespawnData();
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -998,6 +998,53 @@
+         }
+     }
+
++    // ArmoraMC start - spread save-all
++    private long armora$saveRequest;
++    private int armora$saveTicksLeft; // zero when no request is pending
++
++    /**
++     * Saves every player over the following ticks instead of now. Server thread only. This keeps the tick of
++     * the request, not the players: whoever quits meanwhile is saved by quitting, and nobody who rejoined
++     * can be overwritten from an old player object.
++     */
++    public void armora$queueSaveAll() {
++        this.armora$saveRequest = MinecraftServer.currentTick;
++        this.armora$saveTicksLeft = org.mcserver.acceleration.SpreadSaveAll.MAX_TICKS;
++    }
++
++    /** Saves part of the players of a queued request, or all of them. Called by the server thread every tick. */
++    public void armora$drainSaveAll(final boolean finish) {
++        final long tick = MinecraftServer.currentTick;
++        if (this.armora$saveTicksLeft == 0) {
++            return;
++        }
++        // Includes players saved in the tick of the request: they may have changed between that save and the request.
++        final List<ServerPlayer> pending = new java.util.ArrayList<>();
++        for (final ServerPlayer player : this.players) {
++            if (player.lastSave <= this.armora$saveRequest && player.getBukkitEntity().isPersistent()) {
++                pending.add(player);
++            }
++        }
++        final int ticksLeft = this.armora$saveTicksLeft--;
++        final int count = finish ? pending.size() : org.mcserver.acceleration.SpreadSaveAll.minimum(pending.size(), ticksLeft);
++        if (count == pending.size()) {
++            this.armora$saveTicksLeft = 0;
++        } else {
++            // Repeated requests must not keep saving the same first players.
++            pending.sort(java.util.Comparator.comparingLong(player -> player.lastSave));
++        }
++        final long start = System.nanoTime();
++        for (final ServerPlayer player : pending.subList(0, count)) {
++            try {
++                this.save(player);
++            } catch (final Throwable thr) {
++                LOGGER.error("Failed to save player {}", player.getScoreboardName(), thr);
++            }
++        }
++        org.mcserver.acceleration.SpreadSaveAll.spentPlayers(tick, System.nanoTime() - start, count);
++    }
++    // ArmoraMC end - spread save-all
++
+     public void saveAll() {
+         // Paper start - Incremental chunk and player saving
+         this.saveAll(-1);
+@@ -1006,6 +1053,7 @@
+         // Paper end - Incremental chunk and player saving
+         io.papermc.paper.util.MCUtil.ensureMain("Save Players" , () -> { // Paper - Ensure main
+         // Paper start - Incremental chunk and player saving
++            if (interval == -1) this.armora$saveTicksLeft = 0; // ArmoraMC - this pass saves every player now
+             int numSaved = 0;
+             final long now = MinecraftServer.currentTick;
+             for (final ServerPlayer player : this.players) {

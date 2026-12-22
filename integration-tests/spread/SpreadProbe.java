@@ -150,9 +150,27 @@ public final class SpreadProbe extends JavaPlugin implements Listener {
                 int third = left.size() < 3 ? 0 : left.get(2);
                 expect("unsaved three ticks after an overlapping save-all", third, ON ? ALL / 2 : 0, ON ? ALL : 0);
                 expect("ticks for an overlapping save-all", left.size(), ON ? 4 : 1, ON ? SpreadSaveAll.MAX_TICKS + 1 : 1);
-                listener();
+                repeated();
             });
         }, SpreadSaveAll.MAX_TICKS - 2L);
+    }
+
+    /** Requests that arrive every tick still reach every chunk. */
+    private void repeated() {
+        edit();
+        new BukkitRunnable() {
+            private int ticks;
+            @Override public void run() {
+                if (ticks++ < 2 * SpreadSaveAll.MAX_TICKS) {
+                    console("save-all");
+                    return;
+                }
+                cancel();
+                expect("unsaved under save-all every tick", unsaved(world, SIDE), 0, 0);
+                world.save();
+                listener();
+            }
+        }.runTaskTimer(SpreadProbe.this, 1L, 1L);
     }
 
     /** World.save() from a save listener completes before it returns. */

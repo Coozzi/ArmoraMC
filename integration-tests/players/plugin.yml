@@ -1,0 +1,7 @@
+name: PlayerSaveProbe
+version: '1.0'
+api-version: '26.3'
+main: org.mcserver.test.PlayerSaveProbe
+commands:
+  playersave:
+    description: Disposable loopback timing of player saves

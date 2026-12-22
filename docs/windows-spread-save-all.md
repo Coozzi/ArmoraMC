@@ -51,7 +51,7 @@ The first pair ran the build before a review. That review changed overlapping re
 - The [queued save server test](../integration-tests/spread-save.py) edits 400 chunks on a flat world without players, using a 250 µs budget and a 20-tick limit. It passed on the v1.1.0-alpha JAR with the switch off and on. It covers the three review changes and `save-off`. Most steps check when chunks are copied. The step that closes a world also reopens it and counts the blocks. A build with those three changes undone failed each matching step. Closing a world without saving then lost all 100 edits that a preceding `save-all` had accepted.
 - An edit that changes light marks its chunk as unsaved again about one tick later, with or without the switch. The test therefore swaps one opaque block for another.
 
-A profile of the 7-minute run placed most of the spread work in copying block sections. In the command tick, 9 of 14 samples were in the synchronous player save. That part is unchanged.
+A profile of the 7-minute run placed most of the spread work in copying block sections. In the command tick, 9 of 14 samples were in the synchronous player save. That part is unchanged here. A [later switch](arm64-spread-player-saves.md) spreads player saves too.
 
 ## Reproduction
 

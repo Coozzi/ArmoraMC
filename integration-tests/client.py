@@ -28,6 +28,10 @@ def string(value):
     return number(len(data)) + data
 
 
+def offline_id(name):
+    return uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:' + name).encode()).digest(), version=3)
+
+
 class Client:
     def send(self, packet, data=b''):
         payload = number(packet) + data
@@ -40,16 +44,14 @@ class Client:
         payload = io.BytesIO(self.stream.read(size))
         return read_number(payload), payload.read()
 
-    def __init__(self, route=False):
+    def __init__(self, route=False, name='MCTest'):
         self.route = route
         self.chunks = 0
         self.teleports = 0
         self.sock = socket.create_connection(('127.0.0.1', 25598), timeout=60)
         self.stream = self.sock.makefile('rb')
         self.send(0, number(777) + string('localhost') + struct.pack('>H', 25598) + number(2))
-        name = 'MCTest'
-        identity = uuid.UUID(bytes=hashlib.md5(('OfflinePlayer:' + name).encode()).digest(), version=3)
-        self.send(0, string(name) + identity.bytes)
+        self.send(0, string(name) + offline_id(name).bytes)
         while True:
             packet, data = self.read()
             if packet == 2:

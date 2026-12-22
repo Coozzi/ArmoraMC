@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [player save comparison](arm64-spread-player-saves.md) covers patch 0053 on an ARM64 KVM guest with 20 idle players. With `spreadSaveAllPlayers` the median `save-all` fell from 116.7 ms to 7.4 ms. The following 40 ticks contained one over 50 ms after 1 of 50 saves, against 50 of 50 without it. File contents matched in all interruption checks. The patch also stops frequent `save-all` requests from starving queued chunks. Both switches stay off pending moving players and larger worlds.
+
 The opt-in `permission trace` now keeps the latest check of each permission node and result, with a count, instead of the last 128 checks. A player's command tree checks about 100 nodes at once, which could push out the entry an operator was looking for. This was found while testing v1.1.0-alpha on emulated ARM64 and is not in that JAR. The standalone checks, 10,296 upstream unit tests and the three-stage LuckPerms test passed on Windows x64.
 
 The [spread `save-all` comparison](windows-spread-save-all.md) covers patch 0052 in eight Windows x64 soaks. With `spreadSaveAll` the median tick running `save-all` fell from 240 ms to 61 ms, but the worst tick in the following 200 stayed near one second. Tick p99 and CPU were worse in three of four pairings. One of those coincided with load from other programs, and the other two are unexplained. All restarts matched their ledger, including two after a kill without a final save. The switch stays off.
