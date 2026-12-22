@@ -38,6 +38,7 @@ Long tick counts leave out the first 200 ticks, when the player arrives in new t
 
 - ON 2 had 43 ticks over 50 ms in its tenth minute. They began before the save and continued after the 100-tick limit. Its p99 was already higher than OFF 2's in minutes two and three, before the first save. The cause is open.
 - ON 3 slowed down in minutes 6 to 12, while other programs used 5 to 6 cores for most of that time. ON 4 ran under the same load as both OFF runs and matched their p99 and CPU time.
+- CPU time varies by a similar amount without the switch. A later [30-minute default run](results/v1.1.0-alpha/windows-soak.json) of the same runtime sources used 678 s, against 578 s in OFF 1 and OFF 2.
 - The 714 and 426 ms ticks in ON 3 and ON 4 were garbage collections during the spread. The switch copies as much data as before.
 
 The first pair ran the build before a review. That review changed overlapping requests, `World.save()` calls from save event listeners, and closing a world without saving. The soak uses none of these.

@@ -62,18 +62,18 @@ Feature patch 0025 routes region DEFLATE output through `SaveStage.deflater`. Wi
 
 Remove the option and restart to restore the default for subsequent writes. Existing chunks keep their current representation until rewritten. No conversion pass runs. Faster compression can increase storage and I/O demand. Compare the [paired server measurements](benchmarking.md#compare-region-compression-on-the-server) on a disposable copy first.
 
-## Reassemble the v1.0.0-alpha archive
+## Reassemble the v1.1.0-alpha archive
 
-The [release manifest](../deployment/manifests/v1.0.0-alpha.json) identifies the exact runtime binaries. Use the tested Paperclip JAR. A fresh build can have a different digest because the build records its Git commit and build metadata. The packaging tool rejects a different binary.
+The [release manifest](../deployment/manifests/v1.1.0-alpha.json) identifies the exact runtime binaries. Use the tested Paperclip JAR. A fresh build can have a different digest because the build records its Git commit and build metadata. The packaging tool rejects a different binary.
 
 With Zig 0.15.2 and Python 3.10 or newer, run the following from a clean release checkout. The packager reads documentation, tools and test sources from the Git index. Use a new output directory for each attempt.
 
 ```sh
 mkdir -p build/release-native
 zig build-lib native/src/root.zig -O ReleaseFast -target aarch64-linux-gnu -dynamic -fstrip --name mc_native -femit-bin=build/release-native/libmc_native.so
-python3 tools/package_release.py v1.0.0-alpha --jar build/mcserver/server.jar --library build/release-native/libmc_native.so --output build/releases/v1.0.0-alpha
-python3 tools/verify_release.py build/releases/v1.0.0-alpha/ArmoraMC-v1.0.0-alpha-linux-arm64.zip
-cd build/releases/v1.0.0-alpha
+python3 tools/package_release.py v1.1.0-alpha --jar build/mcserver/server.jar --library build/release-native/libmc_native.so --output build/releases/v1.1.0-alpha
+python3 tools/verify_release.py build/releases/v1.1.0-alpha/ArmoraMC-v1.1.0-alpha-linux-arm64.zip
+cd build/releases/v1.1.0-alpha
 sha256sum -c SHA256SUMS
 ```
 

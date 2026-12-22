@@ -12,11 +12,11 @@ Linux ARM64 上で Java 25、`unzip`、`sha256sum` を使い、専用のテス�
 
 ZIP と SHA256SUMS は同じ配布版のものを使用してください。GitHub での公開前は、候補版と一緒に提供されたファイルを使用してください。
 
-[同じリリース](https://github.com/Coozzi/ArmoraMC/releases)から **ArmoraMC-v1.0.0-alpha-linux-arm64.zip** と **SHA256SUMS** をダウンロードしてください。自動生成されるソースアーカイブには、実行可能な JAR は含まれません。ダウンロード先のディレクトリで次のコマンドを実行し、検証に失敗した場合は中止してください。
+[同じリリース](https://github.com/Coozzi/ArmoraMC/releases)から **ArmoraMC-v1.1.0-alpha-linux-arm64.zip** と **SHA256SUMS** をダウンロードしてください。自動生成されるソースアーカイブには、実行可能な JAR は含まれません。ダウンロード先のディレクトリで次のコマンドを実行し、検証に失敗した場合は中止してください。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```

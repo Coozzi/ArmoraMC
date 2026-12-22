@@ -8,7 +8,7 @@ Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 For
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../arm64-worker-matrix.md)
 
-**[v1.0.0-alpha](../releases/v1.0.0-alpha.md)** · 可测试区块加载、调色板扩容和保存后的任务调度。所有实验功能默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 可测试旨在缩短世界保存期间服务器停顿时间的实验功能。所有实验功能默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
 
 以往测试结果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -16,11 +16,11 @@ Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 For
 
 请在 Linux ARM64 上使用 Java 25 和新的测试世界。标准启动仅需 Java 25。 请使用同一版本的 ZIP 和 SHA256SUMS。在 GitHub 发布之前，请使用候选版本随附的文件。
 
-`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
+`ArmoraMC-v1.1.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

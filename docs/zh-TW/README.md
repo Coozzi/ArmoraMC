@@ -8,7 +8,7 @@ Purpur 負責世界、tick 迴圈與外掛。ArmoraMC 使用 Java 25 的 Foreign
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安裝指南](INSTALL.md) · [安全性](SECURITY.md) · [參與貢獻](CONTRIBUTING.md) · [ARM64 測試結果](../arm64-worker-matrix.md)
 
-**[v1.0.0-alpha](../releases/v1.0.0-alpha.md)** · 可測試區塊載入、調色盤擴充和儲存後的工作排程。所有實驗功能預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 可測試旨在縮短世界儲存期間伺服器停頓時間的實驗功能。所有實驗功能預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
 
 歷次測試結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -16,11 +16,11 @@ Purpur 負責世界、tick 迴圈與外掛。ArmoraMC 使用 Java 25 的 Foreign
 
 請使用新的測試世界。本版本適用於搭載 Java 25 的 Linux ARM64。 請使用同一版本的 ZIP 和 SHA256SUMS。在 GitHub 發布之前，請使用候選版本隨附的檔案。
 
-`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
+`ArmoraMC-v1.1.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

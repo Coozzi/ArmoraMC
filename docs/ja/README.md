@@ -8,7 +8,7 @@ Purpur がワールド、ティックループ、プラグインを処理しま�
 
 [リリース一覧](https://github.com/Coozzi/ArmoraMC/releases) · [インストール](INSTALL.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [ARM64 の結果](../arm64-worker-matrix.md)
 
-**[v1.0.0-alpha](../releases/v1.0.0-alpha.md)** · チャンクの読み込み、パレットの拡張、保存直後の処理分散を試せます。すべて初期設定では無効です。実機の ARM64 サーバーでのプレイ性能は未検証です。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · ワールド保存中のサーバー停止時間を短縮するための実験機能を試せます。すべて初期設定では無効です。実機の ARM64 サーバーでのプレイ性能は未検証です。
 
 過去の測定結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -16,11 +16,11 @@ Purpur がワールド、ティックループ、プラグインを処理しま�
 
 新しいテストワールドを使用してください。このリリースの対象は Java 25 を使用する Linux ARM64 です。 ZIP と SHA256SUMS は同じ配布版のものを使用してください。GitHub での公開前は、候補版と一緒に提供されたファイルを使用してください。
 
-`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
+`ArmoraMC-v1.1.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

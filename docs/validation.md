@@ -30,6 +30,10 @@ The [live flush window comparison](arm64-flush-window.md) evaluates patch `0043`
 
 The [first edit and live flush comparison](arm64-route-flush.md) covers six new ARM64 KVM trials and 768 pre-stop block checks. Patches 0041 and 0042 are opt-in and are absent from the original v1.0.0-alpha archive.
 
+## v1.1.0-alpha candidate
+
+The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. Its JAR passed startup, LuckPerms, a 30-minute default soak on Windows x64 and forced saves with a restart on a Galaxy A23. It has not run on ARM64 Linux. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
+
 ## v1.0.0-alpha release plan
 
 The [v1.0.0-alpha test package](releases/v1.0.0-alpha.md) is prepared locally. GitHub publication is separate. The [runtime manifest](../deployment/manifests/v1.0.0-alpha.json) pins its binaries.

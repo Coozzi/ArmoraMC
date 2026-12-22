@@ -8,7 +8,7 @@ Purpur handles the world, tick loop, and plugins. ArmoraMC uses Java 25's Foreig
 
 [Releases](https://github.com/Coozzi/ArmoraMC/releases) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/arm64-worker-matrix.md)
 
-**[v1.0.0-alpha](docs/releases/v1.0.0-alpha.md)** · This test build adds experiments for chunk loading, palette growth and scheduling after saves. All are off by default. Physical ARM64 gameplay performance remains unverified.
+**[v1.1.0-alpha](docs/releases/v1.1.0-alpha.md)** · This test build adds opt-in experiments aimed at shortening blocking world saves. All are off by default. Physical ARM64 server gameplay performance remains unverified.
 
 Previous results · [v0.3.0-alpha](docs/benchmark-v03.md) · [v0.2.0-alpha](docs/benchmark-v02.md)
 
@@ -16,11 +16,11 @@ Previous results · [v0.3.0-alpha](docs/benchmark-v03.md) · [v0.2.0-alpha](docs
 
 Use a new test world on Linux ARM64 with Java 25. No plugins are required. Use the ZIP and SHA256SUMS supplied together. If this version is not listed on GitHub yet, use only the matching files provided with the candidate.
 
-`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
+`ArmoraMC-v1.1.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```

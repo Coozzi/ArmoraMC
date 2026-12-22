@@ -12,11 +12,11 @@
 
 請使用同一版本的 ZIP 和 SHA256SUMS。在 GitHub 發布之前，請使用候選版本隨附的檔案。
 
-從[同一個發行版本](https://github.com/Coozzi/ArmoraMC/releases)下載 **ArmoraMC-v1.0.0-alpha-linux-arm64.zip** 和 **SHA256SUMS**。自動產生的原始碼封存檔不含可直接執行的 JAR。請在下載目錄執行以下指令。若驗證失敗，請停止操作。
+從[同一個發行版本](https://github.com/Coozzi/ArmoraMC/releases)下載 **ArmoraMC-v1.1.0-alpha-linux-arm64.zip** 和 **SHA256SUMS**。自動產生的原始碼封存檔不含可直接執行的 JAR。請在下載目錄執行以下指令。若驗證失敗，請停止操作。
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -version
 ```

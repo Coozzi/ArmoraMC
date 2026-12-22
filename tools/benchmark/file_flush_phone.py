@@ -133,8 +133,9 @@ def run(jar, cache, probe, name, props, log_path):
                 server.stop()
             finally:
                 adb('forward', '--remove', f'tcp:{PORT}', check=False)
-    with open(log_path, 'w', encoding='utf-8') as log:
-        log.write('\n'.join(server.all_lines) + '\n')
+                # Keep the server log of a failed run too.
+                with open(log_path, 'w', encoding='utf-8') as log:
+                    log.write('\n'.join(server.all_lines) + '\n')
     return result
 
 

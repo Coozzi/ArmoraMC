@@ -8,7 +8,7 @@ Purpur가 월드, 틱 루프, 플러그인을 처리합니다. ArmoraMC는 Java 
 
 [릴리스 목록](https://github.com/Coozzi/ArmoraMC/releases) · [설치 안내](INSTALL.md) · [보안](SECURITY.md) · [기여하기](CONTRIBUTING.md) · [ARM64 결과](../arm64-worker-matrix.md)
 
-**[v1.0.0-alpha](../releases/v1.0.0-alpha.md)** · 청크 로딩, 팔레트 확장, 저장 직후 작업 분산을 시험할 수 있습니다. 모두 기본적으로 꺼져 있습니다. 물리 ARM64 서버에서의 게임플레이 성능은 아직 검증되지 않았습니다.
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 월드 저장 중 서버가 멈추는 시간을 줄이기 위한 실험 기능을 시험할 수 있습니다. 모두 기본적으로 꺼져 있습니다. 물리 ARM64 서버에서의 게임플레이 성능은 아직 검증되지 않았습니다.
 
 이전 측정 결과 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -16,11 +16,11 @@ Purpur가 월드, 틱 루프, 플러그인을 처리합니다. ArmoraMC는 Java 
 
 새 테스트 월드를 사용하세요. 이 릴리스는 Java 25를 사용하는 Linux ARM64를 대상으로 합니다. Python 3은 선택 설치 프로그램 및 관리 도구를 사용할 때만 필요합니다. ZIP과 SHA256SUMS는 반드시 같은 배포본의 파일을 사용하세요. GitHub 공개 전에는 후보 빌드와 함께 제공된 파일을 사용하세요.
 
-`ArmoraMC-v1.0.0-alpha-linux-arm64.zip` · `SHA256SUMS`
+`ArmoraMC-v1.1.0-alpha-linux-arm64.zip` · `SHA256SUMS`
 
 ```sh
 sha256sum -c SHA256SUMS
-unzip ArmoraMC-v1.0.0-alpha-linux-arm64.zip -d armoramc
+unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
 java -Xms1G -Xmx2G -jar server.jar --nogui
 ```
