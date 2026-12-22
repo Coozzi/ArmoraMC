@@ -39,7 +39,7 @@ The content check compares the level stored in each player file with the player.
 - `savePlayers()`, `save-all flush` and `save-off` during a request
 - quitting and rejoining while requests keep arriving
 
-A build without fair ordering saved only 2 of 8 players under repeated requests and failed. The [queued chunk test](../integration-tests/spread-save.py) passed on both systems with a new step for requests every tick. The step failed before the fix. The 10,296 upstream unit tests ran without a failure before the queue fix was added.
+A build without fair ordering saved only 2 of 8 players under repeated requests and failed. The [queued chunk test](../integration-tests/spread-save.py) passed on both systems with a new step for requests every tick. The step failed before the fix. The 10,296 upstream unit tests ran on the final source with no failures and 22 skipped.
 
 Not tested: a hard kill with players waiting, statistics and advancement file contents, moving players, large worlds, and more than 20 players.
 
