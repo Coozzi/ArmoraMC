@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-22",
+  "files": {
+    "server.jar": "6104437f21156dc4d4005dbd919d656a4004bd7eec2f95001612e1064b9694d2",
+    "libmc_native.so": "6621863322384c980f7fd1e73ab09c4016af6d688fc6ada8e4005cfbd2e77026",
+    "mcserver.yml": "e553e3ef66bca3dec82751f1996137afd786946a5cacec899f31089866be766e"
+  },
+  "host": "Windows 11 x64, WSL2 kernel 6.18.58.1, loopback-only network namespace",
+  "emulator": "qemu-aarch64 10.2.1 user mode, CPU model neoverse-n1",
+  "userland": "Ubuntu base 24.04.5 arm64",
+  "java": "Temurin 25.0.5.1+2 aarch64",
+  "waitLimits": "Test waiting limits were eight to ten times the repository values. Nothing else in the tests was changed, apart from the trace fix noted below.",
+  "steps": [
+    {
+      "step": "prepare OFF fixture",
+      "result": "PASS",
+      "seconds": 67
+    },
+    {
+      "step": "Java FFM packing, scalar",
+      "result": "PASS",
+      "seconds": 10
+    },
+    {
+      "step": "Java FFM block counts, scalar",
+      "result": "PASS",
+      "seconds": 7
+    },
+    {
+      "step": "Java FFM palette growth, scalar",
+      "result": "PASS",
+      "seconds": 9
+    },
+    {
+      "step": "Java FFM packing, NEON",
+      "result": "PASS",
+      "seconds": 9
+    },
+    {
+      "step": "Java FFM block counts, NEON",
+      "result": "PASS",
+      "seconds": 8
+    },
+    {
+      "step": "Java FFM palette growth, NEON",
+      "result": "PASS",
+      "seconds": 8
+    },
+    {
+      "step": "start without plugins",
+      "result": "PASS",
+      "seconds": 270
+    },
+    {
+      "step": "LuckPerms three stages, OFF, first run",
+      "result": "FAIL",
+      "seconds": 449
+    },
+    {
+      "step": "prepare SHADOW fixture",
+      "result": "PASS",
+      "seconds": 61
+    },
+    {
+      "step": "missing required plugin",
+      "result": "PASS",
+      "seconds": 220
+    },
+    {
+      "step": "LuckPerms three stages, SHADOW NEON",
+      "result": "PASS",
+      "seconds": 831
+    },
+    {
+      "step": "LuckPerms three stages, OFF, fresh fixture, fixed test script",
+      "result": "PASS"
+    }
+  ],
+  "readout": {
+    "property": "-Darmoramc.nativeReadout=true",
+    "checksPerRun": 25412,
+    "passed": [
+      "OFF",
+      "SHADOW scalar",
+      "SHADOW NEON",
+      "NATIVE scalar",
+      "NATIVE NEON"
+    ],
+    "note": "An earlier attempt without the property failed the coverage assertion, because no native readout was called."
+  },
+  "shadowNative": {
+    "kernel": "neon",
+    "calls": 228,
+    "mismatch": 0,
+    "fallback": 0
+  },
+  "failure": "The first OFF run timed out reading the permission trace. The permission result was correct. Join-time command tree checks filled the 128-entry trace and pushed out the probe. The test now starts tracing after those checks stop.",
+  "testedArchiveSha256": "99aa6668a95ecea36cec50f856a2e191f02067d7a7a6d25cbfc32d8f083d7222",
+  "archiveNote": "The archive was repacked afterwards with this record. Its three runtime files are unchanged."
+}

@@ -69,6 +69,20 @@ def run(stage):
         if expected not in line:
             raise AssertionError((line, expected))
 
+    def start_trace():
+        # Joining sends the command tree. Its permission checks can fill the 128-entry trace and
+        # push the probe out on a slow host, so begin only once no checks are arriving.
+        for _ in range(30):
+            console('mcserver permission trace MCTest')
+            wait('Tracing MCTest')
+            time.sleep(1)
+            console('mcserver permission trace MCTest')
+            if 'No permission checks yet' in wait('No permission checks yet|result='):
+                return
+            console('mcserver permission trace stop')
+            wait('Permission trace stopped')
+        raise AssertionError('permission checks never settled')
+
     def lp(cmd):
         console('lp ' + cmd)
         wait(r'(?i)\[LP\].*(?:set|added|removed|already|inherits|unset|now has|created|permission|no longer|cleared|now inherits)', 12)
@@ -97,8 +111,7 @@ def run(stage):
             client = Client()
             wait('MCTest joined')
             if not baseline:
-                console('mcserver permission trace MCTest')
-                wait('Tracing MCTest')
+                start_trace()
         if stage == 0:
             if '--replay' not in sys.argv:
                 probe(False, 0)

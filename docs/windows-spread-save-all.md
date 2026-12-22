@@ -47,7 +47,9 @@ The first pair ran the build before a review. That review changed overlapping re
 
 - All eight runs restarted and matched their ledger: 900 blocks and 55 armor stands after 30 minutes, 450 and 25 after 15. None logged a failed save or an exception.
 - A normal stop saves every chunk again, so it cannot show that a spread save was complete. ON 2 was therefore killed 20 s after its last `save-all` without a stop. A separate [7-minute run](results/spread-save-all/profile.json) was killed the same way and matched 210 blocks and 11 stands.
-- `SpreadSaveAllChecks` covers the per-tick minimum, the shared budget and suspension during listeners, and runs in CI. The three review changes have no server test.
+- `SpreadSaveAllChecks` covers the per-tick minimum, the shared budget and suspension during listeners, and runs in CI.
+- The [queued save server test](../integration-tests/spread-save.py) edits 400 chunks on a flat world without players, using a 250 µs budget and a 20-tick limit. It passed on the v1.1.0-alpha JAR with the switch off and on. It covers the three review changes and `save-off`. A build with those three changes undone failed each matching step. Closing a world without saving then lost all 100 edits that a preceding `save-all` had accepted.
+- An edit that changes light marks its chunk as unsaved again about one tick later, with or without the switch. The test therefore swaps one opaque block for another.
 
 A profile of the 7-minute run placed most of the spread work in copying block sections. In the command tick, 9 of 14 samples were in the synchronous player save. That part is unchanged.
 
@@ -59,3 +61,9 @@ python tools/benchmark/release_soak.py SERVER.jar cache/mojang_26.3.jar SoakProb
 ```
 
 `--kill-after` replaces the normal stop with a kill. The output records host load per minute and server thread CPU time for each long tick.
+
+For the server test, compile `integration-tests/spread/SpreadProbe.java` against the server classpath, package it with its `plugin.yml`, and run
+
+```sh
+python integration-tests/spread-save.py SERVER.jar cache/mojang_26.3.jar SpreadProbe.jar --accept-eula
+```

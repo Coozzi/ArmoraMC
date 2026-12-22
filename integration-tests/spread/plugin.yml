@@ -1,0 +1,7 @@
+name: SpreadProbe
+version: '1.0'
+api-version: '26.3'
+main: org.mcserver.test.SpreadProbe
+commands:
+  spreadprobe:
+    description: Disposable loopback checks of queued save-all chunk passes
