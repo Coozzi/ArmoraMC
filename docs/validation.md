@@ -32,7 +32,7 @@ The [first edit and live flush comparison](arm64-route-flush.md) covers six new 
 
 ## v1.1.0-alpha candidate
 
-The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. Its JAR passed startup, LuckPerms, a 30-minute default soak on Windows x64 and forced saves with a restart on a Galaxy A23. The packaged JAR and NEON library also passed startup, LuckPerms and library checks on [emulated ARM64 Linux](results/v1.1.0-alpha/arm64-emulated.json). They have not run together on a real ARM64 Linux machine. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
+The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. Its JAR passed startup, LuckPerms, a 30-minute default soak on Windows x64 and forced saves with a restart on a Galaxy A23. The packaged JAR and NEON library also passed startup, LuckPerms and library checks on [emulated ARM64 Linux](results/v1.1.0-alpha/arm64-emulated.json). They then passed the same checks on an [ARM64 Linux KVM guest](results/v1.1.0-alpha/arm64-linux.json). Performance and long runs on ARM64 remain open. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
 
 ## v1.0.0-alpha release plan
 

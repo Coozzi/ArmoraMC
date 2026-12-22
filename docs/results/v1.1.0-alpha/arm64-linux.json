@@ -1,0 +1,108 @@
+{
+  "date": "2026-12-22",
+  "archiveSha256": "c2c64e0cb28cd9cd363dc65be9df27ecec4674ad6ed31cfaa03e54b623ba97cf",
+  "archiveNote": "The archive was repacked afterwards with this record. Its three runtime files are unchanged.",
+  "files": {
+    "server.jar": "6104437f21156dc4d4005dbd919d656a4004bd7eec2f95001612e1064b9694d2",
+    "libmc_native.so": "6621863322384c980f7fd1e73ab09c4016af6d688fc6ada8e4005cfbd2e77026",
+    "mcserver.yml": "e553e3ef66bca3dec82751f1996137afd786946a5cacec899f31089866be766e"
+  },
+  "host": "Ubuntu 24.04.5, kernel 7.0.0-1020-oracle, KVM guest with 4 Neoverse-N1 vCPUs and ext4, shared with other services",
+  "java": "OpenJDK 25.0.5.1",
+  "limits": "One CPU quota at idle priority, 3 GB memory, no swap, loopback-only network namespace",
+  "waitLimits": "Waiting limits in smoke, no-plugins and missing-plugin were four times the repository values.",
+  "steps": [
+    {
+      "step": "prep-off",
+      "exit": 0,
+      "seconds": 11
+    },
+    {
+      "step": "native-compile",
+      "exit": 0,
+      "seconds": 4
+    },
+    {
+      "step": "ffm-scalar",
+      "exit": 0,
+      "seconds": 1
+    },
+    {
+      "step": "count-scalar",
+      "exit": 0,
+      "seconds": 1
+    },
+    {
+      "step": "growth-scalar",
+      "exit": 0,
+      "seconds": 1
+    },
+    {
+      "step": "ffm-neon",
+      "exit": 0,
+      "seconds": 2
+    },
+    {
+      "step": "count-neon",
+      "exit": 0,
+      "seconds": 1
+    },
+    {
+      "step": "growth-neon",
+      "exit": 0,
+      "seconds": 1
+    },
+    {
+      "step": "readout-OFF",
+      "exit": 0,
+      "seconds": 2
+    },
+    {
+      "step": "readout-SHADOW",
+      "exit": 0,
+      "seconds": 3
+    },
+    {
+      "step": "readout-NATIVE",
+      "exit": 0,
+      "seconds": 2
+    },
+    {
+      "step": "no-plugins",
+      "exit": 0,
+      "seconds": 48
+    },
+    {
+      "step": "smoke-off",
+      "exit": 0,
+      "seconds": 153
+    },
+    {
+      "step": "prep-shadow",
+      "exit": 0,
+      "seconds": 11
+    },
+    {
+      "step": "missing-plugin",
+      "exit": 0,
+      "seconds": 46
+    },
+    {
+      "step": "smoke-shadow",
+      "exit": 0,
+      "seconds": 154
+    },
+    {
+      "step": "spread-save",
+      "exit": 1,
+      "seconds": 117
+    }
+  ],
+  "shadowNative": {
+    "kernel": "neon",
+    "calls": 232,
+    "mismatch": 0,
+    "fallback": 0
+  },
+  "spreadSaveNote": "All 34 spread-save steps passed. The exit code came from Mojang service lookups that the network namespace blocked, which the script then counted as problem lines."
+}
