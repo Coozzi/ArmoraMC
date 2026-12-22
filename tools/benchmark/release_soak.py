@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 
 try:
     import psutil
@@ -122,10 +122,20 @@ def host_load(samples):
     return out
 
 
+def rest(server):
+    """Read the log of an exited server to its end, so that errors during shutdown count too."""
+    try:
+        while (line := server.lines.get(timeout=10)) is not None:
+            server.all_lines.append(line)
+    except Empty:
+        pass  # an earlier read already took the end marker
+
+
 def finish(server, kill_after):
     """Stop the server normally, or kill it without a final save after the last periodic save had time to land."""
     if kill_after is None or server.proc.poll() is not None:
         server.stop()
+        rest(server)
         return
     deadline = time.monotonic() + kill_after
     while time.monotonic() < deadline:
@@ -133,6 +143,7 @@ def finish(server, kill_after):
         time.sleep(0.2)
     server.proc.kill()
     server.proc.wait()
+    rest(server)
 
 
 def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False, kill_after=None):
@@ -237,7 +248,7 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
             print('\n'.join(server.all_lines[-20:]), file=sys.stderr)
             raise
         finally:
-            server.stop()
+            finish(server, None)
         result['restartBadLines'] = bad_lines(server.all_lines)
         if keep:
             shutil.copytree(root / 'logs', keep / 'logs', dirs_exist_ok=True)

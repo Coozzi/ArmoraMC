@@ -48,7 +48,7 @@ ArmoraMC 的旧名称是 MCServer。在控制台运行 `armoramc native status` 
 | [原生 ABI](../native-abi.md) | 内存所有权、验证、基准测试 |
 | [兼容性](../compatibility.md) | LuckPerms、登录、权限、保存、重启 |
 | [运维与恢复](../recovery.md) | 诊断、版本锁定、回滚 |
-| [验证历史](../validation.md) | 首个 alpha 版本的测试结果和限制 |
+| [验证历史](../validation.md) | 各版本的测试结果和限制 |
 
 ## 上游项目与许可证
 

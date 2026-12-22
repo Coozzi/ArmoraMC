@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/benchmark'))
-from release_soak import PORT, bad_lines, launch, records  # noqa: E402
+from release_soak import PORT, bad_lines, finish, launch, records  # noqa: E402
 
 
 def run(jar, cache, probe, spread):
@@ -35,7 +35,7 @@ def run(jar, cache, probe, spread):
             print('\n'.join(server.all_lines[-40:]), file=sys.stderr)
             raise
         finally:
-            server.stop()
+            finish(server, None)
     steps = records(server.all_lines, 'SPREAD_STEP ')
     for line in server.all_lines:
         if 'SPREAD_LEFT ' in line or 'SPREAD_STATUS ' in line:
@@ -45,7 +45,9 @@ def run(jar, cache, probe, spread):
     problems = bad_lines(server.all_lines)
     for line in problems:
         print('  problem line:', line)
-    return done.rstrip().endswith('failures=0') and not problems
+    # The probe chooses its expectations from the switch it sees, so make sure it saw the requested one.
+    expected = f'enabled={str(spread).lower()} budgetNs=250000 maxTicks=20 failures=0'
+    return done.rstrip().endswith('SPREAD_DONE ' + expected) and not problems
 
 
 if __name__ == '__main__':

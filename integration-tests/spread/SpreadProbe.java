@@ -141,6 +141,8 @@ public final class SpreadProbe extends JavaPlugin implements Listener {
         edit();
         console("save-all");
         Bukkit.getScheduler().runTaskLater(this, () -> {
+            // The first queue must still be open, or the second request overlaps nothing.
+            expect("unsaved before the overlapping save-all", unsaved(this.world, SIDE), ON ? 1 : 0, ON ? ALL : 0);
             edit();
             console("save-all");
             List<Integer> left = new ArrayList<>();
@@ -202,7 +204,8 @@ public final class SpreadProbe extends JavaPlugin implements Listener {
         expect("edits kept by save-all", count(other, side, Material.GOLD_BLOCK), side * side, side * side);
         Bukkit.unloadWorld(other, false);
         getLogger().info("SPREAD_STATUS " + SpreadSaveAll.status());
-        getLogger().info("SPREAD_DONE failures=" + this.failures);
+        getLogger().info("SPREAD_DONE enabled=" + ON + " budgetNs=" + SpreadSaveAll.BUDGET_NS
+            + " maxTicks=" + SpreadSaveAll.MAX_TICKS + " failures=" + this.failures);
     }
 
     private static World flat() {

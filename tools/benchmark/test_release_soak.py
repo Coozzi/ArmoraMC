@@ -72,11 +72,15 @@ class ReleaseSoakTest(unittest.TestCase):
 
         server = Server()
         server.lines.put('[INFO]: Saved the game')
+        server.lines.put(None)
         rs.finish(server, 0)
         self.assertEqual((server.stopped, server.proc.calls), (False, ['kill', 'wait']))
         server = Server()
+        for line in ('[INFO]: Stopping server', '[ERROR]: Failed to save chunk', None):
+            server.lines.put(line)
         rs.finish(server, None)
         self.assertEqual((server.stopped, server.proc.calls), (True, []))
+        self.assertEqual(rs.bad_lines(server.all_lines), ['[ERROR]: Failed to save chunk'])
 
     def test_host_load_separates_the_server_from_other_programs(self):
         samples = [(0.0, 100.0, 10.0), (0.1, 100.0, 10.0), (10.1, 150.0, 30.0)]
