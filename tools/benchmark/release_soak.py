@@ -1,5 +1,5 @@
-"""Release soak: one moving loopback player, block and entity edits, periodic saves, a clean stop and a
-restart that compares the world with the probe's ledger. Only use disposable, trusted test inputs."""
+"""Release soak: one moving loopback player, block and entity edits, periodic saves, a clean stop (or a kill
+after the last periodic save) and a restart that compares the world with the probe's ledger. Only use disposable, trusted test inputs."""
 import argparse
 import json
 import math
@@ -104,7 +104,38 @@ def drain(server):
         server.all_lines.append(line)
 
 
-def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False):
+def load_sample(process):
+    """Wall time, busy CPU seconds of the whole host and CPU seconds of the server."""
+    host, own = psutil.cpu_times(), process.cpu_times()
+    # Windows already counts interrupt time in system, and Linux counts guest time in user.
+    return time.monotonic(), host.user + host.system + getattr(host, 'nice', 0), own.user + own.system
+
+
+def host_load(samples):
+    """Average cores used per interval: by the server, and by everything else on the host."""
+    out = []
+    for (t0, host0, own0), (t1, host1, own1) in zip(samples, samples[1:]):
+        if t1 - t0 < 1:
+            continue
+        own = (own1 - own0) / (t1 - t0)
+        out.append(dict(server=round(own, 2), other=round((host1 - host0) / (t1 - t0) - own, 2)))
+    return out
+
+
+def finish(server, kill_after):
+    """Stop the server normally, or kill it without a final save after the last periodic save had time to land."""
+    if kill_after is None or server.proc.poll() is not None:
+        server.stop()
+        return
+    deadline = time.monotonic() + kill_after
+    while time.monotonic() < deadline:
+        drain(server)
+        time.sleep(0.2)
+    server.proc.kill()
+    server.proc.wait()
+
+
+def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False, kill_after=None):
     if output.exists():
         raise FileExistsError(output)
     if any(not SAFE.match(p) for p in props):
@@ -123,6 +154,8 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
         with socket.socket() as check:
             check.bind(('127.0.0.1', PORT))
         result = dict(minutes=minutes, props=props, view=view, heap=heap)
+        if kill_after is not None:
+            result['killedAfterSeconds'] = kill_after
         server = launch(jar, root, props, heap)
         client = None
         rss = []
@@ -141,6 +174,7 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
             process = psutil.Process(server.proc.pid) if psutil else None
             io0 = process.io_counters() if process else None
             cpu0 = process.cpu_times() if process else None
+            load = [load_sample(process)] if process else []
             begin = time.monotonic()
             done = False
             for n, (x, z) in enumerate(spiral(seconds + 60)):
@@ -152,6 +186,7 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
                 client.send(13)
                 if n % 1200 == 0 and process:
                     rss.append(process.memory_info().rss)
+                    load.append(load_sample(process))
                 if n % 20 == 0:
                     drain(server)
                     if any('SOAK_DONE ' in line for line in server.all_lines[-50:]):
@@ -163,7 +198,7 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
                 io, cpu = process.io_counters(), process.cpu_times()
                 result.update(ioReadBytes=io.read_bytes - io0.read_bytes, ioWriteBytes=io.write_bytes - io0.write_bytes,
                               cpuSeconds=round(cpu.user + cpu.system - cpu0.user - cpu0.system, 2),
-                              rss=rss, peakRss=max(rss + [process.memory_info().rss]))
+                              hostLoad=host_load(load), rss=rss, peakRss=max(rss + [process.memory_info().rss]))
             result.update(chunksReceived=client.chunks, teleports=client.teleports)
             if spark:
                 server.command('spark profiler stop --save-to-file')
@@ -179,11 +214,13 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
                 if client:
                     client.close()
             finally:
-                server.stop()
+                finish(server, kill_after)
         first = server.all_lines
         result['minutesStats'] = records(first, 'SOAK_MINUTE ')
         result['stalls'] = records(first, 'SOAK_STALL ')
         result['soak'], = records(first, 'SOAK_DONE ')
+        result['saveAll'] = records(first, 'SOAK_SAVEALL ')
+        result['switchStatus'] = [line.split('SOAK_SPREAD ', 1)[1] for line in first if 'SOAK_SPREAD ' in line]
         result['savedGame'] = sum('Saved the game' in line for line in first)
         result['badLines'] = bad_lines(first)
         result['warnLines'] = warn_lines(first)
@@ -225,7 +262,8 @@ def summary(result):
                 laterMax=ms(max((m['max'] for m in later), default=0)), warnings=len(result.get('warnLines', [])),
                 peakHeapMiB=round(max(m['heapUsed'] for m in result['minutesStats']) / 2**20, 1),
                 peakRssMiB=round(result.get('peakRss', 0) / 2**20, 1), chunks=result['chunksReceived'],
-                verified=result['verified'])
+                verified=result['verified'],
+                saveAllMaxMs=ms(max((w['max'] for w in result.get('saveAll', [])), default=0)))
 
 
 if __name__ == '__main__':
@@ -238,6 +276,8 @@ if __name__ == '__main__':
     parser.add_argument('--heap', default='4G')
     parser.add_argument('--keep', type=Path, help='copy the server logs and spark reports here')
     parser.add_argument('--spark', action='store_true', help='profile ticks over 100 ms with the bundled spark')
+    parser.add_argument('--kill-after', type=float,
+                        help='after the final save-all, wait this many seconds and kill the server instead of stopping it')
     parser.add_argument('--accept-eula', required=True, action='store_true',
                         help='Only if you agree to the Minecraft EULA')
     args = vars(parser.parse_args())
@@ -245,4 +285,6 @@ if __name__ == '__main__':
     args['props'] = args.pop('prop')
     if not math.isfinite(args['minutes']) or args['minutes'] <= 0:
         raise SystemExit('minutes must be positive')
+    if args['kill_after'] is not None and not (math.isfinite(args['kill_after']) and args['kill_after'] >= 0):
+        raise SystemExit('kill-after must be a non-negative number of seconds')
     run(**args)

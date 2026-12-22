@@ -47,6 +47,41 @@ class ReleaseSoakTest(unittest.TestCase):
         for prop in ('-Xmx1G', '-Darmoramc.x=a b', '-javaagent:x.jar', '-Dfoo.bar=1'):
             self.assertFalse(rs.SAFE.match(prop))
 
+    def test_finish_kills_without_stop_only_when_asked(self):
+        from queue import Queue
+
+        class Proc:
+            def __init__(self):
+                self.calls = []
+
+            def poll(self):
+                return None
+
+            def kill(self):
+                self.calls.append('kill')
+
+            def wait(self):
+                self.calls.append('wait')
+
+        class Server:
+            def __init__(self):
+                self.proc, self.lines, self.all_lines, self.stopped = Proc(), Queue(), [], False
+
+            def stop(self):
+                self.stopped = True
+
+        server = Server()
+        server.lines.put('[INFO]: Saved the game')
+        rs.finish(server, 0)
+        self.assertEqual((server.stopped, server.proc.calls), (False, ['kill', 'wait']))
+        server = Server()
+        rs.finish(server, None)
+        self.assertEqual((server.stopped, server.proc.calls), (True, []))
+
+    def test_host_load_separates_the_server_from_other_programs(self):
+        samples = [(0.0, 100.0, 10.0), (0.1, 100.0, 10.0), (10.1, 150.0, 30.0)]
+        self.assertEqual(rs.host_load(samples), [dict(server=2.0, other=3.0)])
+
     def test_summary(self):
         ms = 10 ** 6
         result = dict(soak=dict(ticks=3600, p50=2 * ms, p99=20 * ms, max=900 * ms, over50=3),

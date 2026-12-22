@@ -61,17 +61,32 @@ public final class SoakProbe extends JavaPlugin implements Listener {
         return total;
     }
 
+    private static final int SAVE_WINDOW = 200;
+    private int saveWindow, saveOver50;
+    private long saveMax, saveSum, threadCpu;
+
     @EventHandler public void tick(ServerTickEndEvent event) {
         long gc = gcMillis();
+        // Server thread CPU since the previous tick ended. Far less than the tick's length means it waited.
+        long cpu = ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
         if (active) {
             long ns = Math.round(event.getTickDuration() * 1e6);
             minute.add(ns);
             tickNumber++;
             // Attribute long ticks: collector time that elapsed since the previous tick ended.
             if (ns > 50_000_000L) getLogger().info("SOAK_STALL {\"tick\":" + tickNumber + ",\"ns\":" + ns
-                + ",\"gcMs\":" + (gc - gcMillis) + "}");
+                + ",\"gcMs\":" + (gc - gcMillis) + ",\"cpuNs\":" + (cpu - threadCpu) + "}");
+            if (saveWindow > 0) {
+                // The tick that ran save-all and the following ones, which carry any spread snapshots.
+                saveMax = Math.max(saveMax, ns);
+                saveSum += ns;
+                if (ns > 50_000_000L) saveOver50++;
+                if (--saveWindow == 0) getLogger().info("SOAK_SAVEALL {\"tick\":" + tickNumber + ",\"window\":"
+                    + SAVE_WINDOW + ",\"max\":" + saveMax + ",\"sum\":" + saveSum + ",\"over50\":" + saveOver50 + "}");
+            }
         }
         gcMillis = gc;
+        threadCpu = cpu;
     }
 
     private Path ledger() {
@@ -143,8 +158,13 @@ public final class SoakProbe extends JavaPlugin implements Listener {
                         }
                     }
                 }
-                if (tick % 3600 == 0 && !Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all"))
-                    throw new IllegalStateException("Periodic save failed");
+                if (tick % 3600 == 0) {
+                    saveWindow = SAVE_WINDOW;
+                    saveMax = saveSum = 0L;
+                    saveOver50 = 0;
+                    if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "save-all"))
+                        throw new IllegalStateException("Periodic save failed");
+                }
                 if (tick % 1200 == 0 || tick == length) {
                     long[] sorted = minute.stream().mapToLong(Long::longValue).sorted().toArray();
                     all.addAll(minute);
@@ -166,6 +186,7 @@ public final class SoakProbe extends JavaPlugin implements Listener {
                     active = false;
                     cancel();
                     writeLedger();
+                    logSwitchStatus();
                     long[] sorted = all.stream().mapToLong(Long::longValue).sorted().toArray();
                     getLogger().info("SOAK_DONE {\"ticks\":" + sorted.length + ",\"p50\":" + pct(sorted, 50)
                         + ",\"p99\":" + pct(sorted, 99) + ",\"max\":" + sorted[sorted.length - 1]
@@ -174,6 +195,16 @@ public final class SoakProbe extends JavaPlugin implements Listener {
                 }
             }
         }.runTaskTimer(this, 1, 1);
+    }
+
+    /** Logs the counters of opt-in server switches this soak can exercise, when the server has them. */
+    private void logSwitchStatus() {
+        try {
+            Object status = Class.forName("org.mcserver.acceleration.SpreadSaveAll").getMethod("status").invoke(null);
+            getLogger().info("SOAK_SPREAD " + status);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Not an ArmoraMC server, or one without the switch.
+        }
     }
 
     private static long pct(long[] sorted, int p) {

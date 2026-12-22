@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [spread `save-all` comparison](windows-spread-save-all.md) covers patch 0052 in eight Windows x64 soaks. With `spreadSaveAll` the median tick running `save-all` fell from 240 ms to 61 ms, but the worst tick in the following 200 stayed near one second. Tick p99 and CPU were worse in three of four pairings. One of those coincided with load from other programs, and the other two are unexplained. All restarts matched their ledger, including two after a kill without a final save. The switch stays off.
+
 The [Windows x64 release soak](windows-release-soak.md) ran ArmoraMC with every switch unset against Purpur 2662 in two paired 30-minute runs with a moving player over fresh terrain. All four runs restarted cleanly and matched a ledger of 900 block positions and 55 armor stands. No failed save or exception was logged. Tick p50 and p99, `save-all` stalls and CPU time varied more between rounds than between servers. Periodic `save-all` caused the longest ticks, 89 to 971 ms, in both servers.
 
 The [Android ARM64 idle chunk ticket comparison](android-idle-tickets.md) covers patch 0051 across six Galaxy A23 JVMs and 120 measured forced saves. `idleChunkTickets` cut world files per save from 10 to 7 and data preparation CPU from 8.53 ms to 6.50 ms. Process writes fell 16% and pooled tick p99 fell 12.0%, but the median command did not improve (58.15 ms against 55.33 ms). Every stored forced ticket list, two restarts and the LuckPerms smoke test passed. The chunk loop got no code change: its cost is mostly the required snapshots of light-changed chunks. The switch stays off.

@@ -1,0 +1,124 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Tue, 22 Dec 2026 06:00:00 +0900
+Subject: [PATCH] Spread non-flush save-all chunk snapshots over ticks behind a switch
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -197,6 +197,10 @@
+
+     public void close(final boolean save, final boolean halt) {
+         TickThread.ensureTickThread("Closing world off-main");
++        if (!save) {
++            // A queued save-all was requested before this close, so complete it as the command would have.
++            this.armora$drainSaveAll(true);
++        }
+         if (halt) {
+             LOGGER.info("Waiting 60s for chunk system to halt for world '" + WorldUtil.getWorldName(this.world) + "'");
+             if (!this.taskScheduler.halt(true, TimeUnit.SECONDS.toNanos(60L))) {
+@@ -326,8 +330,65 @@
+         }
+     }
+
++    // Holders of a queued non-flush full save, server thread only. Null when none is pending.
++    private java.util.ArrayDeque<NewChunkHolder> armora$spreadQueue;
++    private int armora$spreadTicksLeft;
++
++    private void armora$queueSaveAll() {
++        final List<NewChunkHolder> holders = this.getChunkHolders();
++        // The new list holds every loaded holder of an earlier request too, so it replaces that queue.
++        this.armora$spreadTicksLeft = org.mcserver.acceleration.SpreadSaveAll.MAX_TICKS;
++        this.armora$spreadQueue = new java.util.ArrayDeque<>(holders);
++        org.mcserver.acceleration.SpreadSaveAll.queued(holders.size());
++    }
++
++    /** Snapshots part of a queued non-flush full save. Called by the server thread every chunk tick. */
++    public void armora$drainSaveAll() {
++        this.armora$drainSaveAll(false);
++    }
++
++    private void armora$drainSaveAll(final boolean finish) {
++        final java.util.ArrayDeque<NewChunkHolder> queue = this.armora$spreadQueue;
++        if (queue == null) {
++            return;
++        }
++        // Saving was turned off after the request: finish it now, as the command would have.
++        final boolean all = finish || this.world.noSave();
++        final int ticksLeft = this.armora$spreadTicksLeft--;
++        final int minimum = all ? queue.size() : org.mcserver.acceleration.SpreadSaveAll.minimum(queue.size(), ticksLeft);
++        final long tick = net.minecraft.server.MinecraftServer.currentTick;
++        final long allowance = org.mcserver.acceleration.SpreadSaveAll.allowance(tick);
++        final long start = System.nanoTime();
++        int done = 0;
++        while (!queue.isEmpty() && (done < minimum || System.nanoTime() - start < allowance)) {
++            final NewChunkHolder holder = queue.poll();
++            ++done;
++            // A holder that unloaded meanwhile was saved by its unload.
++            if (this.getChunkHolder(holder.chunkX, holder.chunkZ) != holder) {
++                continue;
++            }
++            try {
++                holder.armora$save(false, false);
++            } catch (final Throwable thr) {
++                LOGGER.error("Failed to save chunk (" + holder.chunkX + "," + holder.chunkZ + ") in world '" + WorldUtil.getWorldName(this.world) + "'", thr);
++            }
++        }
++        if (queue.isEmpty() && this.armora$spreadQueue == queue) {
++            this.armora$spreadQueue = null;
++        }
++        org.mcserver.acceleration.SpreadSaveAll.spent(tick, System.nanoTime() - start, done, all);
++    }
++
+     public void saveAllChunks(final boolean flush, final boolean shutdown, final boolean logProgress,
+                               final boolean emergency) {
++        if (!flush && !shutdown && !emergency && org.mcserver.acceleration.SpreadSaveAll.requested()) {
++            this.armora$queueSaveAll();
++            return;
++        }
++        if (!emergency) {
++            // This pass saves every holder now.
++            this.armora$spreadQueue = null;
++        }
+         final List<NewChunkHolder> holders = this.getChunkHolders();
+
+         if (logProgress) {
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -976,7 +976,7 @@
+
+     public boolean saveEverything(final boolean silent, final boolean flush, final boolean force) {
+         final long outerStart = org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+-        try (var files = FileFlush.open(flush, force)) {
++        try (var files = FileFlush.open(flush, force); var spread = org.mcserver.acceleration.SpreadSaveAll.open(flush)) {
+             this.isSaving = true;
+             final boolean result;
+             if (org.mcserver.acceleration.WorldFlush.CHUNKS_FIRST && flush && force) {
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -403,6 +403,7 @@
+         profiler.push("poi");
+         this.poiManager.tick(haveTime);
+         profiler.popPush("chunk_unload");
++        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().chunkHolderManager.armora$drainSaveAll(); // ArmoraMC - spread save-all
+         if (!this.level.noSave()) {
+             this.processUnloads(haveTime);
+         }
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1593,7 +1593,10 @@
+     public void armora$saveData(final @Nullable ProgressListener progressListener, final boolean flush,
+                                 final org.mcserver.acceleration.@Nullable WorldFlush batch) {
+         final long eventStart = batch != null && org.mcserver.acceleration.WorldFlush.TRACK ? System.nanoTime() : 0L;
+-        new org.bukkit.event.world.WorldSaveEvent(this.getWorld()).callEvent(); // CraftBukkit
++        // Listeners that call World.save() still save every chunk at once.
++        try (var listeners = org.mcserver.acceleration.SpreadSaveAll.pause()) {
++            new org.bukkit.event.world.WorldSaveEvent(this.getWorld()).callEvent(); // CraftBukkit
++        }
+         if (batch != null) batch.eventDone(eventStart);
+         if (progressListener != null) {
+             progressListener.progressStartNoAbort(Component.translatable("menu.savingLevel"));
