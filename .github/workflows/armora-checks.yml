@@ -106,6 +106,10 @@ jobs:
           done
           java -Darmoramc.spreadSaveAll=true -Darmoramc.spreadSaveAllMicros=1 -Darmoramc.spreadSaveAllTicks=99999 \
             -cp .armora-world-classes org.mcserver.acceleration.SpreadSaveAllChecks
+          javac -d .armora-world-classes \
+            purpur-server/src/main/java/org/mcserver/diagnostics/PermissionTrace.java \
+            integration-tests/native/PermissionTraceChecks.java
+          java -cp .armora-world-classes org.mcserver.diagnostics.PermissionTraceChecks
 
       - name: Check live flush eligibility and drain counters
         run: |

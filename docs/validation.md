@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The opt-in `permission trace` now keeps the latest check of each permission node and result, with a count, instead of the last 128 checks. A player's command tree checks about 100 nodes at once, which could push out the entry an operator was looking for. This was found while testing v1.1.0-alpha on emulated ARM64 and is not in that JAR. The standalone checks, 10,296 upstream unit tests and the three-stage LuckPerms test passed on Windows x64.
+
 The [spread `save-all` comparison](windows-spread-save-all.md) covers patch 0052 in eight Windows x64 soaks. With `spreadSaveAll` the median tick running `save-all` fell from 240 ms to 61 ms, but the worst tick in the following 200 stayed near one second. Tick p99 and CPU were worse in three of four pairings. One of those coincided with load from other programs, and the other two are unexplained. All restarts matched their ledger, including two after a kill without a final save. The switch stays off.
 
 The [Windows x64 release soak](windows-release-soak.md) ran ArmoraMC with every switch unset against Purpur 2662 in two paired 30-minute runs with a moving player over fresh terrain. All four runs restarted cleanly and matched a ledger of 900 block positions and 55 armor stands. No failed save or exception was logged. Tick p50 and p99, `save-all` stalls and CPU time varied more between rounds than between servers. Periodic `save-all` caused the longest ticks, 89 to 971 ms, in both servers.

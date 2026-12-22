@@ -45,7 +45,7 @@ python3 tools/mcserver --instance /srv/mcserver/releases/active version verify
 |---|---|
 | Immediately after startup | For the first 5 minutes, check server logs, required plugins, world access, mode, and memory use. |
 | First hour | Use spark to measure TPS, MSPT, GC, and save delays. Return to the Java baseline if values stay above 50ms or save delays increase. |
-| Permissions issue | In the interactive local console, run `mcserver permission trace <player-name>`, reproduce the issue, then run the same command to inspect the latest 128 entries. Stop with `mcserver permission trace stop`. |
+| Permissions issue | In the interactive local console, run `mcserver permission trace <player-name>`, reproduce the issue, then run the same command to see the latest check of each permission node and result, with a count (up to 512). Stop with `mcserver permission trace stop`. |
 | Acceleration diagnostics | Run `mcserver native status` in the console. Check eligible, calls, nativeNs, fallback, mismatch, bufferBytes, and tick metrics. |
 | Mismatch | Confirm that the record shows an immediate return to Java. Disable that native combination until it is revalidated. |
 | Abnormal JVM exit | Check the systemd restart and `state/force-java`. After resolving the cause and validating the backup, have an administrator clear the flag while the server is stopped. |
