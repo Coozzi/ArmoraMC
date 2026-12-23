@@ -41,7 +41,9 @@ The content check compares the level stored in each player file with the player.
 
 A build without fair ordering saved only 2 of 8 players under repeated requests and failed. The [queued chunk test](../integration-tests/spread-save.py) passed on both systems with a new step for requests every tick. The step failed before the fix. The 10,296 upstream unit tests ran on the final source with no failures and 22 skipped.
 
-Not tested: a hard kill with players waiting, statistics and advancement file contents, moving players, large worlds, and more than 20 players.
+A [kill test](../integration-tests/kill-player-saves.py) on Windows x64 ended the server process while a request was running, once after 2 of 20 players and once after 8. Every player had a level of their own, so mixed-up files would be found. All player files were complete. The restarted server loaded every player with the level of the file, so waiting players came back with their previous save. It ran on a later build with patches 0054 and 0055.
+
+Not tested: a power failure, statistics and advancement file contents, moving players, large worlds, and more than 20 players.
 
 ## Reproduction
 
@@ -51,4 +53,5 @@ Compile `integration-tests/players/PlayerSaveProbe.java` against the server clas
 python tools/benchmark/player_saves.py SERVER.jar cache/mojang_26.3.jar PlayerSaveProbe.jar out.json --players 20 \
   --modes off,players,players,off --rounds 10 --accept-eula
 python tools/benchmark/player_saves.py SERVER.jar cache/mojang_26.3.jar PlayerSaveProbe.jar none.json --check --players 1,8 --accept-eula
+python integration-tests/kill-player-saves.py SERVER.jar cache/mojang_26.3.jar --delay 0.4 --accept-eula
 ```
