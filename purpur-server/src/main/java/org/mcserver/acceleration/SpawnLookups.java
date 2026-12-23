@@ -30,7 +30,9 @@ public final class SpawnLookups {
     public static final int STRUCTURES = 3;
     /** The whole check of a position: the same result, and the same random numbers used. */
     public static final int CHECKS = 4;
-    private static final int DIFFERENCES = 5;
+    /** The attempts that {@link EmptySpawns} skips: their mob list is empty. */
+    public static final int SKIPPED = 5;
+    private static final int DIFFERENCES = 6;
     private static final AtomicLongArray COUNTS = new AtomicLongArray(DIFFERENCES + 1);
 
     private SpawnLookups() {}
@@ -51,6 +53,7 @@ public final class SpawnLookups {
     /** Test only. */
     public static String status() {
         return "start=" + COUNTS.get(START) + " drawn=" + COUNTS.get(DRAWN) + " costs=" + COUNTS.get(COSTS)
-            + " structures=" + COUNTS.get(STRUCTURES) + " checks=" + COUNTS.get(CHECKS) + " differences=" + COUNTS.get(DIFFERENCES);
+            + " structures=" + COUNTS.get(STRUCTURES) + " checks=" + COUNTS.get(CHECKS)
+            + " skipped=" + COUNTS.get(SKIPPED) + " differences=" + COUNTS.get(DIFFERENCES);
     }
 }

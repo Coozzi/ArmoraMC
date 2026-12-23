@@ -1,6 +1,6 @@
 # Ordinary play on ARM64, compared with Purpur
 
-2026-12-24 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0056 · Purpur 2662
+2026-12-24 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0057 · Purpur 2662
 
 **On the ARM64 guest, ArmoraMC with its start command had 60% fewer ticks over 50 ms than Purpur with default JVM options. When Purpur used the same options, the difference was 36%.** An earlier series with other equal options gave 22%. Every server stayed at 20 TPS. On the phone the build alone was slightly slower than Purpur.
 
@@ -55,6 +55,23 @@ This series came after the tables above and measured patch 0056 alone, with the 
 
 It passed every limit fixed before the runs, so it is on by default. One value outside the limits got worse: the longest time from one tick to the next rose by a median of 8 ms. The measured build had the patch behind a switch that was off by default. See the [results file](results/gameplay/arm64-packet-wakeups.json).
 
+### No spawn attempts for absent mobs
+
+Four more rounds measured patch 0057 alone, with patch 0056 on both sides and the same load.
+
+| Median of the runs | All attempts | Without empty attempts | Median of the paired differences |
+|---|---:|---:|---|
+| Mean tick | 24.5 ms | 23.9 ms | −0.6 ms, lower in 8 of 8 pairs |
+| Tick p99 | 49.8 ms | 47.4 ms | −2.5 ms, lower in 6 of 8 |
+| Ticks over 50 ms, all runs | 276 of 28,800 | 241 | −13%, lower in 6 of 8 |
+| Longest tick | 94 ms | 99 ms | +6 ms, at worst +22 ms |
+| Mean time to an answer | 56.9 ms | 56.7 ms | −0.6 ms, lower in 5 of 8 |
+| CPU of the whole process per tick | 85.2 ms | 84.1 ms | −1.0 ms, lower in 8 of 8 |
+
+The number of monsters and entities did not change. It passed the limits fixed before the runs, the one for the mean tick (−0.5 ms) only narrowly, so it is on by default. The measured build had both patches behind switches that were off by default.
+
+One run without the patch logged `Accessing poi chunk off-main` while the server stopped, after the measured time. A worker was still generating a tree with a bee nest, and a stopped server runs such tasks on the calling thread. That code comes from upstream and is unchanged. The run is part of the table. See the [results file](results/gameplay/arm64-empty-spawns.json).
+
 ### Earlier series
 
 | Comparison, six rounds each | Mean tick | Tick p99 | Ticks over 50 ms | Results |
@@ -98,6 +115,8 @@ ArmoraMC alone had a 3.6 ms higher p99 and 6% more slow ticks. It was lower in o
 
 **Patch 0056, network wake-ups.** During a tick the server queues packets and flushes each connection once at the end. Each queued packet used to wake the network thread, which costs the server thread a system call whenever that thread sleeps. Now only the flush, every 32nd packet of a connection and every chunk wake it. The order of packets stays the same. The switch `-Darmoramc.disableBatchedWakeups=true` restores a wake-up for every packet. The patch also copies the buffers that plugins pass to `sendMap`, `sendPluginMessage` and `openBook`, because the network thread may now read them a little later.
 
+**Patch 0057, empty spawn attempts.** Every tick the server tries each kind of mob in every chunk near a player, also kinds that no biome or structure there has, such as axolotls outside lush caves. Each chunk now remembers which kinds its own biomes and structures and those up to two chunks away can have, and the server skips the others. Monsters are never skipped. Later random numbers differ, so single spawns differ from a run without the patch. If a plugin writes biomes directly into the sections of a chunk, new kinds can start to spawn up to 512 ticks (26 seconds) later. The switch `-Darmoramc.disableEmptySpawnSkipping=true` brings all attempts back.
+
 **Start command.** The guides now use these options:
 
 ```sh
@@ -129,6 +148,7 @@ The runs with helper threads are in the results file for the small heap. The raw
 - **Listeners.** A listener added while the server runs sees and cancels every natural spawn attempt.
 - **Block effects.** A [check](../integration-tests/native/BlockEffectChecks.java) compares 200,000 random sequences with a copy of the original steps. Effects and their order were equal, also after an effect that throws an exception.
 - **Network wake-ups.** A [check](../integration-tests/native/PacketWakeupChecks.java) sends 30,346 packets of five connections to a real Netty loop. The order was the same with and without the patch, and wake-ups fell from 30,646 to 1,405. Three builds with one deliberate fault each failed it. The check covers neither the epoll transport nor the whole server.
+- **Empty spawn attempts.** The same test server tries every skipped kind of mob anyway. About 2.45 million skipped attempts at seven places all had an empty list of mobs. After a plugin had written biomes directly, 73 chunks were wrong at first and none after the next reading. Seven builds with one deliberate fault each failed.
 - **Unit tests.** 10,296 tests ran with no failures and 22 skipped.
 - **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 210 ms.
 - **LuckPerms and startup.** The three-stage test passed with native mode OFF and SHADOW, and so did both startup checks. All passed again with `MaxTenuringThreshold=1` and compact headers on Windows x64.
@@ -141,7 +161,7 @@ The runs with helper threads are in the results file for the small heap. The raw
 
 ## Reproduction
 
-Compile `integration-tests/gameplay/GameplayProbe.java` and `integration-tests/spawning/SpawnProbe.java` against the Paper API and package each with its `plugin.yml`. Use Linux, where the report also contains CPU waits.
+Compile `integration-tests/gameplay/GameplayProbe.java` against the Paper API and `integration-tests/spawning/SpawnProbe.java` against the unpacked server JAR and its libraries. Package each with its `plugin.yml`. Use Linux, where the report also contains CPU waits.
 
 ```sh
 python3 tools/benchmark/gameplay.py cache/mojang_26.3.jar GameplayProbe.jar round1.json --heap 2G --warmup 90 --seconds 180 \
