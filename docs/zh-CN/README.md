@@ -8,7 +8,7 @@ Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 For
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此测试版本减少了每次尝试自然生成生物时的工作量，新的启动命令则缩短了内存清理时间。两者同时使用时，[脚本模拟的日常游玩](../gameplay.md)中的长 tick 减少了。此外还包含旨在缩短世界保存期间服务器停顿时间的实验功能，默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此测试版本减少了生成生物和发送数据包时的工作量，新的启动命令则缩短了内存清理时间。这些改动减少了[脚本模拟的日常游玩](../gameplay.md)中的长 tick。此外还包含旨在加快生物寻路、缩短世界保存期间服务器停顿时间的实验功能，默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
 
 以往测试结果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 

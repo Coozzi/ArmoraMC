@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 
 import compare
-from release_soak import PORT, ROOT, Client, bad_lines, drain, finish, launch, properties, records, rest
+from release_soak import PORT, ROOT, SAFE, Client, bad_lines, drain, finish, launch, properties, records, rest
 from client import offline_id
 
 HALF, LANE, FLOOR = 28, 9, 110  # must match GameplayProbe
@@ -25,7 +25,6 @@ WALK, FLY = 0.2, 0.4  # blocks per client tick
 DIRECTIONS = [(1, 0), (0, 1), (-1, 0), (0, -1)]
 ASKS = 30  # questions per second from all clients together
 TOTAL = 'whole process'
-JVM = re.compile(r'^-(XX:[+-]?[A-Za-z0-9]+(=[A-Za-z0-9]+)?|D(armoramc|Paper)\.[A-Za-z]+=[A-Za-z0-9]+)$')
 
 
 def resident(i, n):
@@ -229,7 +228,7 @@ if __name__ == '__main__':
     for spec in args.server:
         name, command = spec.split('=', 1)
         jar, *flags = command.split(',')
-        if any(not JVM.match(f) for f in flags):
+        if any(not SAFE.match(f) for f in flags):
             raise SystemExit('unexpected JVM flag')
         servers.append((name, Path(jar), flags))
     report = dict(settings={k: getattr(args, k) for k in ('residents', 'explorers', 'warmup', 'seconds', 'view', 'heap')},

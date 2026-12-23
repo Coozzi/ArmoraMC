@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'integration-tests'))
 from client import Client
 
-SAFE = re.compile(r'^-D(armoramc|Paper)\.[A-Za-z]+=[A-Za-z0-9]+$')
+SAFE = re.compile(r'^-(XX:[+-]?[A-Za-z0-9]+(=[A-Za-z0-9]+)?|D(armoramc|Paper)\.[A-Za-z]+=[A-Za-z0-9]+)$')
 # Lines that mean the server lost data or broke a subsystem. These fail the soak.
 BAD = re.compile(r'Failed to save|Exception|\bERROR\]|Could not save|Couldn\'t save|Chunk file at .* is in the wrong '
                  r'location|corrupt', re.I)
@@ -168,7 +168,7 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
     if output.exists():
         raise FileExistsError(output)
     if any(not SAFE.match(p) for p in props):
-        raise ValueError('unexpected JVM property')
+        raise ValueError('unexpected JVM option')
     seconds = int(minutes * 60)
     with workspace(keep) as root:
         for folder in ('plugins', 'cache'):
@@ -297,7 +297,7 @@ if __name__ == '__main__':
     for arg in ('jar', 'cache', 'probe', 'output'):
         parser.add_argument(arg, type=Path)
     parser.add_argument('--minutes', type=float, default=30)
-    parser.add_argument('--prop', action='append', default=[], help='-Darmoramc.x=true style switches')
+    parser.add_argument('--prop', action='append', default=[], help='-Darmoramc.x=true or -XX options. JDK_JAVA_OPTIONS is ignored')
     parser.add_argument('--view', type=int, default=8)
     parser.add_argument('--heap', default='4G')
     parser.add_argument('--keep', type=Path, help='copy the server logs and spark reports here')

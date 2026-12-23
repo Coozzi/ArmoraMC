@@ -4,7 +4,7 @@
 
 **On the ARM64 guest, ArmoraMC with its start command had 60% fewer ticks over 50 ms than Purpur with default JVM options. When Purpur used the same options, the difference was 36%.** An earlier series with other equal options gave 22%. Every server stayed at 20 TPS. On the phone the build alone was slightly slower than Purpur.
 
-The measured JAR is a local build with the SHA-256 `b63d43eedbd0f1c7b9c2ecf55f9cee7c3001d18faa91ec637a500ae84e70b6a6`. The v1.1.0-alpha JAR `4aef4c28b44697545602dd91884eb37c933d3f094a5d0e846148546a1b75b5cf` was built from the committed sources. After unpacking, only the version entry in its manifest differs from the measured build.
+The measured JAR is a local build with the SHA-256 `b63d43eedbd0f1c7b9c2ecf55f9cee7c3001d18faa91ec637a500ae84e70b6a6`. It contains patches 0054 and 0055. The newer patches were measured later, each against the build before it. The v1.1.0-alpha JAR `95d3feb9b3351de7cbcd32ac9d5087afa9e7091f12a021634566f142a796160c` contains all of them. This JAR as a whole was not compared with Purpur again.
 
 ## The load
 
@@ -180,7 +180,7 @@ The runs with helper threads are in the results file for the small heap. The raw
 - **Empty spawn attempts.** The same test server tries every skipped kind of mob anyway. About 2.45 million skipped attempts at seven places all had an empty list of mobs. After a plugin had written biomes directly, 73 chunks were wrong at first and none after the next reading. Seven builds with one deliberate fault each failed.
 - **Path and site searches.** A [test server](../integration-tests/villager-search.py) searches 4,000 paths twice in the same tick, with the original code and with the patch, for 12 kinds of mobs among 53 kinds of blocks. Blocks change between the searches, some paths touch the world border, and about a fifth of them run at the bottom of the world. Paths and all 2.4 million positions they looked at were equal. So were 8,000 site searches, the chunks they load, and 26 million single answers while villagers lived on their own. Without the switches nothing is shortened. Twenty-five builds with one deliberate fault each failed the test. For some faults the test had to be extended first.
 - **Unit tests.** 10,296 tests ran with no failures and 22 skipped.
-- **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 210 ms.
+- **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 193 ms.
 - **LuckPerms and startup.** The three-stage test passed with native mode OFF and SHADOW, and so did both startup checks. All passed again with `MaxTenuringThreshold=1` and compact headers on Windows x64.
 
 ## Limits

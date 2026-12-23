@@ -1,9 +1,9 @@
 {
   "version": "v1.1.0-alpha",
   "platform": "linux-arm64",
-  "runtimeCommit": "4743ba91ccffa8de9a9bd4ba4294243880c39899",
+  "runtimeCommit": "4da8cd0df1eda5ce6a1346770b30668bf4a7fce5",
   "files": {
-    "server.jar": "4aef4c28b44697545602dd91884eb37c933d3f094a5d0e846148546a1b75b5cf",
+    "server.jar": "95d3feb9b3351de7cbcd32ac9d5087afa9e7091f12a021634566f142a796160c",
     "libmc_native.so": "6621863322384c980f7fd1e73ab09c4016af6d688fc6ada8e4005cfbd2e77026",
     "mcserver.yml": "e553e3ef66bca3dec82751f1996137afd786946a5cacec899f31089866be766e"
   }

@@ -55,9 +55,9 @@ class ReleaseSoakTest(unittest.TestCase):
         self.assertEqual(rs.warn_lines(lines), lines[:2])
 
     def test_unsafe_property_rejected(self):
-        for prop in ('-Darmoramc.x=true', '-DPaper.WorkerThreadCount=2'):
+        for prop in ('-Darmoramc.x=true', '-DPaper.WorkerThreadCount=2', '-XX:+UseCompactObjectHeaders', '-XX:MaxTenuringThreshold=1'):
             self.assertTrue(rs.SAFE.match(prop))
-        for prop in ('-Xmx1G', '-Darmoramc.x=a b', '-javaagent:x.jar', '-Dfoo.bar=1'):
+        for prop in ('-Xmx1G', '-Darmoramc.x=a b', '-javaagent:x.jar', '-Dfoo.bar=1', '-XX:OnError=touch x'):
             self.assertFalse(rs.SAFE.match(prop))
 
     def test_finish_kills_without_stop_only_when_asked(self):
