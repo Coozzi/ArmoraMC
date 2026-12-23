@@ -8,7 +8,7 @@ Purpur handles the world, tick loop, and plugins. ArmoraMC uses Java 25's Foreig
 
 [Releases](https://github.com/Coozzi/ArmoraMC/releases) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](docs/releases/v1.1.0-alpha.md)** · This test build adds opt-in experiments aimed at shortening blocking world saves. All are off by default. Gameplay performance on a physical ARM64 server remains unverified.
+**[v1.1.0-alpha](docs/releases/v1.1.0-alpha.md)** · This test build does less work for each natural mob spawn attempt, and a new start command shortens memory cleanup. Together they reduced long ticks in [scripted ordinary play](docs/gameplay.md). It also adds experiments aimed at shortening blocking world saves, which are off by default. Gameplay performance on a physical ARM64 server remains unverified.
 
 Previous results · [v0.3.0-alpha](docs/benchmark-v03.md) · [v0.2.0-alpha](docs/benchmark-v02.md)
 

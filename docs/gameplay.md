@@ -110,7 +110,7 @@ The runs with helper threads are in the results file for the small heap. The raw
 - **Listeners.** A listener added while the server runs sees and cancels every natural spawn attempt.
 - **Block effects.** A [check](../integration-tests/native/BlockEffectChecks.java) compares 200,000 random sequences with a copy of the original steps. Effects and their order were equal, also after an effect that throws an exception.
 - **Unit tests.** 10,296 tests ran with no failures and 22 skipped.
-- **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms.
+- **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 210 ms.
 - **LuckPerms and startup.** The three-stage test passed with native mode OFF and SHADOW, and so did both startup checks. All passed again with `MaxTenuringThreshold=1` and compact headers on Windows x64.
 
 ## Limits

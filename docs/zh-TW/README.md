@@ -8,7 +8,7 @@ Purpur 負責世界、tick 迴圈與外掛。ArmoraMC 使用 Java 25 的 Foreign
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安裝指南](INSTALL.md) · [安全性](SECURITY.md) · [參與貢獻](CONTRIBUTING.md) · [ARM64 測試結果](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 可測試旨在縮短世界儲存期間伺服器停頓時間的實驗功能。所有實驗功能預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此測試版本減少了每次嘗試自然生成生物時的工作量，新的啟動指令則縮短了記憶體清理時間。兩者同時使用時，[指令碼模擬的一般遊玩](../gameplay.md)中的長 tick 減少了。此外還包含旨在縮短世界儲存期間伺服器停頓時間的實驗功能，預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
 
 歷次測試結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 

@@ -1,26 +1,27 @@
 {
-  "date": "2026-12-22",
-  "archiveSha256": "c2c64e0cb28cd9cd363dc65be9df27ecec4674ad6ed31cfaa03e54b623ba97cf",
-  "archiveNote": "The archive was repacked afterwards with this record. Its three runtime files are unchanged.",
+  "date": "2026-12-23",
+  "archiveSha256": "2c95e504c81f29e815bf9e9d07f67058583412c38b34c37e0214ed738f432b46",
+  "archiveNote": "A preliminary archive with the same three runtime files. The release archive was packed afterwards with this record.",
   "files": {
-    "server.jar": "6104437f21156dc4d4005dbd919d656a4004bd7eec2f95001612e1064b9694d2",
+    "server.jar": "4aef4c28b44697545602dd91884eb37c933d3f094a5d0e846148546a1b75b5cf",
     "libmc_native.so": "6621863322384c980f7fd1e73ab09c4016af6d688fc6ada8e4005cfbd2e77026",
     "mcserver.yml": "e553e3ef66bca3dec82751f1996137afd786946a5cacec899f31089866be766e"
   },
   "host": "Ubuntu 24.04.5, kernel 7.0.0-1020-oracle, KVM guest with 4 Neoverse-N1 vCPUs and ext4, shared with other services",
   "java": "OpenJDK 25.0.5.1",
-  "limits": "One CPU quota at idle priority, 3 GB memory, no swap, loopback-only network namespace",
+  "options": "-XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders",
+  "limits": "Three CPUs at idle priority, 3 GB memory, no swap, loopback-only network namespace",
   "waitLimits": "Waiting limits in smoke, no-plugins and missing-plugin were four times the repository values.",
   "steps": [
     {
       "step": "prep-off",
       "exit": 0,
-      "seconds": 11
+      "seconds": 7
     },
     {
       "step": "native-compile",
       "exit": 0,
-      "seconds": 4
+      "seconds": 2
     },
     {
       "step": "ffm-scalar",
@@ -35,12 +36,12 @@
     {
       "step": "growth-scalar",
       "exit": 0,
-      "seconds": 1
+      "seconds": 0
     },
     {
       "step": "ffm-neon",
       "exit": 0,
-      "seconds": 2
+      "seconds": 1
     },
     {
       "step": "count-neon",
@@ -55,7 +56,7 @@
     {
       "step": "readout-OFF",
       "exit": 0,
-      "seconds": 2
+      "seconds": 1
     },
     {
       "step": "readout-SHADOW",
@@ -65,44 +66,44 @@
     {
       "step": "readout-NATIVE",
       "exit": 0,
-      "seconds": 2
+      "seconds": 1
     },
     {
       "step": "no-plugins",
       "exit": 0,
-      "seconds": 48
+      "seconds": 21
     },
     {
       "step": "smoke-off",
       "exit": 0,
-      "seconds": 153
+      "seconds": 74
     },
     {
       "step": "prep-shadow",
       "exit": 0,
-      "seconds": 11
+      "seconds": 7
     },
     {
       "step": "missing-plugin",
       "exit": 0,
-      "seconds": 46
+      "seconds": 21
     },
     {
       "step": "smoke-shadow",
       "exit": 0,
-      "seconds": 154
+      "seconds": 75
     },
     {
       "step": "spread-save",
-      "exit": 1,
-      "seconds": 117
+      "exit": 0,
+      "seconds": 71
     }
   ],
   "shadowNative": {
     "kernel": "neon",
-    "calls": 232,
+    "calls": 226,
     "mismatch": 0,
     "fallback": 0
   },
-  "spreadSaveNote": "All 34 spread-save steps passed. The exit code came from Mojang service lookups that the network namespace blocked, which the script then counted as problem lines."
+  "readoutNote": "The SHADOW readout step contains a deliberate mismatch. It passes when native mode switches itself off."
 }
