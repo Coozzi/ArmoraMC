@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 23 Dec 2026 23:30:00 +0900
+Subject: [PATCH] Remember blocks within a path search
+
+
+diff --git a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+--- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+@@ -33,11 +33,17 @@
+     private final Long2ObjectMap<PathType> pathTypesByPosCacheByMob = new Long2ObjectOpenHashMap<>();
+     private final Object2BooleanMap<AABB> collisionCache = new Object2BooleanOpenHashMap<>();
+     private final Node[] reusableNeighbors = new Node[Direction.Plane.HORIZONTAL.length()];
++    private org.mcserver.acceleration.@Nullable WalkSearch search; // ArmoraMC - what this search already knows
+ 
+     @Override
+     public void prepare(final PathNavigationRegion level, final Mob entity) {
+         super.prepare(level, entity);
+         entity.onPathfindingStart();
++        // ArmoraMC start - a subclass may answer differently
++        this.search = org.mcserver.acceleration.WalkSearch.ENABLED && this.getClass() == WalkNodeEvaluator.class
++            ? new org.mcserver.acceleration.WalkSearch(this, this.currentContext, entity, this.entityWidth, this.entityHeight)
++            : null;
++        // ArmoraMC end
+     }
+ 
+     @Override
+@@ -45,6 +51,7 @@
+         this.mob.onPathfindingDone();
+         this.pathTypesByPosCacheByMob.clear();
+         this.collisionCache.clear();
++        this.search = null; // ArmoraMC
+         super.done();
+     }
+ 
+@@ -119,8 +126,8 @@
+         int jumpSize = 0;
+         PathType blockPathTypeAbove = this.getCachedPathType(pos.x, pos.y + 1, pos.z);
+         PathType blockPathTypeCurrent = this.getCachedPathType(pos.x, pos.y, pos.z);
+-        if (this.mob.getPathfindingMalus(blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) {
+-            jumpSize = Mth.floor(Math.max(1.0F, this.mob.maxUpStep()));
++        if (this.cost(blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) { // ArmoraMC
++            jumpSize = Mth.floor(Math.max(1.0F, this.step())); // ArmoraMC
+         }
+ 
+         double posHeight = this.getFloorLevel(new BlockPos(pos.x, pos.y, pos.z));
+@@ -204,6 +211,19 @@
+     }
+ 
+     protected double getFloorLevel(final BlockPos pos) {
++        // ArmoraMC start
++        if (this.search != null) {
++            final double floor = this.search.floor(pos.getX(), pos.getY(), pos.getZ());
++            if (org.mcserver.acceleration.WalkSearch.VERIFY) {
++                org.mcserver.acceleration.WalkSearch.comparedFloor(floor == this.findFloorLevel(pos));
++            }
++            return floor;
++        }
++        return this.findFloorLevel(pos);
++    }
++
++    private double findFloorLevel(final BlockPos pos) {
++        // ArmoraMC end
+         BlockGetter level = this.currentContext.level();
+         return (this.canFloat() || this.isAmphibious()) && level.getFluidState(pos).is(FluidTags.ENTITY_FLOATABLE)
+             ? pos.getY() + 0.5
+@@ -237,7 +257,7 @@
+         }
+ 
+         PathType pathType = this.getCachedPathType(x, y, z);
+-        float pathCost = this.mob.getPathfindingMalus(pathType);
++        float pathCost = this.cost(pathType); // ArmoraMC
+         if (pathCost >= 0.0F) {
+             best = this.getNodeAndUpdateCostToMax(x, y, z, pathType, pathCost);
+         }
+@@ -269,9 +289,19 @@
+     }
+ 
+     private double getMobJumpHeight() {
+-        return Math.max(1.125, this.mob.maxUpStep());
++        return Math.max(1.125, this.step()); // ArmoraMC
+     }
+ 
++    // ArmoraMC start - ask the mob once per search
++    private float step() {
++        return this.search != null ? this.search.step : this.mob.maxUpStep();
++    }
++
++    private float cost(final PathType type) {
++        return this.search != null ? this.search.cost(type) : this.mob.getPathfindingMalus(type);
++    }
++    // ArmoraMC end
++
+     private Node getNodeAndUpdateCostToMax(final int x, final int y, final int z, final PathType pathType, final float cost) {
+         Node node = this.getNode(x, y, z);
+         node.type = pathType;
+@@ -354,7 +384,7 @@
+             }
+ 
+             PathType pathType = this.getCachedPathType(x, currentY, z);
+-            float pathCost = this.mob.getPathfindingMalus(pathType);
++            float pathCost = this.cost(pathType); // ArmoraMC
+             if (pathType != PathType.OPEN) {
+                 if (pathCost >= 0.0F) {
+                     return this.getNodeAndUpdateCostToMax(x, currentY, z, pathType, pathCost);
+@@ -368,10 +398,32 @@
+     }
+ 
+     private boolean hasCollisions(final AABB aabb) {
++        // ArmoraMC start - most boxes touch nothing but air
++        if (this.search != null && this.search.onlyAir(aabb)) {
++            final net.minecraft.world.level.CollisionGetter level = this.currentContext.level();
++            final boolean collides = !level.noEntityCollision(this.mob, aabb) || !level.noBorderCollision(this.mob, aabb);
++            if (org.mcserver.acceleration.WalkSearch.VERIFY) {
++                org.mcserver.acceleration.WalkSearch.comparedBox(collides == !level.noCollision(this.mob, aabb));
++            }
++            return collides;
++        }
++        // ArmoraMC end
+         return this.collisionCache.computeIfAbsent(aabb, bb -> !this.currentContext.level().noCollision(this.mob, aabb));
+     }
+ 
+     protected PathType getCachedPathType(final int x, final int y, final int z) {
++        // ArmoraMC start
++        if (this.search != null) {
++            final PathType type = this.search.body(x, y, z);
++            if (org.mcserver.acceleration.WalkSearch.VERIFY) {
++                org.mcserver.acceleration.WalkSearch.comparedBody(type == this.getPathTypeOfMob(this.currentContext, x, y, z, this.mob));
++                org.mcserver.acceleration.WalkSearch.comparedBlock(
++                    this.currentContext.getPathTypeFromState(x, y, z) == getPathTypeFromState(this.currentContext.level(), new BlockPos(x, y, z))
++                );
++            }
++            return type;
++        }
++        // ArmoraMC end
+         return this.pathTypesByPosCacheByMob.computeIfAbsent(BlockPos.asLong(x, y, z), k -> this.getPathTypeOfMob(this.currentContext, x, y, z, this.mob));
+     }
+ 

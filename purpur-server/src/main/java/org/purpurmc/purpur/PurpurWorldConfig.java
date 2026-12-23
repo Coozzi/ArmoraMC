@@ -3330,6 +3330,7 @@ public class PurpurWorldConfig {
     public int villagerSpawnIronGolemRadius = 0;
     public int villagerSpawnIronGolemLimit = 0;
     public int villagerAcquirePoiSearchRadius = AcquirePoi.SCAN_RANGE;
+    public boolean villagerAcquirePoiInReachWhileRiding = false;
     public int villagerNearestBedSensorSearchRadius = AcquirePoi.SCAN_RANGE;
     public Boolean villagerCanPickUpLoot = null;
     public double villagerBreedingChance = 0.0D;
@@ -3384,6 +3385,7 @@ public class PurpurWorldConfig {
         villagerSpawnIronGolemRadius = getInt("mobs.villager.spawn-iron-golem.radius", villagerSpawnIronGolemRadius);
         villagerSpawnIronGolemLimit = getInt("mobs.villager.spawn-iron-golem.limit", villagerSpawnIronGolemLimit);
         villagerAcquirePoiSearchRadius = getInt("mobs.villager.search-radius.acquire-poi", villagerAcquirePoiSearchRadius);
+        villagerAcquirePoiInReachWhileRiding = getBoolean("mobs.villager.search-radius.acquire-poi-only-in-reach-while-riding", villagerAcquirePoiInReachWhileRiding);
         villagerNearestBedSensorSearchRadius = getInt("mobs.villager.search-radius.nearest-bed-sensor", villagerNearestBedSensorSearchRadius);
         villagerCanPickUpLoot = getBooleanOrDefault("mobs.villager.can-pick-up-loot", villagerCanPickUpLoot);
         villagerBreedingChance = getDouble("mobs.villager.breeding.offspring.chance", villagerBreedingChance);

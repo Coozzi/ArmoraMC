@@ -1,0 +1,7 @@
+name: SearchProbe
+version: 1
+main: org.mcserver.test.SearchProbe
+api-version: '26.3'
+commands:
+  searchprobe:
+    description: Test path and site searches

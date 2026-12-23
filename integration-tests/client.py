@@ -4,6 +4,7 @@ import io
 import socket
 import struct
 import threading
+import time
 import uuid
 
 
@@ -49,6 +50,9 @@ class Client:
         self.chunks = 0
         self.teleports = 0
         self.position = None  # where the server last put the player
+        self.asked = 0
+        self.waiting = {}  # number of a question -> when it was sent
+        self.replies = []  # seconds until each answer
         self.sock = socket.create_connection(('127.0.0.1', 25598), timeout=60)
         self.stream = self.sock.makefile('rb')
         self.send(0, number(777) + string('localhost') + struct.pack('>H', 25598) + number(2))
@@ -103,6 +107,10 @@ class Client:
                     self.send(0, number(teleport) + xyz + position.read(8))
                     self.position = struct.unpack('>ddd', xyz)
                     self.teleports += 1
+                if packet == 4:  # block actions handled up to this number
+                    now, last = time.perf_counter(), read_number(io.BytesIO(data))
+                    for asked in [n for n in list(self.waiting) if n <= last]:
+                        self.replies.append(now - self.waiting.pop(asked))
                 if packet == 45:
                     self.send(28, data)
                 if packet == 32:
@@ -114,6 +122,12 @@ class Client:
         self.sock.shutdown(socket.SHUT_RDWR)
         self.sock.close()
         self.stream.close()
+
+    def ask(self):
+        """Stops digging a block far out of reach. The server does nothing but answer, together with the packets of that tick."""
+        self.asked += 1
+        self.waiting[self.asked] = time.perf_counter()
+        self.send(41, number(1) + struct.pack('>q', 20_000_000 << 38) + b'\x00' + number(self.asked))
 
     def command(self, cmd):
         self.send(7, string(cmd))

@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 23 Dec 2026 20:00:00 +0900
+Subject: [PATCH] Skip spawn attempts for mob categories without a mob around the
+ chunk
+
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -81,6 +81,7 @@
+     }
+     long chunkFutureAwaitCounter;
+     // Paper end
++    public final org.mcserver.acceleration.@Nullable EmptySpawns armora$emptySpawns; // ArmoraMC - empty spawns
+     // Paper start - rewrite chunk system
+ 
+     @Override
+@@ -90,6 +91,7 @@
+             this.fullChunks.remove(key);
+         } else {
+             this.fullChunks.put(key, chunk);
++            if (this.armora$emptySpawns != null) this.armora$emptySpawns.read(chunk); // ArmoraMC - empty spawns
+         }
+     }
+ 
+@@ -200,6 +202,7 @@
+         , final SavedDataStorage savedDataStorage // Paper - initialize SavedDataStorage earlier
+     ) {
+         this.level = level;
++        this.armora$emptySpawns = org.mcserver.acceleration.EmptySpawns.ENABLED ? new org.mcserver.acceleration.EmptySpawns(level) : null; // ArmoraMC - empty spawns
+         this.mainThreadProcessor = new ServerChunkCache.MainThreadExecutor(level);
+         this.mainThread = Thread.currentThread();
+         Path dataFolder = levelStorage.getDimensionPath(level.dimension()).resolve("data");
+@@ -624,6 +627,7 @@
+             this.level.tickThunder(chunk);
+         }
+ 
++        if (this.armora$emptySpawns != null) this.armora$emptySpawns.tick(chunk); // ArmoraMC - empty spawns
+         if (!spawningCategories.isEmpty()) {
+             if (this.level.getWorldBorder().isWithinBounds(chunkPos)) { // Paper - rewrite chunk system
+                 NaturalSpawner.spawnForChunk(this.level, chunk, spawnCookie, spawningCategories);
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -164,8 +164,16 @@
+     ) {
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("spawner");
++        final int possible = chunk.armora$possibleSpawns; // ArmoraMC - empty spawns
+ 
+         for (MobCategory mobCategory : spawningCategories) {
++            // ArmoraMC start - empty spawns
++            if (org.mcserver.acceleration.EmptySpawns.VERIFY) {
++                org.mcserver.acceleration.EmptySpawns.skipped = (possible & 1 << mobCategory.ordinal()) == 0;
++            } else if ((possible & 1 << mobCategory.ordinal()) == 0) {
++                continue;
++            }
++            // ArmoraMC end - empty spawns
+             // Paper start - Optional per player mob spawns
+             final boolean canSpawn;
+             int maxSpawns = Integer.MAX_VALUE;
+@@ -199,6 +207,7 @@
+                 // Paper end - Optional per player mob spawns
+             }
+         }
++        if (org.mcserver.acceleration.EmptySpawns.VERIFY) org.mcserver.acceleration.EmptySpawns.skipped = false; // ArmoraMC - empty spawns
+ 
+         profiler.pop();
+     }
+@@ -513,6 +522,11 @@
+         final RandomSource random,
+         final BlockPos pos
+     ) {
++        // ArmoraMC start - empty spawns
++        if (org.mcserver.acceleration.EmptySpawns.VERIFY && org.mcserver.acceleration.EmptySpawns.skipped) {
++            org.mcserver.acceleration.SpawnLookups.compared(org.mcserver.acceleration.SpawnLookups.SKIPPED, mobsAt(level, structureManager, generator, mobCategory, pos).isEmpty());
++        }
++        // ArmoraMC end - empty spawns
+         Holder<Biome> biome = org.mcserver.acceleration.SpawnLookups.ENABLED && mobCategory != MobCategory.WATER_AMBIENT ? null : level.getBiome(pos); // ArmoraMC - spawn lookups
+         return mobCategory == MobCategory.WATER_AMBIENT && biome.is(BiomeTags.REDUCED_WATER_AMBIENT_SPAWNS) && random.nextFloat() < 0.98F
+             ? Optional.empty()
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -584,6 +584,11 @@
+             category.setDetail("Location", () -> CrashReportCategory.formatLocation(this, quartX, quartY, quartZ));
+             throw new ReportedException(report);
+         }
++        // ArmoraMC start - empty spawns
++        if (org.mcserver.acceleration.EmptySpawns.ENABLED && (Object) this instanceof LevelChunk chunk) {
++            org.mcserver.acceleration.EmptySpawns.changed(chunk, biome);
++        }
++        // ArmoraMC end - empty spawns
+     }
+     // CraftBukkit end
+ 
+@@ -598,6 +603,11 @@
+             int quartMinY = QuartPos.fromSection(sectionY);
+             section.fillBiomesFromNoise(biomeResolver, quartMinX, quartMinY, quartMinZ);
+         }
++        // ArmoraMC start - empty spawns
++        if (org.mcserver.acceleration.EmptySpawns.ENABLED && (Object) this instanceof LevelChunk chunk) {
++            org.mcserver.acceleration.EmptySpawns.changed(chunk, null);
++        }
++        // ArmoraMC end - empty spawns
+     }
+ 
+     public @Nullable BelowZeroRetrogen getBelowZeroRetrogen() {
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -95,6 +95,10 @@
+     private LevelChunk.UnsavedListener unsavedListener = chunkPos -> {};
+     public final org.mcserver.acceleration.ChunkSaveBatch armora$saveBatch =
+         org.mcserver.acceleration.ChunkSaveBatch.TRACK ? new org.mcserver.acceleration.ChunkSaveBatch() : null;
++    // ArmoraMC start - empty spawns; mob categories as bits, for this chunk and with the chunks around it
++    public int armora$ownSpawns = org.mcserver.acceleration.EmptySpawns.EVERYTHING;
++    public int armora$possibleSpawns = org.mcserver.acceleration.EmptySpawns.EVERYTHING;
++    // ArmoraMC end - empty spawns
+     // CraftBukkit start
+     public boolean mustNotSave;
+     public boolean needsDecoration;
