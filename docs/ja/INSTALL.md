@@ -26,10 +26,10 @@ java -version
 プラグインなしでサーバーを起動できます。`plugins.required` のデフォルトは `[]` で、コンソールの `doctor` は必須プラグインがないことを確認します。
 
 ```sh
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
-[Minecraft EULA](https://www.minecraft.net/eula) を確認してください。同意する場合に限り、生成された `eula.txt` で `eula=true` に設定します。この例では Java ヒープを 2 GiB に制限しています。プロセスにはヒープ外の追加メモリも必要です。
+[Minecraft EULA](https://www.minecraft.net/eula) を確認してください。同意する場合に限り、生成された `eula.txt` で `eula=true` に設定します。この例では 2 GiB の Java ヒープを使用し、短時間のテストではプロセスがさらに約 600 MB を使用しました。プラグインを使う場合は余裕を持たせてください。3 つの `-XX` オプションは、[10 人のプレイヤーを模した ARM64 テスト](../gameplay.md)で遅いティックとメモリ整理による停止を減らしました。Huge page には Linux と、それを許可するカーネルが必要です。カーネルが許可していない場合、Java は警告を表示し、この機能なしで起動します。ほかの OS では `-XX:+UseTransparentHugePages` を外してください。複数のプレイヤーが探索する場合は、ヒープを 2 GiB 未満にしないでください。
 
 次回起動する前に `server.properties` を編集してください。ローカルテストでは、接続元を同じマシンに限定し、認証を必須にするため、次の設定を使用します。[Paper のサーバー設定](https://docs.papermc.io/paper/reference/server-properties/)も参照してください。
 

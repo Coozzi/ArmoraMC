@@ -8,7 +8,7 @@ Purpur handles the world, tick loop, and plugins. ArmoraMC uses Java 25's Foreig
 
 [Releases](https://github.com/Coozzi/ArmoraMC/releases) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](docs/releases/v1.1.0-alpha.md)** · This test build adds opt-in experiments aimed at shortening blocking world saves. All are off by default. Physical ARM64 server gameplay performance remains unverified.
+**[v1.1.0-alpha](docs/releases/v1.1.0-alpha.md)** · This test build adds opt-in experiments aimed at shortening blocking world saves. All are off by default. Gameplay performance on a physical ARM64 server remains unverified.
 
 Previous results · [v0.3.0-alpha](docs/benchmark-v03.md) · [v0.2.0-alpha](docs/benchmark-v02.md)
 
@@ -22,7 +22,7 @@ Use a new test world on Linux ARM64 with Java 25. No plugins are required. Use t
 sha256sum -c SHA256SUMS
 unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 The first launch downloads Minecraft dependencies. Review the [Minecraft EULA](https://www.minecraft.net/eula) and accept it only if you agree. See the [installation guide](INSTALL.md) for local access, optional LuckPerms setup, and upgrades.
@@ -31,7 +31,9 @@ ArmoraMC was previously named MCServer. Run `armoramc native status` in the cons
 
 ## What the benchmarks show
 
-The first alpha tested 4,096 palette entries per batch, including FFM and buffer copies. The timing varied by device.
+**Ordinary play.** Ten scripted players shared a world on an ARM64 KVM guest. With the start command above, a development build of ArmoraMC had [60% fewer ticks over 50 ms](docs/gameplay.md) than Purpur 2662 with default JVM options, and 36% fewer when Purpur used the same options. An earlier series with other equal options gave 22%. On a Galaxy A23 the build was not faster. No physical ARM64 Linux server was tested.
+
+**Native acceleration.** The first alpha tested 4,096 palette entries per batch, including FFM and buffer copies. The timing varied by device.
 
 | Platform | Java | Zig NEON | Change in time |
 |---|---:|---:|---:|

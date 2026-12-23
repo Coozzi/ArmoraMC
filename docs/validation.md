@@ -2,6 +2,8 @@
 
 ## After packaging
 
+The [comparison of ordinary play](gameplay.md) covers patches 0054 and 0055 against Purpur 2662. With ten scripted players on an ARM64 KVM guest, ticks over 50 ms fell by 27% in six rounds with default JVM options. With the new start command they fell by 60%, and by 36% when Purpur used the same options. These passed the limits fixed before the runs. An earlier series with other equal options reached 22% and narrowly missed them. Both patches are on by default. The spawn lookups passed 4.9 million comparisons without a difference. A Galaxy A23 showed no gain from the build alone, and no physical ARM64 Linux machine was tested.
+
 The [player save comparison](arm64-spread-player-saves.md) covers patch 0053 on an ARM64 KVM guest with 20 idle players. With `spreadSaveAllPlayers` the median `save-all` fell from 116.7 ms to 7.4 ms. The following 40 ticks contained one over 50 ms after 1 of 50 saves, against 50 of 50 without it. File contents matched in all interruption checks. The patch also stops frequent `save-all` requests from starving queued chunks. Both switches stay off pending moving players and larger worlds.
 
 The opt-in `permission trace` now keeps the latest check of each permission node and result, with a count, instead of the last 128 checks. A player's command tree checks about 100 nodes at once, which could push out the entry an operator was looking for. This was found while testing v1.1.0-alpha on emulated ARM64 and is not in that JAR. The standalone checks, 10,296 upstream unit tests and the three-stage LuckPerms test passed on Windows x64.

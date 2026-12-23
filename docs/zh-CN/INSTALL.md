@@ -23,7 +23,7 @@ java -version
 
 ## 启动服务器
 
-LuckPerms 为可选插件。服务器默认不要求安装任何插件，可以在没有插件的情况下启动。首次启动时请阅读 [Minecraft EULA](https://www.minecraft.net/eula)。只有在同意协议后，才在生成的 `eula.txt` 中设置 `eula=true`。以下示例将 Java 堆限制为 2 GiB。进程还需要堆外内存。
+LuckPerms 为可选插件。服务器默认不要求安装任何插件，可以在没有插件的情况下启动。首次启动时请阅读 [Minecraft EULA](https://www.minecraft.net/eula)。只有在同意协议后，才在生成的 `eula.txt` 中设置 `eula=true`。以下示例使用 2 GiB 的 Java 堆，在短时间测试中，进程另外使用了约 600 MB 内存。如果使用插件，请预留更多内存。在[模拟十名玩家的 ARM64 测试](../gameplay.md)中，这三个 `-XX` 选项减少了慢 tick 和内存回收造成的停顿。Huge page 需要 Linux，并且内核必须允许。如果内核不允许，Java 会显示警告，并在不使用该功能的情况下启动。在其他系统上，请去掉 `-XX:+UseTransparentHugePages`。如果有多名玩家探索新地形，请不要将堆设置为小于 2 GiB。
 
 启动前，请编辑 `server.properties`。本地测试可使用以下设置，将连接限制在本机并要求身份验证。另请参阅 [Paper 服务器设置](https://docs.papermc.io/paper/reference/server-properties/)。
 
@@ -37,7 +37,7 @@ enable-rcon=false
 运行服务器：
 
 ```sh
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 启动完成后，在服务器控制台检查状态。
@@ -64,7 +64,7 @@ python3 deployment/scripts/stage-luckperms.py .
 重新启动服务器后，可在控制台运行 `lp info` 确认 LuckPerms 已加载。
 
 ```sh
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 若要要求服务器启动时必须加载该插件，请在 `mcserver.yml` 的 `plugins` 下设置 `required: [LuckPerms]`，并保留该文件中的其他设置。若用户配置已明确要求 LuckPerms，该要求会继续生效。只有隔离的兼容性测试会按设计要求安装此插件。

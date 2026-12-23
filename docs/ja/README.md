@@ -22,7 +22,7 @@ Purpur がワールド、ティックループ、プラグインを処理しま�
 sha256sum -c SHA256SUMS
 unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 サーバーはプラグインがなくても起動します。`plugins.required` のデフォルトは `[]` で、コンソールの `doctor` は必須プラグインがないことを確認します。初回起動時に Minecraft の依存ファイルがダウンロードされます。LuckPerms は任意で、導入方法は[インストールガイド](INSTALL.md)を参照してください。[Minecraft EULA](https://www.minecraft.net/eula) を確認し、同意する場合に限り受諾してください。プレイヤーを受け入れる前に[インストールガイド](INSTALL.md)に従ってください。
@@ -31,7 +31,9 @@ ArmoraMC は以前 MCServer という名前でした。コンソールで `armor
 
 ## ベンチマーク結果
 
-最初のアルファ版では、FFM とバッファーのコピーを含む 4,096 個のパレットエントリーを1バッチとして測定しました。時間はデバイスによって異なりました。
+**通常のプレイ。** ARM64 の KVM 仮想マシンで、スクリプトで動く 10 人のプレイヤーが同じワールドをプレイしました。上の起動コマンドを使った ArmoraMC の開発ビルドは、[50 ms を超えるティック](../gameplay.md)が既定の JVM オプションの Purpur 2662 より 60% 少なく、Purpur にも同じオプションを使った場合は 36% 少なくなりました。別のオプションをそろえた以前の測定では 22% でした。Galaxy A23 では速くならず、物理 ARM64 Linux サーバーでは測定していません。
+
+**ネイティブ高速化。** 最初のアルファ版では、FFM とバッファーのコピーを含む 4,096 個のパレットエントリーを1バッチとして測定しました。時間はデバイスによって異なりました。
 
 | プラットフォーム | Java | Zig NEON | 処理時間の変化 |
 |---|---:|---:|---:|

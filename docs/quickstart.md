@@ -8,7 +8,7 @@ The GitHub archive `ArmoraMC-v1.1.0-alpha-linux-arm64.zip` includes a server bas
 
 ```sh
 java -version
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 4. Review the [Minecraft EULA](https://www.minecraft.net/eula) and mark acceptance in the generated `eula.txt` only if you agree. Set the allowed connection range, authentication, whitelist, and port in `server.properties`, then restart.
