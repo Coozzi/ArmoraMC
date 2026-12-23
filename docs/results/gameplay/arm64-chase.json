@@ -1,0 +1,8 @@
+{"load": "150 zombies chase a villager that moves in a circle over natural ground at 4.3 blocks per second. No players. entity-activation-range.monsters is 0, so no zombie sleeps.", "seconds": 45, "measured": "the last two thirds of the ticks", "heap": "2G", "options": "-XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders", "sha256": "1dd8d6ae3ef23243e7e649204803e93ee327e5df8fb43c0b92d3a6bc41e63555", "arms": "base: both searches off. sites: both on. Neighbouring runs are a pair.", "runs": [
+{"server": "base", "ticks": 592, "meanMs": 18.874, "p99Ms": 28.792, "walking": 144},
+{"server": "sites", "ticks": 595, "meanMs": 16.506, "p99Ms": 26.071, "walking": 144},
+{"server": "sites", "ticks": 594, "meanMs": 16.415, "p99Ms": 25.661, "walking": 144},
+{"server": "base", "ticks": 592, "meanMs": 18.772, "p99Ms": 31.03, "walking": 144},
+{"server": "base", "ticks": 589, "meanMs": 19.093, "p99Ms": 29.914, "walking": 144},
+{"server": "sites", "ticks": 596, "meanMs": 15.489, "p99Ms": 23.486, "walking": 144}
+]}

@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 23 Dec 2026 23:30:00 +0900
+Subject: [PATCH] Search for sites only where one is free
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
+--- a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
++++ b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
+@@ -342,6 +342,17 @@
+                                              final int max,
+                                              final List<PoiRecord> ret) {
+         final Predicate<? super PoiRecord> occupancyFilter = occupancy.getTest();
++        // ArmoraMC start - do not search when no loaded chunk around has such a site
++        final boolean nothing = org.mcserver.acceleration.SiteSearches.ENABLED && org.mcserver.acceleration.SiteSearches.nothingMatches(
++                ((ca.spottedleaf.moonrise.patches.chunk_system.level.poi.ChunkSystemPoiManager)poiStorage).moonrise$getWorld(),
++                Mth.floor(sourcePosition.getX() - range) >> 4, Mth.floor(sourcePosition.getZ() - range) >> 4,
++                Mth.floor(sourcePosition.getX() + range) >> 4, Mth.floor(sourcePosition.getZ() + range) >> 4,
++                villagePlaceType, occupancyFilter, load
++        );
++        if (nothing && !org.mcserver.acceleration.SiteSearches.VERIFY) {
++            return;
++        }
++        // ArmoraMC end
+ 
+         final Double2ObjectRBTreeMap<List<PoiRecord>> closestRecords = new Double2ObjectRBTreeMap<>();
+         int totalRecords = 0;
+@@ -500,6 +511,11 @@
+         }
+ 
+         final List<PoiRecord> closestRecordsUnsorted = new ArrayList<>();
++        // ArmoraMC start - test only
++        if (org.mcserver.acceleration.SiteSearches.VERIFY) {
++            org.mcserver.acceleration.SiteSearches.compared(nothing, !closestRecords.isEmpty());
++        }
++        // ArmoraMC end
+ 
+         // we're done here, so now just flatten the map and sort it.
+ 
+diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+--- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
++++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+@@ -104,7 +104,9 @@
+                             }
+                         }
+                         // Paper end - optimise POI searches
+-                        Path path = findPathToPois(body, poiPositions);
++                        // ArmoraMC start - a villager in a boat cannot walk to a site
++                        Path path = findPathToPois(body, poiPositions, level.purpurConfig.villagerAcquirePoiInReachWhileRiding && body.isPassenger());
++                        // ArmoraMC end
+                         if (path != null && path.canReach()) {
+                             BlockPos targetPos = path.getTarget();
+                             poiManager.getType(targetPos).ifPresent(type -> {
+@@ -130,6 +132,12 @@
+     }
+ 
+     public static @Nullable Path findPathToPois(final Mob body, final Set<Pair<Holder<PoiType>, BlockPos>> pois) {
++        // ArmoraMC start
++        return findPathToPois(body, pois, false);
++    }
++
++    private static @Nullable Path findPathToPois(final Mob body, final Set<Pair<Holder<PoiType>, BlockPos>> pois, final boolean onlyInReach) {
++        // ArmoraMC end
+         if (pois.isEmpty()) {
+             return null;
+         }
+@@ -142,7 +150,7 @@
+             targets.add(p.getSecond());
+         }
+ 
+-        return body.getNavigation().createPath(targets, maxRange);
++        return onlyInReach ? body.getNavigation().createPathInReach(targets, maxRange) : body.getNavigation().createPath(targets, maxRange); // ArmoraMC
+     }
+ 
+     private static class JitteredLinearRetry {
+diff --git a/net/minecraft/world/entity/ai/behavior/YieldJobSite.java b/net/minecraft/world/entity/ai/behavior/YieldJobSite.java
+--- a/net/minecraft/world/entity/ai/behavior/YieldJobSite.java
++++ b/net/minecraft/world/entity/ai/behavior/YieldJobSite.java
+@@ -82,7 +82,11 @@
+     }
+ 
+     private static boolean canReachPos(final PathfinderMob nearbyVillager, final BlockPos poiPos, final PoiType type) {
+-        Path path = nearbyVillager.getNavigation().createPath(poiPos, type.validRange());
++        // ArmoraMC start - a villager in a boat cannot walk to a site
++        Path path = nearbyVillager.level().purpurConfig.villagerAcquirePoiInReachWhileRiding && nearbyVillager.isPassenger()
++            ? nearbyVillager.getNavigation().createPathInReach(java.util.Set.of(poiPos), type.validRange())
++            : nearbyVillager.getNavigation().createPath(poiPos, type.validRange());
++        // ArmoraMC end
+         return path != null && path.canReach();
+     }
+ }
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -121,6 +121,13 @@
+         return this.createPath(positions, 8, false, reachRange);
+     }
+ 
++    // ArmoraMC start
++    /** A path to a position that can be reached from where the mob is. No step is searched, and an earlier path does not count. */
++    public @Nullable Path createPathInReach(final Set<BlockPos> positions, final int reachRange) {
++        return this.createPath(positions, 8, false, reachRange, 0.0F);
++    }
++    // ArmoraMC end
++
+     public @Nullable Path createPath(final BlockPos pos, final int reachRange) {
+         // Paper start - EntityPathfindEvent
+         return this.createPath(pos, null, reachRange);
+@@ -167,7 +174,7 @@
+             return null;
+         }
+ 
+-        if (this.path != null && !this.path.isDone() && targets.contains(this.targetPos)) {
++        if (this.path != null && !this.path.isDone() && targets.contains(this.targetPos) && maxPathLength > 0.0F) { // ArmoraMC - only sites in reach
+             return this.path;
+         }
+ 
