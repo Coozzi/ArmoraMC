@@ -44,10 +44,11 @@ class Client:
         payload = io.BytesIO(self.stream.read(size))
         return read_number(payload), payload.read()
 
-    def __init__(self, route=False, name='MCTest'):
+    def __init__(self, route=False, name='MCTest', view=None):
         self.route = route
         self.chunks = 0
         self.teleports = 0
+        self.position = None  # where the server last put the player
         self.sock = socket.create_connection(('127.0.0.1', 25598), timeout=60)
         self.stream = self.sock.makefile('rb')
         self.send(0, number(777) + string('localhost') + struct.pack('>H', 25598) + number(2))
@@ -58,6 +59,9 @@ class Client:
                 self.send(3)
                 break
             raise RuntimeError(('login', packet, data[:120]))
+        if view is not None:
+            # Client information. Without it the server assumes a view distance of 2.
+            self.send(0, string('en_us') + bytes([view]) + number(0) + b'\x01\x7f' + number(1) + b'\x00\x01' + number(0))
         while True:
             packet, data = self.read()
             if packet == 15:
@@ -97,6 +101,7 @@ class Client:
                     xyz = position.read(24)
                     position.read(24)
                     self.send(0, number(teleport) + xyz + position.read(8))
+                    self.position = struct.unpack('>ddd', xyz)
                     self.teleports += 1
                 if packet == 45:
                     self.send(28, data)
