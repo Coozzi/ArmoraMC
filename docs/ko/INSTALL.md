@@ -26,10 +26,10 @@ java -version
 플러그인이 없어도 서버를 시작할 수 있습니다. 기본 설정에서 필수 플러그인은 없습니다.
 
 ```sh
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
-[Minecraft EULA](https://www.minecraft.net/eula)를 검토하세요. 동의하는 경우에만 생성된 `eula.txt`에서 `eula=true`로 설정하세요. 예시 명령은 Java 힙을 2 GiB로 제한합니다. 프로세스에는 힙 외 메모리도 추가로 필요합니다.
+[Minecraft EULA](https://www.minecraft.net/eula)를 검토하세요. 동의하는 경우에만 생성된 `eula.txt`에서 `eula=true`로 설정하세요. 예시 명령은 Java 힙 2 GiB를 사용하고, 짧은 테스트에서 프로세스는 약 600MB를 더 사용했습니다. 플러그인을 쓰면 여유를 더 두세요. 세 `-XX` 옵션은 [플레이어 10명을 모의한 ARM64 테스트](../gameplay.md)에서 느린 틱과 메모리 정리로 멈추는 시간을 줄였습니다. Huge page를 쓰려면 Linux가 필요하고 커널이 이를 허용해야 합니다. 커널이 허용하지 않으면 Java가 경고를 출력하고 이 기능 없이 시작합니다. 다른 운영체제에서는 `-XX:+UseTransparentHugePages`를 빼세요. 여러 플레이어가 새 지형을 탐험한다면 힙을 2 GiB보다 작게 설정하지 마세요.
 
 다음에 서버를 시작하기 전에 `server.properties`를 편집하세요. 로컬 테스트에서는 연결을 같은 컴퓨터로 제한하고 인증을 요구하도록 다음 설정을 사용하세요. [Paper 서버 설정](https://docs.papermc.io/paper/reference/server-properties/)을 참고하세요.
 

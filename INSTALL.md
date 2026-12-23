@@ -26,10 +26,10 @@ java -version
 The default configuration starts without plugins.
 
 ```sh
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
-Review the [Minecraft EULA](https://www.minecraft.net/eula). Only if you agree, set `eula=true` in the generated `eula.txt`. The example limits the Java heap to 2 GiB. The process needs additional memory outside the heap.
+Review the [Minecraft EULA](https://www.minecraft.net/eula). Only if you agree, set `eula=true` in the generated `eula.txt`. The example uses a 2 GiB Java heap, and the process used about 600 MB more in a short test. Plan for more with plugins. In an [ARM64 test with ten players](docs/gameplay.md) the three `-XX` options reduced slow ticks and pauses for memory cleanup. Huge pages need Linux and a kernel that allows them. If the kernel does not, Java prints a warning and starts without them. On other systems, leave out `-XX:+UseTransparentHugePages`. Do not go below 2 GiB with several players who explore.
 
 Before the next start, edit `server.properties`. For a local test, use these settings to keep connections on the same machine and require authentication. See [Paper's server settings](https://docs.papermc.io/paper/reference/server-properties/).
 

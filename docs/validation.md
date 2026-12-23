@@ -1,6 +1,12 @@
 # ArmoraMC validation record
 
-## After packaging
+## Changes in v1.1.0-alpha
+
+The [comparison of ordinary play](gameplay.md) covers patches 0054 and 0055 against Purpur 2662. With ten scripted players on an ARM64 KVM guest, ticks over 50 ms fell by 27% in six rounds with default JVM options. With the new start command they fell by 60%, and by 36% when Purpur used the same options. These passed the limits fixed before the runs. An earlier series with other equal options reached 22% and narrowly missed them. Both patches are on by default. The spawn lookups passed 4.9 million comparisons without a difference. A Galaxy A23 showed no gain from the build alone, and no physical ARM64 Linux machine was tested.
+
+The [player save comparison](arm64-spread-player-saves.md) covers patch 0053 on an ARM64 KVM guest with 20 idle players. With `spreadSaveAllPlayers` the median `save-all` fell from 116.7 ms to 7.4 ms. The following 40 ticks contained one over 50 ms after 1 of 50 saves, against 50 of 50 without it. File contents matched in all interruption checks. The patch also stops frequent `save-all` requests from starving queued chunks. Both switches stay off pending moving players and larger worlds.
+
+The opt-in `permission trace` now keeps the latest check of each permission node and result, with a count, instead of the last 128 checks. A player's command tree checks about 100 nodes at once, which could push out the entry an operator was looking for. This was found while testing the first v1.1.0-alpha candidate on emulated ARM64 and is part of the current one. The standalone checks, 10,296 upstream unit tests and the three-stage LuckPerms test passed on Windows x64.
 
 The [spread `save-all` comparison](windows-spread-save-all.md) covers patch 0052 in eight Windows x64 soaks. With `spreadSaveAll` the median tick running `save-all` fell from 240 ms to 61 ms, but the worst tick in the following 200 stayed near one second. Tick p99 and CPU were worse in three of four pairings. One of those coincided with load from other programs, and the other two are unexplained. All restarts matched their ledger, including two after a kill without a final save. The switch stays off.
 
@@ -32,7 +38,11 @@ The [first edit and live flush comparison](arm64-route-flush.md) covers six new 
 
 ## v1.1.0-alpha candidate
 
-The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. Its JAR passed startup, LuckPerms, a 30-minute default soak on Windows x64 and forced saves with a restart on a Galaxy A23. The packaged JAR and NEON library also passed startup, LuckPerms and library checks on [emulated ARM64 Linux](results/v1.1.0-alpha/arm64-emulated.json). They then passed the same checks on an [ARM64 Linux KVM guest](results/v1.1.0-alpha/arm64-linux.json). Performance and long runs on ARM64 remain open. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
+The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
+
+The current candidate contains patches 0053 to 0055 and the new permission trace. Its JAR passed startup and LuckPerms on Windows x64. The packaged JAR and NEON library passed the same checks and the library checks on an [ARM64 Linux KVM guest](results/v1.1.0-alpha/arm64-linux.json) with the new start options. It also passed a [30-minute soak](results/v1.1.0-alpha/arm64-soak.json) there: the restarted world matched all 900 block positions and 55 armor stands, and 18 of 35,999 ticks exceeded 50 ms. The same soak on Windows x64 [did not finish](windows-release-soak.md#later-changes) because the server stopped responding on a PC that was out of memory. The [comparison of ordinary play](gameplay.md) used a build with identical classes.
+
+An earlier candidate (JAR `6104437f…`) from 2026-12-22 passed a [30-minute soak on Windows x64](results/v1.1.0-alpha/windows-soak.json), forced saves on a [Galaxy A23](results/v1.1.0-alpha/android-a23.json) and the package checks on [emulated ARM64 Linux](results/v1.1.0-alpha/arm64-emulated.json). These were not repeated.
 
 ## v1.0.0-alpha release plan
 

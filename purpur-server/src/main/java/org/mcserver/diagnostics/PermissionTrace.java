@@ -1,13 +1,17 @@
 package org.mcserver.diagnostics;
 
-import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 
 // Opt in for one player, then issue 'trace' again to inspect the bounded history.
 public final class PermissionTrace {
     private static volatile String target;
-    private static final ArrayDeque<String> records = new ArrayDeque<>();
+    static final int LIMIT = 512;
+    // The latest check of each node and result, oldest first. Sending a player the command tree checks
+    // about 100 nodes at once, so a plain log of recent checks would lose the one being looked for.
+    private static final LinkedHashMap<String, Entry> records = new LinkedHashMap<>();
+    private record Entry(String detail, long checks) {}
     private PermissionTrace() {}
 
     public static boolean active() { return target != null; }
@@ -17,10 +21,12 @@ public final class PermissionTrace {
         if (player == null || !player.equalsIgnoreCase(target)) return;
         synchronized (records) {
             if (!player.equalsIgnoreCase(target)) return;
-            if (records.size() == 128) records.removeFirst();
             String clean = node != null && node.matches("[a-zA-Z0-9_.*:-]{1,128}") ? node : "<redacted>";
-            records.addLast(clean + " result=" + result + " provider=" + delegate.getClass().getName()
-                + " ns=" + duration);
+            String key = clean + " result=" + result;
+            Entry previous = records.remove(key);
+            if (records.size() == LIMIT) records.pollFirstEntry();
+            records.put(key, new Entry(" provider=" + delegate.getClass().getName() + " ns=" + duration,
+                previous == null ? 1 : previous.checks() + 1));
         }
     }
 
@@ -35,9 +41,10 @@ public final class PermissionTrace {
             if (!name.equalsIgnoreCase(target)) {
                 records.clear();
                 target = name.toLowerCase(Locale.ROOT);
-                return List.of("Tracing " + name + " (last 128 checks). Repeat to read, use trace stop to clear.");
+                return List.of("Tracing " + name + " (latest check per node). Repeat to read, use trace stop to clear.");
             }
-            return records.isEmpty() ? List.of("No permission checks yet") : List.copyOf(records);
+            return records.isEmpty() ? List.of("No permission checks yet") : records.entrySet().stream()
+                .map(e -> e.getKey() + e.getValue().detail() + " checks=" + e.getValue().checks()).toList();
         }
     }
 }

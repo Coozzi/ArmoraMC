@@ -26,10 +26,10 @@ java -version
 LuckPerms 為選用外掛，伺服器不安裝任何外掛也能啟動。預設 `plugins.required` 為 `[]`，主控台的 `doctor` 會確認沒有必需外掛。
 
 ```sh
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
-請閱讀 [Minecraft EULA](https://www.minecraft.net/eula)。只有在同意條款後，才將產生的 `eula.txt` 中的 `eula=true` 設定為接受。範例將 Java 堆積記憶體限制為 2 GiB，程序還需要額外的堆積外記憶體。
+請閱讀 [Minecraft EULA](https://www.minecraft.net/eula)。只有在同意條款後，才將產生的 `eula.txt` 中的 `eula=true` 設定為接受。範例使用 2 GiB 的 Java 堆積記憶體，在短時間測試中，程序另外使用了約 600 MB。若使用外掛，請預留更多記憶體。在[模擬十名玩家的 ARM64 測試](../gameplay.md)中，這三個 `-XX` 選項減少了緩慢的 tick 和記憶體回收造成的停頓。Huge page 需要 Linux，且核心必須允許。若核心不允許，Java 會顯示警告，並在不使用該功能的情況下啟動。在其他系統上，請移除 `-XX:+UseTransparentHugePages`。若有多名玩家探索新地形，請勿將堆積記憶體設為低於 2 GiB。
 
 下次啟動前請編輯 `server.properties`。若要在本機測試，請使用以下設定，讓連線限制在同一台機器並要求驗證。設定說明請參閱 [Paper 伺服器設定](https://docs.papermc.io/paper/reference/server-properties/)。
 

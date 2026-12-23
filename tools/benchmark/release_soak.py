@@ -1,6 +1,7 @@
 """Release soak: one moving loopback player, block and entity edits, periodic saves, a clean stop (or a kill
 after the last periodic save) and a restart that compares the world with the probe's ledger. Only use disposable, trusted test inputs."""
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -34,6 +35,8 @@ SAFE = re.compile(r'^-D(armoramc|Paper)\.[A-Za-z]+=[A-Za-z0-9]+$')
 # Lines that mean the server lost data or broke a subsystem. These fail the soak.
 BAD = re.compile(r'Failed to save|Exception|\bERROR\]|Could not save|Couldn\'t save|Chunk file at .* is in the wrong '
                  r'location|corrupt', re.I)
+# Account service lookups that fail on a host without internet access. They say nothing about the world.
+OFFLINE = re.compile(r'authlib\.exceptions\.MinecraftClientException|UnknownHostException: \S+\.minecraftservices\.com')
 # Lag symptoms. Reported, but they do not fail the soak by themselves.
 WARN = re.compile(r'moved too quickly|Can\'t keep up', re.I)
 WARMUP = 15  # seconds the player stays still after joining, while the spawn area generates
@@ -88,7 +91,7 @@ def records(lines, key):
 
 
 def bad_lines(lines):
-    return [line for line in lines if BAD.search(line)]
+    return [line for line in lines if BAD.search(line) and not OFFLINE.search(line)]
 
 
 def warn_lines(lines):
@@ -146,14 +149,28 @@ def finish(server, kill_after):
     rest(server)
 
 
+@contextlib.contextmanager
+def workspace(keep):
+    """A temporary server folder. A failed run also leaves its logs and spark reports in keep."""
+    with tempfile.TemporaryDirectory(prefix='armora-soak-') as tmp:
+        root = Path(tmp)
+        try:
+            yield root
+        finally:
+            if keep:
+                if (root / 'logs').is_dir():
+                    shutil.copytree(root / 'logs', keep / 'logs', dirs_exist_ok=True)
+                for report in root.rglob('*.sparkprofile'):
+                    shutil.copyfile(report, keep / report.name)
+
+
 def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False, kill_after=None):
     if output.exists():
         raise FileExistsError(output)
     if any(not SAFE.match(p) for p in props):
         raise ValueError('unexpected JVM property')
     seconds = int(minutes * 60)
-    with tempfile.TemporaryDirectory(prefix='armora-soak-') as tmp:
-        root = Path(tmp)
+    with workspace(keep) as root:
         for folder in ('plugins', 'cache'):
             (root / folder).mkdir()
         shutil.copyfile(cache, root / 'cache/mojang_26.3.jar')
@@ -242,18 +259,16 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
             started = time.monotonic()
             server.wait(r'Done \(', 600)
             result['restartSeconds'] = round(time.monotonic() - started, 1)
+            started = time.monotonic()
             server.command('mcsoak verify')
-            result['verified'] = server.wait('SOAK_VERIFIED ', 120).split('SOAK_VERIFIED ', 1)[1]
+            result['verified'] = server.wait('SOAK_VERIFIED ', 300).split('SOAK_VERIFIED ', 1)[1]
+            result['verifySeconds'] = round(time.monotonic() - started, 1)
         except Exception:
             print('\n'.join(server.all_lines[-20:]), file=sys.stderr)
             raise
         finally:
             finish(server, None)
         result['restartBadLines'] = bad_lines(server.all_lines)
-        if keep:
-            shutil.copytree(root / 'logs', keep / 'logs', dirs_exist_ok=True)
-            for report in root.rglob('*.sparkprofile'):
-                shutil.copyfile(report, keep / report.name)
     result['sha256'] = {k: compare.jar_hash(p) for k, p in [('server', jar), ('probe', probe), ('cache', cache)]}
     with output.open('x', encoding='utf-8') as stream:
         json.dump(result, stream)

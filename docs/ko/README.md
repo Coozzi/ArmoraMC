@@ -8,7 +8,7 @@ Purpur가 월드, 틱 루프, 플러그인을 처리합니다. ArmoraMC는 Java 
 
 [릴리스 목록](https://github.com/Coozzi/ArmoraMC/releases) · [설치 안내](INSTALL.md) · [보안](SECURITY.md) · [기여하기](CONTRIBUTING.md) · [ARM64 결과](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 월드 저장 중 서버가 멈추는 시간을 줄이기 위한 실험 기능을 시험할 수 있습니다. 모두 기본적으로 꺼져 있습니다. 물리 ARM64 서버에서의 게임플레이 성능은 아직 검증되지 않았습니다.
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 이 시험 빌드는 몹 자연 생성을 시도할 때마다 하는 작업을 줄였고, 새 시작 명령은 메모리 정리 시간을 줄입니다. 두 가지를 함께 쓰자 [스크립트로 진행한 일반 플레이](../gameplay.md)에서 긴 틱이 줄었습니다. 월드 저장 중 서버가 멈추는 시간을 줄이기 위한 실험 기능도 들어 있으며 기본적으로 꺼져 있습니다. 물리 ARM64 서버에서의 게임플레이 성능은 아직 검증되지 않았습니다.
 
 이전 측정 결과 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -22,7 +22,7 @@ Purpur가 월드, 틱 루프, 플러그인을 처리합니다. ArmoraMC는 Java 
 sha256sum -c SHA256SUMS
 unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 서버는 플러그인 없이 시작할 수 있으며 LuckPerms는 선택 사항입니다. 원한다면 [설치 안내](INSTALL.md)의 선택 설치 절차를 따르세요. 최초 실행 시 Minecraft 의존성을 다운로드합니다. [Minecraft EULA](https://www.minecraft.net/eula)를 검토하고 동의하는 경우에만 수락하세요. 플레이어 접속을 허용하기 전에 [설치 안내](INSTALL.md)를 따르세요.
@@ -31,7 +31,9 @@ ArmoraMC의 이전 이름은 MCServer입니다. 콘솔에서 `armoramc native st
 
 ## 벤치마크 결과
 
-첫 알파 버전에서는 FFM과 버퍼 복사를 포함해 배치당 팔레트 항목 4,096개를 시험했습니다. 측정 시간은 기기에 따라 달랐습니다.
+**일반 플레이.** ARM64 KVM 가상 머신에서 스크립트로 움직이는 플레이어 10명이 한 월드를 플레이했습니다. 위 시작 명령을 쓴 ArmoraMC 개발 빌드는 기본 JVM 옵션의 Purpur 2662보다 [50ms를 넘는 틱이 60% 적었고](../gameplay.md), Purpur에도 같은 옵션을 적용하면 36% 적었습니다. 다른 옵션을 똑같이 적용한 이전 측정에서는 22%였습니다. Galaxy A23에서는 더 빠르지 않았으며, 물리 ARM64 Linux 서버에서는 시험하지 않았습니다.
+
+**네이티브 가속.** 첫 알파 버전에서는 FFM과 버퍼 복사를 포함해 배치당 팔레트 항목 4,096개를 시험했습니다. 측정 시간은 기기에 따라 달랐습니다.
 
 | 플랫폼 | Java | Zig NEON | 시간 변화 |
 |---|---:|---:|---:|

@@ -1,0 +1,7 @@
+name: GameplayProbe
+version: '1.0'
+api-version: '26.3'
+main: org.mcserver.test.GameplayProbe
+commands:
+  mcplay:
+    description: Disposable loopback mixed gameplay load

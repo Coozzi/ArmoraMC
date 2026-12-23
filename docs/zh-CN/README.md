@@ -8,7 +8,7 @@ Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 For
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 可测试旨在缩短世界保存期间服务器停顿时间的实验功能。所有实验功能默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此测试版本减少了每次尝试自然生成生物时的工作量，新的启动命令则缩短了内存清理时间。两者同时使用时，[脚本模拟的日常游玩](../gameplay.md)中的长 tick 减少了。此外还包含旨在缩短世界保存期间服务器停顿时间的实验功能，默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
 
 以往测试结果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -22,7 +22,7 @@ Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 For
 sha256sum -c SHA256SUMS
 unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 首次启动时会下载 Minecraft 依赖项。请阅读 [Minecraft EULA](https://www.minecraft.net/eula)，仅在同意后接受协议。允许玩家加入前，请先按照[安装指南](INSTALL.md)操作。LuckPerms 为可选插件；如需安装，请参阅[安装指南中的可选插件说明](INSTALL.md#可选安装-luckperms)。
@@ -31,7 +31,9 @@ ArmoraMC 的旧名称是 MCServer。在控制台运行 `armoramc native status` 
 
 ## 基准测试结果
 
-首个 alpha 版本测试了每批 4,096 个调色板条目，测量范围包括 FFM 和缓冲区复制。结果因设备而异。
+**日常游玩。** 在 ARM64 KVM 虚拟机上，十名由脚本控制的玩家在同一个世界中游玩。使用上述启动命令的 ArmoraMC 开发版本，[超过 50 ms 的 tick](../gameplay.md) 比使用默认 JVM 选项的 Purpur 2662 少 60%；Purpur 也使用相同选项时少 36%。之前双方使用另一组相同选项的测试结果为 22%。在 Galaxy A23 上没有变快，也未在 ARM64 Linux 物理服务器上测试。
+
+**原生加速。** 首个 alpha 版本测试了每批 4,096 个调色板条目，测量范围包括 FFM 和缓冲区复制。结果因设备而异。
 
 | 平台 | Java | Zig NEON | 耗时变化 |
 |---|---:|---:|---:|

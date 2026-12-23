@@ -29,6 +29,17 @@ Patch `0039` compares a Java remap table with one Zig transform over packed word
 - **Chunk transmission.** `ClientboundLevelChunkPacketData.java:75–80,116–130` wraps a Java byte array. `LevelChunkSection.write` passes through `PalettedContainer.Data.write` to `FriendlyByteBuf.writeFixedSizeLongArray` at lines 269–273, which calls `writeLong` per packed word. There is no per-block palette repack here. Benchmark a Java bulk big-endian write first, preserving writer indices and anti-xray metadata. A separate FFM round trip adds staging copies.
 - **Entity visibility and tracking.** `ChunkMap.TrackedEntity.updatePlayer` around lines 1408–1450 combines distance checks with player visibility and pairing. Keep policy, plugin hooks and packet ordering in Java. Only reconsider a pure distance mask if a profile demonstrates dense reusable numeric batches.
 
+- **Packets such as block placement.** Reading the packet is a small part of the work and already runs on a network thread. Ten scripted players placed and broke 6,000 blocks each way in one minute on an ARM64 KVM guest (2026-12-23, v1.1.0-alpha JAR). JFR timed every call:
+
+  | Step | Thread | Average |
+  |---|---|---:|
+  | Decode any packet (24,570 calls) | network | 6 µs |
+  | Build the placement packet from its bytes, part of the decode | network | 0.7 µs |
+  | Handle a placement (`useItemOn`) | server | 162 µs |
+  | Handle a break (`handleBlockBreakAction`) | server | 110 µs |
+
+  The server thread part calls plugin events, checks whether building is allowed, changes Java blocks and updates neighbours, so it has to stay in Java. On an x64 PC, decoding one placement took 69 ns in Java and 64–82 ns in Zig including the Java objects. Moving it to Zig would therefore save no server thread time, while a bounds error on untrusted input could crash the server instead of disconnecting one player. Compression and encryption already run in C on ARM64 Linux.
+
 ## Acceptance test
 
 1. Use an isolated copy of the same world, identical view distance, plugin set, CPU, memory and storage limits. Compare stationary players, movement into loaded terrain, exploration into unloaded terrain, and repeated block changes across palette boundaries. Record actual client receipt and movement corrections. The existing loopback smoke client alone does not simulate this workload.

@@ -102,10 +102,14 @@ jobs:
             purpur-server/src/main/java/org/mcserver/acceleration/SpreadSaveAll.java \
             integration-tests/native/SpreadSaveAllChecks.java
           for spread in false true; do
-            java -Darmoramc.spreadSaveAll="$spread" -cp .armora-world-classes org.mcserver.acceleration.SpreadSaveAllChecks
+            java -Darmoramc.spreadSaveAll="$spread" -Darmoramc.spreadSaveAllPlayers=true -cp .armora-world-classes org.mcserver.acceleration.SpreadSaveAllChecks
           done
           java -Darmoramc.spreadSaveAll=true -Darmoramc.spreadSaveAllMicros=1 -Darmoramc.spreadSaveAllTicks=99999 \
             -cp .armora-world-classes org.mcserver.acceleration.SpreadSaveAllChecks
+          javac -d .armora-world-classes \
+            purpur-server/src/main/java/org/mcserver/diagnostics/PermissionTrace.java \
+            integration-tests/native/PermissionTraceChecks.java
+          java -cp .armora-world-classes org.mcserver.diagnostics.PermissionTraceChecks
 
       - name: Check live flush eligibility and drain counters
         run: |

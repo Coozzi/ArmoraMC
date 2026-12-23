@@ -1,0 +1,233 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 23 Dec 2026 00:00:00 +0900
+Subject: [PATCH] Look up less per natural spawn attempt
+
+
+diff --git a/net/minecraft/world/attribute/EnvironmentAttributeSystem.java b/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
+--- a/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
++++ b/net/minecraft/world/attribute/EnvironmentAttributeSystem.java
+@@ -129,6 +129,37 @@
+         return sampler == null ? attribute.defaultValue() : sampler.getValue(pos, biomeInterpolator);
+     }
+
++    // ArmoraMC start - spawn lookups
++    private java.util.@Nullable Set<net.minecraft.world.entity.EntityType<?>> armora$mobsWithSpawnCosts;
++    private int armora$knownBiomes;
++
++    /** Whether nothing but the biome at the exact position changes the value. The only positional layers are biome layers. */
++    public boolean armora$isBiomeOnly(final EnvironmentAttribute<?> attribute) {
++        final EnvironmentAttributeSystem.ValueSampler<?> sampler = this.getValueSampler(attribute);
++        return sampler != null && attribute.isFullResolutionBiomes()
++            && sampler.layers.size() == 1 && sampler.layers.getFirst() instanceof EnvironmentAttributeLayer.Positional;
++    }
++
++    /** The value in a biome, for an attribute that only depends on it. */
++    public <Value> Value armora$getBiomeValue(final EnvironmentAttribute<Value> attribute, final Holder<Biome> biome) {
++        return attribute.sanitizeValue(biome.value().getAttributes().applyModifier(attribute, this.getValueSampler(attribute).baseValue));
++    }
++
++    /** Every mob that has a spawn cost in some biome. Null when more than the biome decides it. Server thread only. */
++    public java.util.@Nullable Set<net.minecraft.world.entity.EntityType<?>> armora$mobsWithSpawnCosts(final RegistryAccess registryAccess) {
++        final net.minecraft.core.Registry<Biome> biomes = registryAccess.lookupOrThrow(Registries.BIOME);
++        // A plugin may add biomes while the server runs.
++        if (this.armora$knownBiomes != biomes.size() && this.armora$isBiomeOnly(EnvironmentAttributes.NATURAL_MOB_SPAWNS)) {
++            this.armora$knownBiomes = biomes.size();
++            final java.util.Set<net.minecraft.world.entity.EntityType<?>> mobs = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
++            biomes.listElements()
++                .forEach(biome -> mobs.addAll(this.armora$getBiomeValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, biome).allSpawnCosts().keySet()));
++            this.armora$mobsWithSpawnCosts = mobs;
++        }
++        return this.armora$mobsWithSpawnCosts;
++    }
++    // ArmoraMC end - spawn lookups
++
+     @VisibleForTesting
+     <Value> Value getConstantBaseValue(final EnvironmentAttribute<Value> attribute) {
+         EnvironmentAttributeSystem.ValueSampler<Value> sampler = this.getValueSampler(attribute);
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -83,6 +83,7 @@
+         Iterable<Entity> entities = level.getAllEntities();
+         PotentialCalculator spawnPotential = new PotentialCalculator();
+         Object2IntOpenHashMap<MobCategory> mobCounts = new Object2IntOpenHashMap<>();
++        final java.util.Set<EntityType<?>> mobsWithCosts = org.mcserver.acceleration.SpawnLookups.ENABLED ? level.environmentAttributes().armora$mobsWithSpawnCosts(level.registryAccess()) : null; // ArmoraMC - spawn lookups
+
+         for (Entity entity : entities) {
+             if (!(entity instanceof Mob mob && (mob.isPersistenceRequired() || mob.requiresCustomPersistence()))) {
+@@ -97,11 +98,19 @@
+                     // Paper end - Only count natural spawns
+                     BlockPos pos = entity.blockPosition();
+                     chunkGetter.query(ChunkPos.pack(pos), chunk -> {
++                        // ArmoraMC start - spawn lookups
++                        final boolean mayHaveCost = mobsWithCosts == null || mobsWithCosts.contains(entity.getType());
++                        if (mayHaveCost || org.mcserver.acceleration.SpawnLookups.VERIFY) {
+                         MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
+                         MobSpawnSettings.MobSpawnCost mobSpawnCost = naturalMobSpawns.getMobSpawnCost(entity.getType());
++                        if (!mayHaveCost) {
++                            org.mcserver.acceleration.SpawnLookups.compared(org.mcserver.acceleration.SpawnLookups.COSTS, mobSpawnCost == null);
++                        }
+                         if (mobSpawnCost != null) {
+                             spawnPotential.addCharge(entity.blockPosition(), mobSpawnCost.charge());
+                         }
++                        }
++                        // ArmoraMC end - spawn lookups
+
+                         if (localMobCapCalculator != null && entity instanceof Mob) { // Paper - Optional per player mob spawns
+                             localMobCapCalculator.addMob(chunk.getPos(), category);
+@@ -260,7 +269,7 @@
+         StructureManager structureManager = level.structureManager();
+         ChunkGenerator generator = level.getChunkSource().getGenerator();
+         int yStart = start.getY();
+-        BlockState state = level.getBlockStateIfLoadedAndInBounds(start); // Paper - don't load chunks for mob spawn
++        BlockState state = getStartState(level, chunk, start); // Paper - don't load chunks for mob spawn // ArmoraMC - spawn lookups
+         if (state != null && !state.isRedstoneConductor(chunk, start)) { // Paper - don't load chunks for mob spawn
+             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+             int clusterSize = 0;
+@@ -282,6 +291,7 @@
+                     double zz = z + 0.5;
+                     Player nearestPlayer = level.getNearestPlayer(xx, yStart, zz, -1.0, level.purpurConfig.mobSpawningIgnoreCreativePlayers); // Purpur - mob spawning option to ignore creative players
+                     if (nearestPlayer != null) {
++                        boolean drawnHere = false; // ArmoraMC - spawn lookups
+                         double nearestPlayerDistanceSqr = nearestPlayer.distanceToSqr(xx, yStart, zz);
+                         if (level.isLoadedAndInBounds(pos) && isRightDistanceToPlayerAndSpawnPoint(level, chunk, pos, nearestPlayerDistanceSqr)) { // Paper - don't load chunks for mob spawn
+                             if (currentSpawnData == null) {
+@@ -294,10 +304,11 @@
+
+                                 currentSpawnData = nextSpawnData.get();
+                                 max = currentSpawnData.count().sample(level.random);
++                                drawnHere = true; // ArmoraMC - spawn lookups
+                             }
+
+                             // Paper start - PreCreatureSpawnEvent
+-                            PreSpawnStatus doSpawning = isValidSpawnPostitionForType(level, mobCategory, structureManager, generator, currentSpawnData, pos, nearestPlayerDistanceSqr);
++                            PreSpawnStatus doSpawning = isValidSpawnPostitionForType(level, mobCategory, structureManager, generator, currentSpawnData, pos, nearestPlayerDistanceSqr, drawnHere); // ArmoraMC - spawn lookups
+                             // Paper start - per player mob count backoff
+                             if (doSpawning == PreSpawnStatus.ABORT || doSpawning == PreSpawnStatus.CANCELLED) {
+                                 level.getChunkSource().chunkMap.updateFailurePlayerMobTypeMap(pos.getX() >> 4, pos.getZ() >> 4, mobCategory);
+@@ -349,6 +360,21 @@
+         }
+     }
+
++    // ArmoraMC start - spawn lookups
++    /** The same as level.getBlockStateIfLoadedAndInBounds, without looking for the chunk again. */
++    private static @Nullable BlockState getStartState(final ServerLevel level, final ChunkAccess chunk, final BlockPos start) {
++        if (!org.mcserver.acceleration.SpawnLookups.ENABLED || level.captureTreeGeneration || !(chunk instanceof LevelChunk)
++            || chunk.getPos().x() != start.getX() >> 4 || chunk.getPos().z() != start.getZ() >> 4 || level.isOutsideBuildHeight(start)) {
++            return level.getBlockStateIfLoadedAndInBounds(start);
++        }
++        final BlockState state = level.getWorldBorder().isWithinBounds(start) ? chunk.getBlockState(start) : null;
++        if (org.mcserver.acceleration.SpawnLookups.VERIFY) {
++            org.mcserver.acceleration.SpawnLookups.compared(org.mcserver.acceleration.SpawnLookups.START, state == level.getBlockStateIfLoadedAndInBounds(start));
++        }
++        return state;
++    }
++    // ArmoraMC end - spawn lookups
++
+     private static boolean isRightDistanceToPlayerAndSpawnPoint(
+         final ServerLevel level, final ChunkAccess chunk, final BlockPos.MutableBlockPos pos, final double nearestPlayerDistanceSqr
+     ) {
+@@ -381,10 +407,25 @@
+         final ChunkGenerator generator,
+         final MobSpawnSettings.SpawnerData currentSpawnData,
+         final BlockPos.MutableBlockPos pos,
+-        final double nearestPlayerDistanceSqr
++        final double nearestPlayerDistanceSqr,
++        final boolean drawnHere // ArmoraMC - spawn lookups; currentSpawnData was just drawn from the mobs of this position
+     ) {
+         // Paper start - PreCreatureSpawnEvent
+         EntityType<?> type = currentSpawnData.type();
++        // ArmoraMC start - spawn lookups
++        RandomSource random = level.random;
++        RandomSource checkedRandom = null;
++        boolean checked = false;
++        if (org.mcserver.acceleration.SpawnLookups.ENABLED && !org.mcserver.acceleration.SpawnLookups.hasListeners()) {
++            if (!org.mcserver.acceleration.SpawnLookups.VERIFY) {
++                return armora$isValidWithoutListeners(level, mobCategory, structureManager, generator, currentSpawnData, pos, nearestPlayerDistanceSqr, drawnHere, random) ? PreSpawnStatus.SUCCESS : PreSpawnStatus.FAIL;
++            }
++            final long seed = random.nextLong();
++            checkedRandom = RandomSource.create(seed);
++            random = RandomSource.create(seed);
++            checked = armora$isValidWithoutListeners(level, mobCategory, structureManager, generator, currentSpawnData, pos, nearestPlayerDistanceSqr, drawnHere, checkedRandom);
++        }
++        // ArmoraMC end - spawn lookups
+         com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent event = new com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent(
+                 org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level),
+                 org.bukkit.craftbukkit.entity.CraftEntityType.minecraftToBukkit(type), org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL
+@@ -401,10 +442,44 @@
+             && type.canSummon()
+             && canSpawnMobAt(level, structureManager, generator, mobCategory, currentSpawnData, pos)
+             && SpawnPlacements.isSpawnPositionOk(type, level, pos)
+-            && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, pos, level.random)
++            && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, pos, random) // ArmoraMC - spawn lookups
+             && level.noCollision(type.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
++        // ArmoraMC start - spawn lookups
++        if (checkedRandom != null) {
++            org.mcserver.acceleration.SpawnLookups.compared(org.mcserver.acceleration.SpawnLookups.CHECKS, checked == success && checkedRandom.nextLong() == random.nextLong());
++        }
++        // ArmoraMC end - spawn lookups
+         return success ? PreSpawnStatus.SUCCESS : PreSpawnStatus.FAIL; // Paper - PreCreatureSpawnEvent
+     }
++
++    // ArmoraMC start - spawn lookups
++    /** The steps above without the event. The position is tested before the mob list, which needs no search for a mob just drawn from it. */
++    private static boolean armora$isValidWithoutListeners(
++        final ServerLevel level,
++        final MobCategory mobCategory,
++        final StructureManager structureManager,
++        final ChunkGenerator generator,
++        final MobSpawnSettings.SpawnerData currentSpawnData,
++        final BlockPos.MutableBlockPos pos,
++        final double nearestPlayerDistanceSqr,
++        final boolean drawnHere,
++        final RandomSource random
++    ) {
++        final EntityType<?> type = currentSpawnData.type();
++        if (type.getCategory() == MobCategory.MISC
++            || !type.canSpawnFarFromPlayer() && nearestPlayerDistanceSqr > type.getCategory().getDespawnDistance() * type.getCategory().getDespawnDistance()
++            || !type.canSummon()
++            || !SpawnPlacements.isSpawnPositionOk(type, level, pos)) {
++            return false;
++        }
++        if (drawnHere && org.mcserver.acceleration.SpawnLookups.VERIFY) {
++            org.mcserver.acceleration.SpawnLookups.compared(org.mcserver.acceleration.SpawnLookups.DRAWN, canSpawnMobAt(level, structureManager, generator, mobCategory, currentSpawnData, pos));
++        }
++        return (drawnHere || canSpawnMobAt(level, structureManager, generator, mobCategory, currentSpawnData, pos))
++            && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, pos, random)
++            && level.noCollision(type.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
++    }
++    // ArmoraMC end - spawn lookups
+
+     private static @Nullable Mob getMobForSpawn(final ServerLevel level, final EntityType<?> type) {
+         try {
+@@ -438,7 +513,7 @@
+         final RandomSource random,
+         final BlockPos pos
+     ) {
+-        Holder<Biome> biome = level.getBiome(pos);
++        Holder<Biome> biome = org.mcserver.acceleration.SpawnLookups.ENABLED && mobCategory != MobCategory.WATER_AMBIENT ? null : level.getBiome(pos); // ArmoraMC - spawn lookups
+         return mobCategory == MobCategory.WATER_AMBIENT && biome.is(BiomeTags.REDUCED_WATER_AMBIENT_SPAWNS) && random.nextFloat() < 0.98F
+             ? Optional.empty()
+             : mobsAt(level, structureManager, generator, mobCategory, pos).getRandom(random);
+diff --git a/net/minecraft/world/level/StructureManager.java b/net/minecraft/world/level/StructureManager.java
+--- a/net/minecraft/world/level/StructureManager.java
++++ b/net/minecraft/world/level/StructureManager.java
+@@ -201,5 +201,17 @@
+     public Map<Structure, LongSet> getAllStructuresAt(final int x, final int y, final int z) {
+         int sectionX = SectionPos.blockToSectionCoord(x);
+         int sectionZ = SectionPos.blockToSectionCoord(z);
++        // ArmoraMC start - spawn lookups; a loaded chunk needs no search by status
++        if (org.mcserver.acceleration.SpawnLookups.ENABLED && this.level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
++            final net.minecraft.world.level.chunk.LevelChunk loaded = serverLevel.getChunkIfLoaded(sectionX, sectionZ);
++            if (loaded != null) {
++                final Map<Structure, LongSet> references = loaded.getAllReferences();
++                if (org.mcserver.acceleration.SpawnLookups.VERIFY) {
++                    org.mcserver.acceleration.SpawnLookups.compared(org.mcserver.acceleration.SpawnLookups.STRUCTURES, references.equals(this.level.getChunk(sectionX, sectionZ, ChunkStatus.STRUCTURE_REFERENCES).getAllReferences()));
++                }
++                return references;
++            }
++        }
++        // ArmoraMC end - spawn lookups
+         return this.level.getChunk(sectionX, sectionZ, ChunkStatus.STRUCTURE_REFERENCES).getAllReferences();
+     }

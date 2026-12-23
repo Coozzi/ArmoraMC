@@ -11,6 +11,8 @@ ArmoraMC's primary optimization goal is sustained gameplay performance on physic
 3. Report the affected operation's latency and throughput with JVM CPU time, memory and I/O. For asynchronous work, include queue age, final drain time and reload checks. Moving work outside a timing window can conceal a backlog.
 4. Prefer a repeatable gameplay gain within the resource budget, even if it costs some CPU. When results are indistinguishable, prefer lower resource use. Verify world and plugin behavior and apply the existing feature-specific activation checks before changing defaults.
 
+The [mixed play load](gameplay.md#reproduction) is the default workload for step 1. It runs several servers one after another and judges the paired differences by limits that you set in advance. Reverse the order in every second round.
+
 ## Build a disposable seed
 
 Use the tagged source checkout on Linux ARM64 with JDK 25, Python 3.10 or later, and Zig 0.15.2. Build the [ARM64 package](architecture.md). Obtain the exact Purpur 26.3 build 2662 Paperclip JAR from the upstream project. Confirm its SHA-256 matches `7de4b76859d6611764c250833d5f658166f8a756440c01a27904d2400cf7a1d3`. Keep it outside the seed directory.

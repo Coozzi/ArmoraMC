@@ -70,8 +70,8 @@ def run(stage):
             raise AssertionError((line, expected))
 
     def start_trace():
-        # Joining sends the command tree. Its permission checks can fill the 128-entry trace and
-        # push the probe out on a slow host, so begin only once no checks are arriving.
+        # Joining sends the command tree. Its permission checks arrive in bulk and could
+        # push the probe out of the short trace in older builds, so begin only once no checks are arriving.
         for _ in range(30):
             console('mcserver permission trace MCTest')
             wait('Tracing MCTest')

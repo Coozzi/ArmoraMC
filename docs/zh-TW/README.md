@@ -8,7 +8,7 @@ Purpur 負責世界、tick 迴圈與外掛。ArmoraMC 使用 Java 25 的 Foreign
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安裝指南](INSTALL.md) · [安全性](SECURITY.md) · [參與貢獻](CONTRIBUTING.md) · [ARM64 測試結果](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 可測試旨在縮短世界儲存期間伺服器停頓時間的實驗功能。所有實驗功能預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此測試版本減少了每次嘗試自然生成生物時的工作量，新的啟動指令則縮短了記憶體清理時間。兩者同時使用時，[指令碼模擬的一般遊玩](../gameplay.md)中的長 tick 減少了。此外還包含旨在縮短世界儲存期間伺服器停頓時間的實驗功能，預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
 
 歷次測試結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -22,7 +22,7 @@ Purpur 負責世界、tick 迴圈與外掛。ArmoraMC 使用 Java 25 的 Foreign
 sha256sum -c SHA256SUMS
 unzip ArmoraMC-v1.1.0-alpha-linux-arm64.zip -d armoramc
 cd armoramc
-java -Xms1G -Xmx2G -jar server.jar --nogui
+java -Xms2G -Xmx2G -XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders -jar server.jar --nogui
 ```
 
 首次啟動時會下載 Minecraft 相依項目。伺服器不需要安裝任何外掛即可啟動，`plugins.required` 預設為 `[]`；在主控台執行 `armoramc doctor` 可確認沒有必需外掛。LuckPerms 為選用外掛，安裝方式請參閱[安裝指南中的選用 LuckPerms 說明](INSTALL.md#選用安裝-luckperms)。只有隔離的相容性測試會依設計要求 LuckPerms。請先閱讀 [Minecraft EULA](https://www.minecraft.net/eula)，只有在同意條款後才接受。開放玩家加入前，請先依照[安裝指南](INSTALL.md)完成設定。
@@ -31,7 +31,9 @@ ArmoraMC 先前名為 MCServer。在主控台執行 `armoramc native status`，�
 
 ## 基準測試結果
 
-首個 alpha 版本測試每批次處理 4,096 個調色盤項目，計時包含 FFM 與緩衝區複製。不同裝置的測試時間有所差異。
+**一般遊玩。** 在 ARM64 KVM 虛擬機器上，十名由指令碼控制的玩家在同一個世界中遊玩。使用上述啟動指令的 ArmoraMC 開發版本，[超過 50 ms 的 tick](../gameplay.md) 比使用預設 JVM 選項的 Purpur 2662 少 60%；Purpur 也使用相同選項時少 36%。先前雙方使用另一組相同選項的測試結果為 22%。在 Galaxy A23 上沒有變快，也未在 ARM64 Linux 實體伺服器上測試。
+
+**原生加速。** 首個 alpha 版本測試每批次處理 4,096 個調色盤項目，計時包含 FFM 與緩衝區複製。不同裝置的測試時間有所差異。
 
 | 平台 | Java | Zig NEON | 時間變化 |
 |---|---:|---:|---:|

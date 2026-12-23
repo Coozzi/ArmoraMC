@@ -40,6 +40,7 @@ import org.bukkit.scheduler.BukkitRunnable;
  */
 public final class SoakProbe extends JavaPlugin implements Listener {
     private static final int EDIT_Y = 200;
+    private static final int VERIFY_PER_TICK = 10;
     private static final Material[] CYCLE = {Material.STONE, Material.GLASS, Material.OAK_PLANKS, Material.AIR};
     private final List<Long> minute = new ArrayList<>();
     private final List<Long> all = new ArrayList<>();
@@ -237,24 +238,43 @@ public final class SoakProbe extends JavaPlugin implements Listener {
             throw new IllegalStateException("Missing soak ledger", e);
         }
         World world = Bukkit.getWorlds().get(0);
-        int checked = 0;
+        List<String[]> blockLines = new ArrayList<>();
         Set<String> expected = new HashSet<>();
         Set<Long> chunks = new HashSet<>();
         for (String line : lines) {
             String[] f = line.split(" ");
             if (f[0].equals("block")) {
-                World w = Bukkit.getWorld(org.bukkit.NamespacedKey.fromString(f[1]));
-                Material found = w.getBlockAt(Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4])).getType();
-                if (found != Material.valueOf(f[5]))
-                    throw new IllegalStateException("Block mismatch at " + line + ": " + found);
-                checked++;
+                blockLines.add(f);
             } else {
                 expected.add(f[1]);
                 chunks.add(Chunk.getChunkKey(Integer.parseInt(f[2]), Integer.parseInt(f[3])));
             }
         }
+        // Each position loads its chunk on the server thread. A few per tick keep a slow host clear of the watchdog,
+        // which still reports a load that never finishes.
+        new BukkitRunnable() {
+            int next;
+
+            @Override public void run() {
+                for (int end = Math.min(next + VERIFY_PER_TICK, blockLines.size()); next < end; next++) {
+                    String[] f = blockLines.get(next);
+                    World w = Bukkit.getWorld(org.bukkit.NamespacedKey.fromString(f[1]));
+                    Material found = w.getBlockAt(Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4])).getType();
+                    if (found != Material.valueOf(f[5])) {
+                        cancel();
+                        getLogger().severe("Block mismatch at " + String.join(" ", f) + ": " + found);
+                        return;
+                    }
+                }
+                if (next < blockLines.size()) return;
+                cancel();
+                verifyStands(world, chunks, expected, next);
+            }
+        }.runTaskTimer(this, 1, 1);
+    }
+
+    private void verifyStands(World world, Set<Long> chunks, Set<String> expected, int blocksChecked) {
         for (long key : chunks) world.addPluginChunkTicket((int) key, (int) (key >> 32), this);
-        int blocksChecked = checked;
         new BukkitRunnable() {
             int waited;
 

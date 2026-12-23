@@ -1,0 +1,7 @@
+name: SpawnProbe
+version: 1
+main: org.mcserver.test.SpawnProbe
+api-version: '26.3'
+commands:
+  spawnprobe:
+    description: Test natural spawning
