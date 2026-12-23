@@ -5,6 +5,7 @@ from pathlib import Path
 
 import gameplay
 import gameplay_summary as summary
+from client import Client
 
 
 def made_up(name, slow=0, mean=20.0, ahead=6, **changes):
@@ -25,6 +26,24 @@ class GameplayTests(unittest.TestCase):
     def test_summary_counts_slow_ticks(self):
         row = made_up('a', slow=24)['summary']
         self.assertEqual((row['over50'], row['p50'], row['p99'], row['tps']), (24, 20.0, 60.0, 20.0))
+
+    def test_replies_are_matched_to_their_questions(self):
+        client = Client.__new__(Client)
+        packets = iter([(4, b'\x02'), (4, b'\x01'), (4, b'\x04')])
+        client.route, client.asked, client.waiting, client.replies, sent = False, 0, {}, [], []
+        client.send = lambda packet, data: sent.append((packet, data))
+        for _ in range(5):
+            client.ask()
+        client.read = lambda: next(packets, None) or (_ for _ in ()).throw(EOFError())
+        client.listen()
+        # An answer covers all questions up to its number, and a late one covers nothing.
+        self.assertEqual((len(client.replies), list(client.waiting)), (4, [5]))
+        self.assertEqual({len(data) for _, data in sent}, {11})
+
+    def test_summary_of_reply_times(self):
+        row = gameplay.summary(made_up('a', replyMs=[10.0] * 98 + [90.0] * 2))
+        self.assertEqual((row['replyMean'], row['replyP99']), (11.6, 90.0))
+        self.assertIsNone(made_up('a')['summary']['replyMean'])
 
     def test_pauses_come_from_the_collector_log(self):
         log = ('[2.5s] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 627M->167M(1024M) 21.532ms\n[3.0s] GC(1) Concurrent Mark Cycle 99.1ms\n'

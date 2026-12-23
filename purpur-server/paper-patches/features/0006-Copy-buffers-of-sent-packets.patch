@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Wed, 23 Dec 2026 19:00:00 +0900
+Subject: [PATCH] Copy buffers and items of sent packets that a plugin may change
+
+
+diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
+@@ -1297,7 +1297,7 @@
+             }
+         }
+ 
+-        ClientboundMapItemDataPacket packet = new ClientboundMapItemDataPacket(new MapId(map.getId()), map.getScale().getValue(), map.isLocked(), icons, new MapItemSavedData.MapPatch(0, 0, 128, 128, data.buffer));
++        ClientboundMapItemDataPacket packet = new ClientboundMapItemDataPacket(new MapId(map.getId()), map.getScale().getValue(), map.isLocked(), icons, new MapItemSavedData.MapPatch(0, 0, 128, 128, data.buffer.clone())); // ArmoraMC - the network thread reads it later, when the caller may have changed it
+         this.getHandle().connection.send(packet);
+     }
+ 
+@@ -2309,7 +2309,7 @@
+     }
+ 
+     private void sendCustomPayload(Identifier id, byte[] message) {
+-        ClientboundCustomPayloadPacket packet = new ClientboundCustomPayloadPacket(new DiscardedPayload(id, message));
++        ClientboundCustomPayloadPacket packet = new ClientboundCustomPayloadPacket(new DiscardedPayload(id, message.clone())); // ArmoraMC - the network thread reads it later, when the caller may have changed it
+         this.getHandle().connection.send(packet);
+     }
+ 
+@@ -3120,9 +3120,9 @@
+         final int slot = this.getHandle().getInventory().getSelectedSlot();
+         this.getHandle().connection.send(new ClientboundBundlePacket(
+             List.of(
+-                new ClientboundSetPlayerInventoryPacket(slot, bookItem),
++                new ClientboundSetPlayerInventoryPacket(slot, bookItem.copy()), // ArmoraMC - the network thread reads it later, when the caller may have changed it
+                 new ClientboundOpenBookPacket(InteractionHand.MAIN_HAND),
+-                new ClientboundSetPlayerInventoryPacket(slot, selectedItem)
++                new ClientboundSetPlayerInventoryPacket(slot, selectedItem.copy())
+             )
+         ));
+     }

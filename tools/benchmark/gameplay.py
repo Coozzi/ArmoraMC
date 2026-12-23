@@ -1,14 +1,17 @@
 """Compare servers under mixed play: residents walk between animals, villagers, hoppers and redstone while explorers
 fly over new terrain. Every run uses a fresh disposable world with the same seed. Only use trusted test inputs."""
 import argparse
+import itertools
 import json
 import math
 import os
+import random
 import re
 import shutil
 import socket
 import struct
 import tempfile
+import threading
 import time
 from functools import partial
 from pathlib import Path
@@ -20,6 +23,7 @@ from client import offline_id
 HALF, LANE, FLOOR = 28, 9, 110  # must match GameplayProbe
 WALK, FLY = 0.2, 0.4  # blocks per client tick
 DIRECTIONS = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+ASKS = 30  # questions per second from all clients together
 TOTAL = 'whole process'
 JVM = re.compile(r'^-(XX:[+-]?[A-Za-z0-9]+(=[A-Za-z0-9]+)?|D(armoramc|Paper)\.[A-Za-z]+=[A-Za-z0-9]+)$')
 
@@ -39,6 +43,17 @@ def explorer(i, n):
 def rewind(path, n, position):
     """The latest step of a path, up to step n, that is closest to where the server put the player."""
     return min(range(n, max(-1, n - 1200), -1), key=lambda k: math.dist(path(k), position))
+
+
+def ask(clients, stop):
+    """Lets one client after the other ask the server something, at times that are independent of its ticks."""
+    for client in itertools.cycle(clients):
+        if stop.wait(random.uniform(0, 2 / ASKS)):
+            return
+        try:
+            client.ask()
+        except OSError:  # the run has ended or failed, which its main thread reports
+            return
 
 
 def percentile(values, p):
@@ -78,7 +93,7 @@ def pauses(log):
 
 
 def summary(run):
-    ms = [n / 1e6 for n in run['ns']]
+    ms, reply = [n / 1e6 for n in run['ns']], run.get('replyMs')
     wall = sum(run['intervalNs']) / 1e9
     return dict(tps=round(len(ms) / wall, 2), mean=round(sum(ms) / len(ms), 2), p50=round(percentile(ms, 50), 2),
                 p95=round(percentile(ms, 95), 2), p99=round(percentile(ms, 99), 2), max=round(max(ms), 1),
@@ -87,6 +102,7 @@ def summary(run):
                 aheadMean=round(sum(run['ahead']) / len(run['ahead']), 2) if run['ahead'] else None,
                 chunks=run['chunks'], cpuCores=round(sum(v[0] for v in run['threadCpuMs'].values()) / 1000 / wall, 2),
                 mainCore=round(run['threadCpuMs'].get('Server thread', [0])[0] / 1000 / wall, 2),
+                replyMean=round(sum(reply) / len(reply), 2) if reply else None, replyP99=percentile(reply, 99) if reply else None,
                 entities=run['population'][-1][1], teleports=run['teleports'], flown=run.get('flown'))
 
 
@@ -113,6 +129,7 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
             flags.append('-XX:StartFlightRecording=settings=profile,dumponexit=true,filename=' + str(jfr.resolve()))
         server = launch(jar, root, flags, heap)
         clients = []
+        stop = threading.Event()
         try:
             server.wait(r'Done \(', 900)
             for name in names:
@@ -137,6 +154,7 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
                     start = steps[:]
                     threads = kernel_threads(server.proc.pid)
                     server.command(f'mcplay measure {seconds}')
+                    threading.Thread(target=ask, args=(clients, stop), daemon=True).start()
                 for i, client in enumerate(clients):
                     if seen[i] != client.teleports:
                         # Go on from where the server put the player, as a real client does.
@@ -150,6 +168,7 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
                     if any('GAMEPLAY_DONE ' in line for line in server.all_lines[-50:]):
                         done = True
                         break
+            stop.set()
             if not done:
                 raise RuntimeError('measurement did not finish')
             peak, threads = compare.rss_hwm(server.proc.pid), spent(threads, kernel_threads(server.proc.pid))
@@ -162,6 +181,7 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
             print('\n'.join(line[:300] for line in server.all_lines[-20:]))
             raise
         finally:
+            stop.set()
             for client in clients:
                 try:
                     client.close()
@@ -178,6 +198,7 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
         gc_log = root / 'gc.log'  # not here when the server runs on another device
         result, = records(server.all_lines, 'GAMEPLAY_DONE ')
         result.update(slow=records(server.all_lines, 'GAMEPLAY_SLOW '), chunks=chunks, teleports=teleports, flown=flown,
+                      replyMs=[round(s * 1000, 2) for c in clients for s in c.replies], unanswered=sum(len(c.waiting) for c in clients),
                       peakRssMiB=peak and round(peak / 2**20), kernelThreadMs=threads, pauses=pauses(gc_log.read_text()) if gc_log.exists() else None,
                       badLines=bad_lines(server.all_lines),
                       status=[line.split('GAMEPLAY_STATUS ', 1)[1].strip() for line in server.all_lines

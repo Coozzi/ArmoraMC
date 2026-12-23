@@ -1,6 +1,6 @@
 # Ordinary play on ARM64, compared with Purpur
 
-2026-12-23 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 and 0055 · Purpur 2662
+2026-12-24 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0056 · Purpur 2662
 
 **On the ARM64 guest, ArmoraMC with its start command had 60% fewer ticks over 50 ms than Purpur with default JVM options. When Purpur used the same options, the difference was 36%.** An earlier series with other equal options gave 22%. Every server stayed at 20 TPS. On the phone the build alone was slightly slower than Purpur.
 
@@ -38,6 +38,22 @@ The [results file](results/gameplay/arm64-start-command.json) holds every run wi
 | ArmoraMC, start command | 27.8 ms | 53.5 ms | 541 | 127 ms | 10.5 s | 1 | 965 MiB |
 
 The heap left after a collection grew during the first five minutes on every server and then stayed level. In this single run ArmoraMC had more slow ticks with the full start command than with huge pages only, unlike in the six short rounds. One flying player reached a mountain after 2,145 blocks and stayed there, on Purpur as well. See the [results file](results/gameplay/arm64-thirty-minutes.json).
+
+### Fewer wake-ups of the network thread
+
+This series came after the tables above and measured patch 0056 alone, with the start command on both sides. Four rounds gave eight pairs of neighbouring runs. In this load each of the ten players also asks the server three questions per second, and the test records how long the answer takes.
+
+| Median of the runs | Wake-up for every packet | Batched wake-ups | Median of the paired differences |
+|---|---:|---:|---|
+| Mean tick | 27.2 ms | 24.8 ms | −2.5 ms, lower in 8 of 8 pairs |
+| Tick p99 | 52.2 ms | 48.6 ms | −3.2 ms, lower in 6 of 8 |
+| Ticks over 50 ms, all runs | 374 of 28,800 | 274 | −27%, lower in 7 of 8 |
+| Longest tick | 94 ms | 97 ms | +0.5 ms, at worst +44 ms |
+| Mean time to an answer | 60.0 ms | 57.9 ms | −2.2 ms, lower in 8 of 8 |
+| p99 time to an answer | 104.7 ms | 103.1 ms | −1.9 ms, lower in 5 of 8 |
+| CPU of the whole process per tick | 86.4 ms | 84.2 ms | −2.5 ms, lower in 8 of 8 |
+
+It passed every limit fixed before the runs, so it is on by default. One value outside the limits got worse: the longest time from one tick to the next rose by a median of 8 ms. The measured build had the patch behind a switch that was off by default. See the [results file](results/gameplay/arm64-packet-wakeups.json).
 
 ### Earlier series
 
@@ -80,6 +96,8 @@ ArmoraMC alone had a 3.6 ms higher p99 and 6% more slow ticks. It was lower in o
 
 **Patch 0055, blocks that affect entities.** For every block an entity touches, the server collected effects such as fire or freezing. It now skips that step when the blocks recorded no effect. This part has no switch and was not measured alone.
 
+**Patch 0056, network wake-ups.** During a tick the server queues packets and flushes each connection once at the end. Each queued packet used to wake the network thread, which costs the server thread a system call whenever that thread sleeps. Now only the flush, every 32nd packet of a connection and every chunk wake it. The order of packets stays the same. The switch `-Darmoramc.disableBatchedWakeups=true` restores a wake-up for every packet. The patch also copies the buffers that plugins pass to `sendMap`, `sendPluginMessage` and `openBook`, because the network thread may now read them a little later.
+
 **Start command.** The guides now use these options:
 
 ```sh
@@ -101,6 +119,7 @@ The last two options each missed a limit when added alone: `MaxTenuringThreshold
 | ZGC | p99 25 and 49 ms higher in two rounds |
 | `MaxGCPauseMillis=20` | Half as many ticks over 75 ms, but 14 and 70 more over 50 ms in two rounds |
 | `AlwaysPreTouch` with huge pages | Mean tick 0.6 ms higher, in all six rounds ([results](results/gameplay/arm64-collector-options.json)) |
+| Later marking: `-XX:-G1UseAdaptiveIHOP -XX:InitiatingHeapOccupancyPercent=60` | Collector time 5% lower in all eight pairs, but ticks over 50 ms did not change (323 and 325) and p99 was 1.2 ms higher ([results](results/gameplay/arm64-packet-wakeups.json), `mark`) |
 
 The runs with helper threads are in the results file for the small heap. The raw reports of the two short trials with ZGC and `MaxGCPauseMillis` are not published.
 
@@ -109,6 +128,7 @@ The runs with helper threads are in the results file for the small heap. The raw
 - **Spawn lookups.** A [test server](../integration-tests/spawn-lookups.py) repeats every original lookup and check and compares the answers. In 4.9 million comparisons at three structures, in the Nether and in the End there was no difference. Seven builds with one deliberate fault each failed this test before the last review. An eighth fault, in the world border check, went unnoticed. Natural spawning only runs in chunks that lie completely inside the border, so that check never fails there.
 - **Listeners.** A listener added while the server runs sees and cancels every natural spawn attempt.
 - **Block effects.** A [check](../integration-tests/native/BlockEffectChecks.java) compares 200,000 random sequences with a copy of the original steps. Effects and their order were equal, also after an effect that throws an exception.
+- **Network wake-ups.** A [check](../integration-tests/native/PacketWakeupChecks.java) sends 30,346 packets of five connections to a real Netty loop. The order was the same with and without the patch, and wake-ups fell from 30,646 to 1,405. Three builds with one deliberate fault each failed it. The check covers neither the epoll transport nor the whole server.
 - **Unit tests.** 10,296 tests ran with no failures and 22 skipped.
 - **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 210 ms.
 - **LuckPerms and startup.** The three-stage test passed with native mode OFF and SHADOW, and so did both startup checks. All passed again with `MaxTenuringThreshold=1` and compact headers on Windows x64.
