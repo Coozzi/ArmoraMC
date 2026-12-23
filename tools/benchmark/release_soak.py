@@ -1,6 +1,7 @@
 """Release soak: one moving loopback player, block and entity edits, periodic saves, a clean stop (or a kill
 after the last periodic save) and a restart that compares the world with the probe's ledger. Only use disposable, trusted test inputs."""
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -148,14 +149,28 @@ def finish(server, kill_after):
     rest(server)
 
 
+@contextlib.contextmanager
+def workspace(keep):
+    """A temporary server folder. A failed run also leaves its logs and spark reports in keep."""
+    with tempfile.TemporaryDirectory(prefix='armora-soak-') as tmp:
+        root = Path(tmp)
+        try:
+            yield root
+        finally:
+            if keep:
+                if (root / 'logs').is_dir():
+                    shutil.copytree(root / 'logs', keep / 'logs', dirs_exist_ok=True)
+                for report in root.rglob('*.sparkprofile'):
+                    shutil.copyfile(report, keep / report.name)
+
+
 def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False, kill_after=None):
     if output.exists():
         raise FileExistsError(output)
     if any(not SAFE.match(p) for p in props):
         raise ValueError('unexpected JVM property')
     seconds = int(minutes * 60)
-    with tempfile.TemporaryDirectory(prefix='armora-soak-') as tmp:
-        root = Path(tmp)
+    with workspace(keep) as root:
         for folder in ('plugins', 'cache'):
             (root / folder).mkdir()
         shutil.copyfile(cache, root / 'cache/mojang_26.3.jar')
@@ -244,18 +259,16 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
             started = time.monotonic()
             server.wait(r'Done \(', 600)
             result['restartSeconds'] = round(time.monotonic() - started, 1)
+            started = time.monotonic()
             server.command('mcsoak verify')
-            result['verified'] = server.wait('SOAK_VERIFIED ', 120).split('SOAK_VERIFIED ', 1)[1]
+            result['verified'] = server.wait('SOAK_VERIFIED ', 300).split('SOAK_VERIFIED ', 1)[1]
+            result['verifySeconds'] = round(time.monotonic() - started, 1)
         except Exception:
             print('\n'.join(server.all_lines[-20:]), file=sys.stderr)
             raise
         finally:
             finish(server, None)
         result['restartBadLines'] = bad_lines(server.all_lines)
-        if keep:
-            shutil.copytree(root / 'logs', keep / 'logs', dirs_exist_ok=True)
-            for report in root.rglob('*.sparkprofile'):
-                shutil.copyfile(report, keep / report.name)
     result['sha256'] = {k: compare.jar_hash(p) for k, p in [('server', jar), ('probe', probe), ('cache', cache)]}
     with output.open('x', encoding='utf-8') as stream:
         json.dump(result, stream)

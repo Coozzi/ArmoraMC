@@ -1,6 +1,8 @@
 import itertools
 import math
+import tempfile
 import unittest
+from pathlib import Path
 
 import release_soak as rs
 
@@ -28,6 +30,17 @@ class ReleaseSoakTest(unittest.TestCase):
         # The spiral keeps reaching new chunks instead of circling one area.
         self.assertGreater(reach, 200)
         self.assertLess(reach, 2000)
+
+    def test_failed_run_keeps_its_logs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            keep = Path(tmp) / 'kept'
+            with self.assertRaisesRegex(RuntimeError, 'boom'):
+                with rs.workspace(keep) as root:
+                    (root / 'logs').mkdir()
+                    (root / 'logs/latest.log').write_text('the cause')
+                    raise RuntimeError('boom')
+            self.assertEqual((keep / 'logs/latest.log').read_text(), 'the cause')
+            self.assertFalse(root.exists())
 
     def test_spiral_is_lazy(self):
         self.assertEqual(len(list(itertools.islice(rs.spiral(10 ** 9), 5))), 5)
