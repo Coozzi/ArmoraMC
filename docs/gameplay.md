@@ -1,6 +1,6 @@
 # Ordinary play on ARM64, compared with Purpur
 
-2026-12-25 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0076 · Purpur 2662
+2026-12-26 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0078 · Purpur 2662
 
 **On the ARM64 guest, ArmoraMC with its start command had 60% fewer ticks over 50 ms than Purpur with default JVM options. When Purpur used the same options, the difference was 36%.** An earlier series with other equal options gave 22%. Every server stayed at 20 TPS. On the phone the build alone was slightly slower than Purpur.
 
@@ -167,9 +167,28 @@ This series used all four CPUs of the ARM64 guest and the start command on every
 Nine players are seven residents and two explorers, in eight rounds. Thirty are 28 residents and two explorers, in six rounds. Mean tick, slow ticks, answers, CPU and memory were better in every round. Tick p99 was better in 13 of 14.
 
 - **The newer Paper** protects the server from harmful clients. It had to do no harm. Against the build before it, in the same eight rounds, the mean tick went from 15.46 to 15.48 ms, p99 from 30.6 to 31.4 ms, slow ticks from 12 to 10, and the CPU stayed the same. It held all limits.
-- **Slow ticks with thirty players.** The residents walk in step, so all of them cross a chunk border in the same tick. The server thread then builds about 500 chunk packets at once. This tick takes about 40 ms on some starts and about 54 ms on others, for the whole life of the server. It happened with every build, Purpur too. 59 of the 89 slow ticks of ArmoraMC are such ticks, and 44 of the 89 come from one run.
+- **Slow ticks with thirty players.** The residents walk in step, so all of them cross a chunk border in the same tick. The server thread then builds about 500 chunk packets at once. This tick takes about 40 ms on some starts and about 54 ms on others, for the whole life of the server. It happened with every build, Purpur too. [Patch 0078](#chunk-packets-with-less-work) removes the cause that was found. 59 of the 89 slow ticks of ArmoraMC are such ticks, and 44 of the 89 come from one run.
 
 See the results files for [nine](results/gameplay/arm64-four-cores.json) and [thirty](results/gameplay/arm64-many-players.json) players. Their other servers are `lean`, the build before the newer Paper, `small`, with the small savings that were [rejected](#tried-and-rejected), and `full`, which also starts chunks at the edge a few at a time.
+
+### Chunk packets with less work
+
+Patch 0078 changes how the server thread writes a chunk for a client. The bytes stay the same. The reason for it was the slow tick with thirty players from the series above. Eight more starts with a recorder showed why some starts are slower: Java compiles the code again on every start. In one of the four starts of the old code it left a call with several checks for every long number of a chunk. The tick at the border took 66 ms there, and 44 to 49 ms in the three others. The new code copies whole arrays, so there is no such call. The tick took 37 to 41 ms in all four starts.
+
+The series after that used four CPUs, 28 residents and 2 explorers in six rounds, and 7 residents and 2 explorers in eight. The table shows medians over the runs, and all runs together for ticks over 50 ms.
+
+| | Before, 9 players | With 0078, 9 players | Before, 30 players | With 0078, 30 players |
+|---|---:|---:|---:|---:|
+| Tick in which all residents cross a border | | | 42.3 ms | 35.5 ms |
+| Mean tick | 15.5 ms | 15.5 ms | 21.7 ms | 21.2 ms |
+| Tick p99 | 31.2 ms | 31.6 ms | 43.1 ms | 39.1 ms |
+| Ticks over 50 ms | 19 | 10 | 88 | 45 |
+| CPU of the process per tick | 55.8 ms | 55.7 ms | 73.5 ms | 72.9 ms |
+| Peak memory | 2,544 MiB | 2,548 MiB | 2,584 MiB | 2,592 MiB |
+
+With thirty players the tick at the border was faster in all six rounds. All limits written before the runs were held: this tick at least 10% faster, slow ticks at least 30% fewer, and mean, p99, CPU and memory at most 3% worse. With nine players the limit was only that nothing gets worse. The mean tick and p99 stayed within 2% there, so fewer players than thirty gain little. The residents walk in step, which real players do not, so a real server sees fewer and smaller peaks of this kind. After the runs two lines changed places, for a kind of buffer that the server does not use here. The checks were repeated with the final code.
+
+Reports for [thirty](results/gameplay/arm64-chunk-packets.json) and [nine](results/gameplay/arm64-chunk-packets-nine.json) players. `up` is the build before, `send` has the patch. With thirty players there was a third server, `both`, which also starts chunks at the edge a few at a time. That was [rejected](#tried-and-rejected).
 
 ### Villager and path searches, not on by default
 
@@ -295,6 +314,8 @@ A plugin that writes into the inner arrays of a section by reflection could reac
 
 **Patch 0072, average tick rate.** Before every tick Purpur checks whether the server lags. It computed four averages for that, over up to 15 minutes, and used only the one of five seconds. That read up to 25,200 recorded ticks each time, about 0.6% of the server thread after a few minutes and more after 15. Now it computes only the average that it uses. Plugins and `/tps` get the same numbers as before.
 
+**Patch 0078, chunk packets.** To send a chunk, the server thread first measured the packet, then wrote it number by number, and looked up the light of the chunk again for each of its sections. Now it writes the packet once into a buffer that it keeps, copies whole arrays, looks up the light once and copies it once. Clients get the same bytes. The patch has no switch.
+
 **New setting, off by default.** With `mobs.villager.search-radius.acquire-poi-only-in-reach-while-riding: true` in `purpur.yml`, a villager in a boat or minecart only takes a bed, job or bell that it can use from where it sits, and searches no path to others. This changes behaviour: such a villager no longer claims a bed or workstation far away. Reach is measured from the ground below the vehicle, so over deep water a workstation beside the boat can be refused. A villager that sits in a boat can still take a bed far away for its child.
 
 **Start command.** The guides now use these options:
@@ -324,6 +345,7 @@ The last two options each missed a limit when added alone: `MaxTenuringThreshold
 | `MaxTenuringThreshold=0` | The usual stop fell from 40 to 30 ms, but every third one, which also empties older areas, rose from 50 to 54 ms. Collector time (−4 and 0%) and ticks over 50 ms (28 and 28 against 30 and 27) hardly changed in two runs each. Java also ran out of space while the server saved and stopped, with stops of 300 and 308 ms |
 | Later marking: `-XX:-G1UseAdaptiveIHOP -XX:InitiatingHeapOccupancyPercent=60` | Collector time 5% lower in all eight pairs, but ticks over 50 ms did not change (323 and 325) and p99 was 1.2 ms higher ([results](results/gameplay/arm64-packet-wakeups.json), `mark`) |
 | Java 27 together with cleanups between ticks | Eight pairs: ticks over 50 ms 54 → 133, most of them in one run, p99 unchanged. The usual stop was 2 ms shorter ([results](results/gameplay/arm64-five-builds.json)) |
+| New chunks at the edge start to tick a few at a time instead of a whole row at once | With nine players p99 fell in earlier series. With thirty players, on top of the chunk packets of 0078, the mean tick rose by 0.7 ms (limit 0.5) and ticks over 50 ms from 45 to 51 (limit +10%) ([results](results/gameplay/arm64-chunk-packets.json), `both` against `send`) |
 | Twelve small savings on the server thread, such as one array with all player positions, attributes found by number and one update of the locator bar per tick | The mean tick fell by 1.2 ms with nine players and 1.8 ms with thirty, and the CPU of the process by up to 15%. But ticks over 50 ms rose from 10 to 12 and from 89 to 149, and the limit was +10%. The cause may be the [slow starts](#purpur-and-the-newer-paper-on-four-cpus) that all builds have, but the limits were set before ([nine](results/gameplay/arm64-four-cores.json) and [thirty](results/gameplay/arm64-many-players.json) players, `small` against `up`) |
 
 The runs with helper threads are in the results file for the small heap. The raw reports of the two short trials with ZGC and `MaxGCPauseMillis` are not published, and neither are the short trials of two or three runs that rejected the lower priority, `MaxGCPauseMillis` with cleanups between ticks and `MaxTenuringThreshold=0`.
