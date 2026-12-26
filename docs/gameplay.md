@@ -1,8 +1,10 @@
 # Ordinary play on ARM64, compared with Purpur
 
-2026-12-25 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0072 · Purpur 2662
+2026-12-25 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0076 · Purpur 2662
 
 **On the ARM64 guest, ArmoraMC with its start command had 60% fewer ticks over 50 ms than Purpur with default JVM options. When Purpur used the same options, the difference was 36%.** An earlier series with other equal options gave 22%. Every server stayed at 20 TPS. On the phone the build alone was slightly slower than Purpur.
+
+**The newest build had 84% fewer ticks over 50 ms than Purpur with nine players and 78% fewer with thirty.** Both servers used the same JVM options and all four CPUs of the ARM64 guest. See [the comparison on four CPUs](#purpur-and-the-newer-paper-on-four-cpus).
 
 The measured JAR is a local build with the SHA-256 `b63d43eedbd0f1c7b9c2ecf55f9cee7c3001d18faa91ec637a500ae84e70b6a6`. It contains patches 0054 and 0055. The newer patches were measured later, each against the build before it. The v1.1.0-alpha JAR `95d3feb9b3351de7cbcd32ac9d5087afa9e7091f12a021634566f142a796160c` contains the patches up to 0059. This JAR as a whole was not compared with Purpur again.
 
@@ -148,6 +150,26 @@ Two packages had missed limits that were tighter than what eight pairs can show:
 - **Java 27** has shorter stops, but 103 of its 133 slow ticks came from one run, the longest with 539 ms. The start command stays with Java 25.
 
 Patch 0069 was not part of this series. See the [results file](results/gameplay/arm64-five-builds.json). Its servers are `old`, `gen`, `off`, `on` and `best`, in the order of the table.
+
+### Purpur and the newer Paper on four CPUs
+
+This series used all four CPUs of the ARM64 guest and the start command on every server. `up` is ArmoraMC with patches up to 0072, the newer Paper and patches 0073 to 0076. Its code for chunks at the edge was switched off. It ran in the same rounds as Purpur 2662. Every run measured three minutes. The table shows medians over the runs, and all runs together for ticks over 50 ms.
+
+| | Purpur, 9 players | ArmoraMC, 9 players | Purpur, 30 players | ArmoraMC, 30 players |
+|---|---:|---:|---:|---:|
+| Mean tick | 18.0 ms | 15.5 ms | 25.6 ms | 21.4 ms |
+| Tick p99 | 37.0 ms | 31.4 ms | 54.4 ms | 41.7 ms |
+| Ticks over 50 ms | 63 of 28,800 | 10 | 405 of 21,600 | 89 |
+| Mean time to an answer | 44.1 ms | 41.6 ms | 54.2 ms | 49.4 ms |
+| CPU of the process per tick | 63.6 ms | 55.8 ms | 83.8 ms | 73.2 ms |
+| Peak memory | 2,623 MiB | 2,548 MiB | 2,655 MiB | 2,593 MiB |
+
+Nine players are seven residents and two explorers, in eight rounds. Thirty are 28 residents and two explorers, in six rounds. Mean tick, slow ticks, answers, CPU and memory were better in every round. Tick p99 was better in 13 of 14.
+
+- **The newer Paper** protects the server from harmful clients. It had to do no harm. Against the build before it, in the same eight rounds, the mean tick went from 15.46 to 15.48 ms, p99 from 30.6 to 31.4 ms, slow ticks from 12 to 10, and the CPU stayed the same. It held all limits.
+- **Slow ticks with thirty players.** The residents walk in step, so all of them cross a chunk border in the same tick. The server thread then builds about 500 chunk packets at once. This tick takes about 40 ms on some starts and about 54 ms on others, for the whole life of the server. It happened with every build, Purpur too. 59 of the 89 slow ticks of ArmoraMC are such ticks, and 44 of the 89 come from one run.
+
+See the results files for [nine](results/gameplay/arm64-four-cores.json) and [thirty](results/gameplay/arm64-many-players.json) players. Their other servers are `lean`, the build before the newer Paper, `small`, with the small savings that were [rejected](#tried-and-rejected), and `full`, which also starts chunks at the edge a few at a time.
 
 ### Villager and path searches, not on by default
 
@@ -302,6 +324,7 @@ The last two options each missed a limit when added alone: `MaxTenuringThreshold
 | `MaxTenuringThreshold=0` | The usual stop fell from 40 to 30 ms, but every third one, which also empties older areas, rose from 50 to 54 ms. Collector time (−4 and 0%) and ticks over 50 ms (28 and 28 against 30 and 27) hardly changed in two runs each. Java also ran out of space while the server saved and stopped, with stops of 300 and 308 ms |
 | Later marking: `-XX:-G1UseAdaptiveIHOP -XX:InitiatingHeapOccupancyPercent=60` | Collector time 5% lower in all eight pairs, but ticks over 50 ms did not change (323 and 325) and p99 was 1.2 ms higher ([results](results/gameplay/arm64-packet-wakeups.json), `mark`) |
 | Java 27 together with cleanups between ticks | Eight pairs: ticks over 50 ms 54 → 133, most of them in one run, p99 unchanged. The usual stop was 2 ms shorter ([results](results/gameplay/arm64-five-builds.json)) |
+| Twelve small savings on the server thread, such as one array with all player positions, attributes found by number and one update of the locator bar per tick | The mean tick fell by 1.2 ms with nine players and 1.8 ms with thirty, and the CPU of the process by up to 15%. But ticks over 50 ms rose from 10 to 12 and from 89 to 149, and the limit was +10%. The cause may be the [slow starts](#purpur-and-the-newer-paper-on-four-cpus) that all builds have, but the limits were set before ([nine](results/gameplay/arm64-four-cores.json) and [thirty](results/gameplay/arm64-many-players.json) players, `small` against `up`) |
 
 The runs with helper threads are in the results file for the small heap. The raw reports of the two short trials with ZGC and `MaxGCPauseMillis` are not published, and neither are the short trials of two or three runs that rejected the lower priority, `MaxGCPauseMillis` with cleanups between ticks and `MaxTenuringThreshold=0`.
 

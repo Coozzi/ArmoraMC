@@ -54,6 +54,6 @@ VM の強制保存テストでは、合計保存時間が 7.4%、p99 ティッ�
 
 ## 上流プロジェクトとライセンス
 
-ArmoraMC は [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) を基にした独立したフォークです。[ArmoraMC の問題はこちらから報告してください](https://github.com/Coozzi/ArmoraMC/issues)。ログを共有する前に、認証情報、プレイヤー識別子、非公開アドレスを削除してください。
+ArmoraMC は [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) と [Paper 26.3 build 278](https://github.com/PaperMC/Paper/tree/3ea487e49eb132f29170873cde9bf5816a4dfda3) を基にした独立したフォークです。[ArmoraMC の問題はこちらから報告してください](https://github.com/Coozzi/ArmoraMC/issues)。ログを共有する前に、認証情報、プレイヤー識別子、非公開アドレスを削除してください。
 
 [MIT ライセンス](../../LICENSE)、個々のパッチヘッダー、上流プロジェクトの [Purpur](https://github.com/PurpurMC/Purpur)、[Paper](https://github.com/PaperMC/Paper)、[paperweight](https://github.com/PaperMC/paperweight) に関する告知を確認してください。

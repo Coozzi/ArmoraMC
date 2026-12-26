@@ -38,6 +38,25 @@ The [live flush window comparison](arm64-flush-window.md) evaluates patch `0043`
 
 The [first edit and live flush comparison](arm64-route-flush.md) covers six new ARM64 KVM trials and 768 pre-stop block checks. Patches 0041 and 0042 are opt-in and are absent from the original v1.0.0-alpha archive.
 
+## Newer Paper below Purpur 2662
+
+2026-12-26 · Paper 26.3 from d03ab77e to 3ea487e4 (build 278) · patches 0073 to 0076
+
+Purpur 2662 of 2 December is the newest Purpur build for Minecraft 26.3. Paper has published 15 commits for 26.3 since then. Ten of them protect a server from clients, for example from rays that never end, from login steps in the wrong order and from items that are too large. ArmoraMC takes all of them. Two of Purpur's patches needed new surroundings, both for explorer maps. The other files are unchanged.
+
+[RayLoopChecks](../integration-tests/native/RayLoopChecks.java) sends 200,000 rays with tiny differences through a world. With the older Paper 995 of them never end. With the newer one all end, and no other ray changes.
+
+Four changes come from newer versions, which have not reached Paper 26.3:
+
+- **Shared block shapes** (Moonrise, 0073). Most block states have a shape that other states have too. Each shape is kept once. A started server without players keeps 152 MiB in 3.17 million objects instead of 235 MiB in 5.08 million ([live-memory.py](../integration-tests/live-memory.py), ARM64 KVM guest, two starts each). Nearly all of the difference are shapes and their caches. [ShapeSharingChecks](../integration-tests/native/ShapeSharingChecks.java) compares the shapes of all 35,723 block states with fresh ones.
+- **Chunks that exist only for an entity** (Moonrise, 0074). An arrow or a boat can be faster than the chunks and get into one that is not loaded. If a plugin or a function moved the entity, this chunk stayed for ever. It unloads now. [unloading.py](../integration-tests/unloading.py) moves 89 pigs into six such chunks and finds each of them exactly once, also after a restart.
+- **Chunks for clients with a short view distance** (Moonrise, 0075). A client that asks for 4 chunks got 157 of them, the original game sends 117. The same test checks seven view distances.
+- **Removed block entities** (Paper, 0076). The server searched all ticking block entities for removed ones in every tick, also when none was removed.
+
+An ARM64 KVM guest ran the usual load in eight rounds with the old and the new base. The mean tick went from 15.46 to 15.48 ms, p99 from 30.6 to 31.4 ms and ticks over 50 ms from 12 to 10. The CPU of the process stayed the same. That is inside the limits set before the runs. [Ordinary play](gameplay.md#purpur-and-the-newer-paper-on-four-cpus) compares this build with Purpur.
+
+The complete build passed all unit tests on the ARM64 guest: 10,270 ran, none failed. Three more need Mojang's server, which the test unit there cannot reach. They passed on Windows, where 10,273 ran. [unloading.py](../integration-tests/unloading.py) passed with the same build on the guest.
+
 ## v1.1.0-alpha candidate
 
 The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.

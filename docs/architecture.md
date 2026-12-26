@@ -1,6 +1,6 @@
 # ArmoraMC Build and Architecture
 
-ArmoraMC starts from Minecraft 26.3 Purpur #2662 source. The upstream commit, LuckPerms download URL, and hash are recorded in [the baseline manifest](../deployment/manifests/upstream.json). Prepare the JDK and Zig intended for operation separately.
+ArmoraMC starts from Minecraft 26.3 Purpur #2662 source, on Paper 26.3 build 278 instead of the older Paper that Purpur #2662 uses. The upstream commits, LuckPerms download URL, and hash are recorded in [the baseline manifest](../deployment/manifests/upstream.json). Prepare the JDK and Zig intended for operation separately.
 
 ## Build
 
@@ -82,7 +82,7 @@ The ZIP and `SHA256SUMS` are the two release assets. Use `RELEASE_NOTES.md` as t
 ## Updating Upstream
 
 1. Merge upstream changes in a separate branch and review `paperCommit` in `gradle.properties` alongside the baseline version.
-2. Check Minecraft patches 0022–0025 in `purpur-server/minecraft-patches/features` and Paper patch 0005 in `purpur-server/paper-patches/features` at their call sites. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
+2. Check Minecraft patches 0022–0025 in `purpur-server/minecraft-patches/features` and Paper patch 0005 in `purpur-server/paper-patches/features` at their call sites. Check whether Paper now has the changes of Minecraft patches 0073 to 0076, and remove the ones it has. Branding and compatibility IDs are in build patches and the `ServerBuildInfoImpl` file patch.
 3. Run `applyAllPatches` again. Changes made only in generated paths such as `paper-server` and `purpur-server/src/minecraft` will not be retained.
 4. Repeat validation starting with Java-only checks. Do not reuse native-enablement approval from a previous release.
 

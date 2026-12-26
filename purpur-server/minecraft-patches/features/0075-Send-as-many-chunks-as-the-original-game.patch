@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Owen <23108066+Owen1212055@users.noreply.github.com>
+Date: Thu, 03 Dec 2026 02:13:00 +0900
+Subject: [PATCH] Send as many chunks as the original game
+
+Clients with a shorter view distance than the server got one ring of chunks too many.
+Taken from https://github.com/Tuinity/Moonrise/commit/c974e16ea4e12b20de31f429be3945d8896aa7ae
+Remove this patch when the Paper version below it has the change.
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -556,7 +556,7 @@
+                                                final int playerSendViewDistance, final int worldSendViewDistance) {
+             return Math.min(
+                 loadViewDistance - 1,
+-                playerSendViewDistance < 0 ? (!PlatformHooks.get().configAutoConfigSendDistance() || clientViewDistance < 0 ? (worldSendViewDistance < 0 ? (loadViewDistance - 1) : worldSendViewDistance) : clientViewDistance + 1) : playerSendViewDistance
++                playerSendViewDistance < 0 ? (!PlatformHooks.get().configAutoConfigSendDistance() || clientViewDistance < 0 ? (worldSendViewDistance < 0 ? (loadViewDistance - 1) : worldSendViewDistance) : Math.max(2, clientViewDistance)) : playerSendViewDistance // ArmoraMC - as in the original game, Moonrise c974e16e
+             );
+         }
+ 

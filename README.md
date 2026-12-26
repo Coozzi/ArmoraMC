@@ -54,6 +54,6 @@ In the VM's forced-save test, total save time rose 7.4% and p99 tick time rose 7
 
 ## Upstream and license
 
-ArmoraMC is an independent fork based on [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174). [Report ArmoraMC issues here](https://github.com/Coozzi/ArmoraMC/issues). Remove credentials, player identifiers, and private addresses from logs before sharing them.
+ArmoraMC is an independent fork based on [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) and [Paper 26.3 build 278](https://github.com/PaperMC/Paper/tree/3ea487e49eb132f29170873cde9bf5816a4dfda3). [Report ArmoraMC issues here](https://github.com/Coozzi/ArmoraMC/issues). Remove credentials, player identifiers, and private addresses from logs before sharing them.
 
 See the [MIT license](LICENSE), individual patch headers, and the upstream notices for [Purpur](https://github.com/PurpurMC/Purpur), [Paper](https://github.com/PaperMC/Paper), and [paperweight](https://github.com/PaperMC/paperweight).

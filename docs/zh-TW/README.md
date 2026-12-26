@@ -54,6 +54,6 @@ ArmoraMC 先前名為 MCServer。在主控台執行 `armoramc native status`，�
 
 ## 上游專案與授權
 
-ArmoraMC 是以 [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) 為基礎的獨立分支。[在此回報 ArmoraMC 問題](https://github.com/Coozzi/ArmoraMC/issues)。分享記錄前，請移除憑證、玩家識別資訊與私人網路位址。
+ArmoraMC 是以 [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) 和 [Paper 26.3 build 278](https://github.com/PaperMC/Paper/tree/3ea487e49eb132f29170873cde9bf5816a4dfda3) 為基礎的獨立分支。[在此回報 ArmoraMC 問題](https://github.com/Coozzi/ArmoraMC/issues)。分享記錄前，請移除憑證、玩家識別資訊與私人網路位址。
 
 請參閱 [MIT 授權](../../LICENSE)、各個修補檔的標頭，以及 [Purpur](https://github.com/PurpurMC/Purpur)、[Paper](https://github.com/PaperMC/Paper) 和 [paperweight](https://github.com/PaperMC/paperweight) 的上游聲明。
