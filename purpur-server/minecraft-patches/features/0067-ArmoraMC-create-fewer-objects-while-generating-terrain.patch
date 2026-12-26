@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 18:00:00 +0900
+Subject: [PATCH] Create fewer objects while generating terrain
+
+
+diff --git a/net/minecraft/server/level/WorldGenRegion.java b/net/minecraft/server/level/WorldGenRegion.java
+--- a/net/minecraft/server/level/WorldGenRegion.java
++++ b/net/minecraft/server/level/WorldGenRegion.java
+@@ -80,7 +80,7 @@
+     private final ChunkStep generatingStep;
+     private @Nullable Supplier<String> currentlyGenerating;
+     private final AtomicLong subTickCount = new AtomicLong();
+-    private final EnvironmentAttributeSystem environmentAttributes;
++    private volatile @Nullable EnvironmentAttributeSystem environmentAttributes; // ArmoraMC - created when first asked for
+     private final BiomeResolver uncachedBiomeResolver;
+     private final int centerChunkX;
+     private final int centerChunkZ;
+@@ -136,7 +136,6 @@
+         this.centerChunkX = centerPos.x();
+         this.centerChunkZ = centerPos.z();
+         this.writeRadius = generatingStep.blockStateWriteRadius();
+-        this.environmentAttributes = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
+     }
+ 
+     public boolean isOldChunkAround(final ChunkPos pos, final int range) {
+@@ -631,6 +630,18 @@
+ 
+     @Override
+     public EnvironmentAttributeReader environmentAttributes() {
+-        return this.environmentAttributes;
++        // ArmoraMC start - few steps need them
++        EnvironmentAttributeSystem result = this.environmentAttributes;
++        if (result == null) {
++            synchronized (this) {
++                result = this.environmentAttributes;
++                if (result == null) {
++                    result = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
++                    this.environmentAttributes = result;
++                }
++            }
++        }
++        return result;
++        // ArmoraMC end - few steps need them
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -123,6 +123,7 @@
+         private final int gridSizeZ;
+         private final DensitySampler.Bound surfaceLevel;
+         private final Long2IntMap surfaceLevelCache = new Long2IntOpenHashMap();
++        private final MutableDouble barrierNoiseValue = new MutableDouble(); // ArmoraMC - for one block at a time
+         private static final int[][] SURFACE_SAMPLING_OFFSETS_IN_CHUNKS = new int[][]{
+             {0, 0}, {-2, -1}, {-1, -1}, {0, -1}, {1, -1}, {-3, 0}, {-2, 0}, {-1, 0}, {1, 0}, {-2, 1}, {-1, 1}, {0, 1}, {1, 1}
+         };
+@@ -305,7 +306,8 @@
+                     return actualFluidState;
+                 }
+ 
+-                MutableDouble barrierNoiseValue = new MutableDouble(Double.NaN);
++                MutableDouble barrierNoiseValue = this.barrierNoiseValue; // ArmoraMC
++                barrierNoiseValue.setValue(Double.NaN); // ArmoraMC
+                 Aquifer.FluidStatus closestStatus2 = this.getAquiferStatus(closestIndex2);
+                 double barrier12 = similarity12 * this.calculatePressure(blockX, blockY, blockZ, barrierNoiseValue, closestStatus1, closestStatus2);
+                 if (density + barrier12 > 0.0) {
+diff --git a/net/minecraft/world/level/levelgen/feature/GeodeFeature.java b/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
+--- a/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/GeodeFeature.java
+@@ -76,10 +76,10 @@
+ 
+     @Override
+     public boolean place(final WorldGenLevel level, final ChunkGenerator chunkGenerator, final RandomSource random, final BlockPos origin) {
+-        List<Pair<BlockPos, Integer>> points = Lists.newLinkedList();
++        List<Pair<BlockPos, Integer>> points = Lists.newArrayList(); // ArmoraMC - read for each of 35,937 blocks
+         int numPoints = this.distributionPoints.sample(random);
+         Noise noise = NOISE_PARAMETERS.create(new WorldgenRandom(new LegacyRandomSource(level.getSeed())));
+-        List<BlockPos> crackPoints = Lists.newLinkedList();
++        List<BlockPos> crackPoints = Lists.newArrayList(); // ArmoraMC
+         double crackSizeAdjustment = (double)numPoints / this.outerWallDistance.maxInclusive();
+         double innerAir = 1.0 / Math.sqrt(this.layerSettings.filling);
+         double innermostBlockLayer = 1.0 / Math.sqrt(this.layerSettings.innerLayer + crackSizeAdjustment);
+@@ -136,7 +136,8 @@
+             double noiseOffset = noise.get(pointInside.getX(), pointInside.getY(), pointInside.getZ()) * this.noiseMultiplier;
+             double distSumShell = 0.0;
+ 
+-            for (Pair<BlockPos, Integer> point : points) {
++            for (int i = 0, count = points.size(); i < count; i++) { // ArmoraMC - no iterator
++                Pair<BlockPos, Integer> point = points.get(i); // ArmoraMC
+                 distSumShell += Mth.invSqrt(pointInside.distSqr(point.getFirst()) + point.getSecond().intValue()) + noiseOffset;
+             }
+ 
+@@ -146,7 +147,8 @@
+                 } else {
+                     double distSumCrack = 0.0;
+ 
+-                    for (BlockPos point : crackPoints) {
++                    for (int i = 0, count = crackPoints.size(); i < count; i++) { // ArmoraMC - no iterator
++                        BlockPos point = crackPoints.get(i); // ArmoraMC
+                         distSumCrack += Mth.invSqrt(pointInside.distSqr(point) + this.crackSettings.crackPointOffset) + noiseOffset;
+                     }
+ 
+diff --git a/net/minecraft/world/level/levelgen/feature/MonsterRoomFeature.java b/net/minecraft/world/level/levelgen/feature/MonsterRoomFeature.java
+--- a/net/minecraft/world/level/levelgen/feature/MonsterRoomFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/MonsterRoomFeature.java
+@@ -45,11 +45,12 @@
+         int minZ = -zr - 1;
+         int maxZ = zr + 1;
+         int holeCount = 0;
++        BlockPos.MutableBlockPos holePos = new BlockPos.MutableBlockPos(); // ArmoraMC - one for all blocks
+ 
+         for (int dx = minX; dx <= maxX; dx++) {
+             for (int dy = -1; dy <= 4; dy++) {
+                 for (int dz = minZ; dz <= maxZ; dz++) {
+-                    BlockPos holePos = origin.offset(dx, dy, dz);
++                    holePos.setWithOffset(origin, dx, dy, dz); // ArmoraMC
+                     boolean solid = level.getBlockState(holePos).isSolid();
+                     if (dy == -1 && !solid) {
+                         return false;
+diff --git a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
+--- a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
++++ b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
+@@ -19,6 +19,7 @@
+     private final List<BlockPos> positions = new ArrayList<>();
+     private final IntList modifierIndices = new IntArrayList();
+     private final List<BlockPos> modifiedPositions = new ArrayList<>();
++    private final java.util.function.Consumer<BlockPos> addModifiedPosition = this.modifiedPositions::add; // ArmoraMC - one for all placements
+ 
+     public FeaturePlacer(final WorldGenLevel level, final ChunkGenerator generator) {
+         this.level = level;
+@@ -53,7 +54,7 @@
+                 BlockPos pos = this.positions.removeLast();
+                 int modifierIndex = this.modifierIndices.removeInt(this.modifierIndices.size() - 1);
+                 PlacementModifier modifier = placement.get(modifierIndex);
+-                modifier.modify(context, random, pos, this.modifiedPositions::add);
++                modifier.modify(context, random, pos, this.addModifiedPosition); // ArmoraMC
+                 int nextModifierIndex = modifierIndex + 1;
+                 if (nextModifierIndex < placement.size()) {
+                     for (int i = this.modifiedPositions.size() - 1; i >= 0; i--) {

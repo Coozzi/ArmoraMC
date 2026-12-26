@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 18:00:00 +0900
+Subject: [PATCH] Reuse the working memory of ore veins
+
+
+diff --git a/net/minecraft/world/level/chunk/BulkSectionAccess.java b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+--- a/net/minecraft/world/level/chunk/BulkSectionAccess.java
++++ b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+@@ -1,7 +1,5 @@
+ package net.minecraft.world.level.chunk;
+ 
+-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.SectionPos;
+ import net.minecraft.world.level.LevelAccessor;
+@@ -11,7 +9,6 @@
+ 
+ public class BulkSectionAccess implements AutoCloseable {
+     private final LevelAccessor level;
+-    private final Long2ObjectMap<LevelChunkSection> acquiredSections = new Long2ObjectOpenHashMap<>();
+     private @Nullable LevelChunkSection lastSection;
+     private long lastSectionKey;
+ 
+@@ -24,12 +21,8 @@
+         if (sectionIndex >= 0 && sectionIndex < this.level.getSectionsCount()) {
+             long sectionKey = SectionPos.asLong(pos);
+             if (this.lastSection == null || this.lastSectionKey != sectionKey) {
+-                this.lastSection = this.acquiredSections.computeIfAbsent(sectionKey, key -> {
+-                    ChunkAccess chunk = this.level.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+-                    LevelChunkSection result = chunk.getSection(sectionIndex);
+-                    result.acquire();
+-                    return result;
+-                });
++                // ArmoraMC - Paper locks no sections, so there is no need to remember them
++                this.lastSection = this.level.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ())).getSection(sectionIndex);
+                 this.lastSectionKey = sectionKey;
+             }
+ 
+@@ -53,8 +46,6 @@
+ 
+     @Override
+     public void close() {
+-        for (LevelChunkSection section : this.acquiredSections.values()) {
+-            section.release();
+-        }
++        // ArmoraMC - nothing to unlock
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -17,6 +17,14 @@
+ 
+ public class OreFeature extends AbstractOreFeature {
+     public static final MapCodec<OreFeature> CODEC = makeCodec(OreFeature::new);
++    // ArmoraMC start - working memory for one vein at a time, only for threads that generate chunks
++    private static final class Scratch {
++        final BitSet tested = new BitSet();
++        final double[] data = new double[64 * 4];
++        boolean inUse;
++    }
++    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
++    // ArmoraMC end - working memory for one vein at a time
+ 
+     public OreFeature(final List<BlockReplacement> targetStates, final int size, final float discardChanceOnAirExposure) {
+         super(targetStates, size, discardChanceOnAirExposure);
+@@ -80,9 +88,17 @@
+         final int sizeY
+     ) {
+         int placed = 0;
+-        BitSet tested = new BitSet(sizeXZ * sizeY * sizeXZ);
+-        BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
+-        double[] data = new double[this.size * 4];
++        boolean generating = level instanceof net.minecraft.server.level.WorldGenRegion; // ArmoraMC - in a finished world, loading a chunk could start another vein
++        Scratch scratch = generating ? SCRATCH.get() : null; // ArmoraMC
++        boolean ownScratch = scratch != null && !scratch.inUse && scratch.data.length >= this.size * 4; // ArmoraMC
++        if (ownScratch) { // ArmoraMC
++            scratch.inUse = true; // ArmoraMC
++        } // ArmoraMC
++        try { // ArmoraMC
++            BitSet tested = ownScratch ? scratch.tested : new BitSet(sizeXZ * sizeY * sizeXZ); // ArmoraMC
++            tested.clear(); // ArmoraMC
++            BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
++            double[] data = ownScratch ? scratch.data : new double[this.size * 4]; // ArmoraMC
+ 
+         for (int i = 0; i < this.size; i++) {
+             float step = (float)i / this.size;
+@@ -118,6 +134,7 @@
+         }
+ 
+         try (BulkSectionAccess sectionGetter = new BulkSectionAccess(level)) {
++            java.util.function.Function<BlockPos, BlockState> blockGetter = sectionGetter::getBlockState; // ArmoraMC - once per vein instead of once per block
+             for (int i = 0; i < this.size; i++) {
+                 double r = data[i * 4 + 3];
+                 if (!(r < 0.0)) {
+@@ -153,7 +170,7 @@
+                                                         BlockState blockState = section.getBlockState(sectionRelativeX, sectionRelativeY, sectionRelativeZ);
+ 
+                                                         for (BlockReplacement targetState : this.targetStates) {
+-                                                            if (this.canPlaceOre(blockState, sectionGetter::getBlockState, random, targetState, orePos)) {
++                                                            if (this.canPlaceOre(blockState, blockGetter, random, targetState, orePos)) {
+                                                                 section.setBlockState(
+                                                                     sectionRelativeX, sectionRelativeY, sectionRelativeZ, targetState.state(), false
+                                                                 );
+@@ -174,6 +191,11 @@
+             }
+         }
+ 
+-        return placed > 0;
++            return placed > 0;
++        } finally { // ArmoraMC
++            if (ownScratch) { // ArmoraMC
++                scratch.inUse = false; // ArmoraMC
++            } // ArmoraMC
++        } // ArmoraMC
+     }
+ }

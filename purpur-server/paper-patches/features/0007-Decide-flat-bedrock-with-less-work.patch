@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 18:00:00 +0900
+Subject: [PATCH] Decide flat bedrock with less work
+
+
+diff --git a/src/main/java/io/papermc/paper/world/worldgen/OptionallyFlatBedrockCondition.java b/src/main/java/io/papermc/paper/world/worldgen/OptionallyFlatBedrockCondition.java
+--- a/src/main/java/io/papermc/paper/world/worldgen/OptionallyFlatBedrockCondition.java
++++ b/src/main/java/io/papermc/paper/world/worldgen/OptionallyFlatBedrockCondition.java
+@@ -9,7 +9,6 @@
+ import net.minecraft.resources.ResourceKey;
+ import net.minecraft.resources.Identifier;
+ import net.minecraft.util.Mth;
+-import net.minecraft.util.RandomSource;
+ import net.minecraft.world.level.levelgen.PositionalRandomFactory;
+ import net.minecraft.world.level.levelgen.VerticalAnchor;
+ import net.minecraft.world.level.levelgen.material.MaterialRuleContext;
+@@ -67,9 +66,25 @@
+                 }
+ 
+                 final double probability = Mth.map(blockY, trueAtAndBelowY, falseAtAndAboveY, 1.0, 0.0);
+-                final RandomSource random = randomFactory.at(this.context.blockX(), blockY, this.context.blockZ());
+-                return random.nextFloat() < probability;
++                return randomFactory.firstFloat(this.context.blockX(), blockY, this.context.blockZ()) < probability; // ArmoraMC - no random source for a single number
+             }
++
++            // ArmoraMC start - always false above the gradient and always true below it
++            @Override
++            public int nextTrue(final int blockY) {
++                return Math.min(blockY, Math.max(trueAtAndBelowY, falseAtAndAboveY - 1));
++            }
++
++            @Override
++            public int nextFalse(final int blockY) {
++                return blockY > trueAtAndBelowY ? blockY : NOWHERE;
++            }
++
++            @Override
++            public boolean knowsBelow() {
++                return true;
++            }
++            // ArmoraMC end - always false above the gradient and always true below it
+         };
+     }
+ }

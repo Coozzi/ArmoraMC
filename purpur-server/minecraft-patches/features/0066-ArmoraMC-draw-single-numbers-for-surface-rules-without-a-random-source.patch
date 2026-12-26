@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 18:00:00 +0900
+Subject: [PATCH] Draw single numbers for surface rules without a random source
+
+
+diff --git a/net/minecraft/world/level/levelgen/PositionalRandomFactory.java b/net/minecraft/world/level/levelgen/PositionalRandomFactory.java
+--- a/net/minecraft/world/level/levelgen/PositionalRandomFactory.java
++++ b/net/minecraft/world/level/levelgen/PositionalRandomFactory.java
+@@ -20,6 +20,16 @@
+ 
+     RandomSource at(final int x, final int y, final int z);
+ 
++    // ArmoraMC start - for callers that need a single number
++    default float firstFloat(final int x, final int y, final int z) {
++        return this.at(x, y, z).nextFloat();
++    }
++
++    default double firstDouble(final int x, final int y, final int z) {
++        return this.at(x, y, z).nextDouble();
++    }
++    // ArmoraMC end - for callers that need a single number
++
+     @VisibleForTesting
+     void parityConfigString(StringBuilder sb);
+ }
+diff --git a/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java b/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java
+--- a/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java
++++ b/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java
+@@ -125,6 +125,29 @@
+             return new XoroshiroRandomSource(randomSeed, this.seedHi);
+         }
+ 
++        // ArmoraMC start - the first number of the source above, without creating it
++        private long firstLong(final int x, final int y, final int z) {
++            long s0 = Mth.getSeed(x, y, z) ^ this.seedLo;
++            long s1 = this.seedHi;
++            if ((s0 | s1) == 0L) {
++                s0 = RandomSupport.GOLDEN_RATIO_64;
++                s1 = RandomSupport.SILVER_RATIO_64;
++            }
++
++            return Long.rotateLeft(s0 + s1, 17) + s0;
++        }
++
++        @Override
++        public float firstFloat(final int x, final int y, final int z) {
++            return (float)(this.firstLong(x, y, z) >>> 64 - 24) * 5.9604645E-8F;
++        }
++
++        @Override
++        public double firstDouble(final int x, final int y, final int z) {
++            return (this.firstLong(x, y, z) >>> 64 - 53) * 1.110223E-16F;
++        }
++        // ArmoraMC end - the first number of the source above, without creating it
++
+         @Override
+         public RandomSource fromHashOf(final String name) {
+             RandomSupport.Seed128bit seed = RandomSupport.seedFromHashOf(name);
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialSystem.java b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+--- a/net/minecraft/world/level/levelgen/material/MaterialSystem.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+@@ -168,7 +168,7 @@
+                 int endY = protoChunk.getMinY();
+ 
+                 for (int y = height; y >= endY; y--) {
+-                    BlockState old = column.getBlock(y);
++                    BlockState old = y >= nextCeilingStoneY ? Blocks.STONE.defaultBlockState() : column.getBlock(y); // ArmoraMC - the search below has already found stone here
+                     if (old.isAir()) {
+                         stoneAboveDepth = 0;
+                         waterHeight = Integer.MIN_VALUE;
+@@ -221,7 +221,8 @@
+ 
+     protected int getSurfaceDepth(final int blockX, final int blockZ) {
+         double noiseValue = this.surfaceNoise.get(blockX, 0.0, blockZ);
+-        return (int)(noiseValue * 2.75 + 3.0 + this.noiseRandom.at(blockX, 0, blockZ).nextDouble() * 0.25);
++        // ArmoraMC - no random source for a single number
++        return (int)(noiseValue * 2.75 + 3.0 + this.noiseRandom.firstDouble(blockX, 0, blockZ) * 0.25);
+     }
+ 
+     protected double getSurfaceSecondary(final int blockX, final int blockZ) {
+diff --git a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+--- a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+@@ -4,7 +4,6 @@
+ import com.mojang.serialization.codecs.RecordCodecBuilder;
+ import net.minecraft.resources.Identifier;
+ import net.minecraft.util.Mth;
+-import net.minecraft.util.RandomSource;
+ import net.minecraft.world.level.levelgen.PositionalRandomFactory;
+ import net.minecraft.world.level.levelgen.VerticalAnchor;
+ import net.minecraft.world.level.levelgen.material.MaterialRuleContext;
+@@ -42,8 +41,7 @@
+                 }
+ 
+                 double probability = Mth.map(blockY, trueAtAndBelow, falseAtAndAbove, 1.0, 0.0);
+-                RandomSource random = randomFactory.at(this.context.blockX(), blockY, this.context.blockZ());
+-                return random.nextFloat() < probability;
++                return randomFactory.firstFloat(this.context.blockX(), blockY, this.context.blockZ()) < probability; // ArmoraMC - no random source for a single number
+             }
+         };
+     }
