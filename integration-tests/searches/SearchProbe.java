@@ -5,6 +5,8 @@ import ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.mojang.datafixers.util.Pair;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -208,11 +210,39 @@ public final class SearchProbe extends JavaPlugin implements Listener {
     /** The class of the evaluator is not the plain one, so this uses the original code. */
     private static final class Original extends WalkNodeEvaluator {}
 
-    @SuppressWarnings("unchecked")
-    private static Int2ObjectMap<Node> nodes(NodeEvaluator evaluator) throws ReflectiveOperationException {
-        final Field field = NodeEvaluator.class.getDeclaredField("nodes");
+    /** The positions that an evaluator looks at. It forgets them when a search ends, so this keeps those of the last one. */
+    private static final class Seen extends Int2ObjectOpenHashMap<Node> {
+        private Int2ObjectMap<Node> last = Int2ObjectMaps.emptyMap();
+
+        Seen(NodeEvaluator evaluator) throws ReflectiveOperationException {
+            final Field field = NodeEvaluator.class.getDeclaredField("nodes");
+            field.setAccessible(true);
+            field.set(evaluator, this);
+        }
+
+        @Override
+        public void clear() {
+            if (!isEmpty()) last = new Int2ObjectOpenHashMap<>(this);
+            super.clear();
+        }
+
+        void begin() {
+            clear();
+            last = Int2ObjectMaps.emptyMap();
+        }
+
+        Int2ObjectMap<Node> positions() {
+            return isEmpty() ? last : this;
+        }
+    }
+
+    /** How many objects of its last search an evaluator still holds. Every mob has one. */
+    private static int kept(WalkNodeEvaluator evaluator, Seen seen) throws ReflectiveOperationException {
+        final Field field = WalkNodeEvaluator.class.getDeclaredField("reusableNeighbors");
         field.setAccessible(true);
-        return (Int2ObjectMap<Node>) field.get(evaluator);
+        int kept = seen.size();
+        for (final Node node : (Node[]) field.get(evaluator)) if (node != null) kept++;
+        return kept;
     }
 
     /** Whether the evaluator remembers what it saw. Only the plain class may. */
@@ -256,6 +286,7 @@ public final class SearchProbe extends JavaPlugin implements Listener {
 
     private void paths(int searches, Random random) throws ReflectiveOperationException {
         final WalkNodeEvaluator[] evaluators = {new WalkNodeEvaluator(), new Original()};
+        final Seen[] seen = {new Seen(evaluators[0]), new Seen(evaluators[1])};
         // Each kind has its own cache of block types, so neither sees what the other one left there.
         final Field field = ServerLevel.class.getDeclaredField("pathTypesByPosCache");
         field.setAccessible(true);
@@ -266,7 +297,7 @@ public final class SearchProbe extends JavaPlugin implements Listener {
         final long[] nanos = new long[2];
         final Path[] found = new Path[2];
         long positions = 0;
-        int differences = 0, reached = 0;
+        int differences = 0, reached = 0, kept = 0;
         String first = "";
         for (int i = 0; i < searches; i++) {
             changed.clear();
@@ -297,14 +328,16 @@ public final class SearchProbe extends JavaPlugin implements Listener {
                 final BlockPos from = mob.blockPosition();
                 changed.forEach(caches[which]::invalidate);
                 field.set(level, caches[which]);
+                seen[which].begin();
                 final long start = System.nanoTime();
                 found[which] = new PathFinder(evaluators[which], length * 16).findPath(new PathNavigationRegion(level,
                     from.offset(-length - 8, -length - 8, -length - 8), from.offset(length + 8, length + 8, length + 8)), mob, targets, length, reach, 1.0F);
                 nanos[which] += System.nanoTime() - start;
+                kept += kept(evaluators[which], seen[which]);
             }
             field.set(level, shared);
             if (i % 8 == 0) level.getWorldBorder().setSize(5.9999968E7);
-            final Int2ObjectMap<Node> fast = nodes(evaluators[0]), original = nodes(evaluators[1]);
+            final Int2ObjectMap<Node> fast = seen[0].positions(), original = seen[1].positions();
             positions += original.size();
             String wrong = found[0] == null || found[1] == null ? (found[0] == found[1] ? null : "path") : same(found[0], found[1]);
             if (fast.size() != original.size()) wrong = "looked at " + fast.size() + " instead of " + original.size() + " positions";
@@ -316,7 +349,7 @@ public final class SearchProbe extends JavaPlugin implements Listener {
             if (wrong != null && differences++ == 0) first = " first: " + mob.getType() + " at " + mob.blockPosition() + ", " + wrong;
         }
         getLogger().info("SEARCH_PATHS remembers=" + (remembers(evaluators[0]) ? 1 : 0) + " others=" + (remembers(evaluators[1])
-            || remembers(new AmphibiousNodeEvaluator(false)) || remembers(new FlyNodeEvaluator()) ? 1 : 0) + " searches=" + searches + " positions=" + positions + " reached=" + reached + " different=" + differences
+            || remembers(new AmphibiousNodeEvaluator(false)) || remembers(new FlyNodeEvaluator()) ? 1 : 0) + " searches=" + searches + " positions=" + positions + " reached=" + reached + " different=" + differences + " kept=" + kept
             + " fastMicros=" + nanos[0] / searches / 1000 + " originalMicros=" + nanos[1] / searches / 1000 + first);
     }
 

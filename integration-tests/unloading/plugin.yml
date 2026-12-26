@@ -1,0 +1,7 @@
+name: UnloadingProbe
+version: 1
+main: org.mcserver.test.UnloadingProbe
+api-version: '26.3'
+commands:
+  unloading:
+    description: Move entities into chunks that are not loaded

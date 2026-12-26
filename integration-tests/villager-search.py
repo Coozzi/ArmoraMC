@@ -121,6 +121,8 @@ def problems(out, mode):
         found.append(f'the wrong evaluators remember what they saw: {paths} {status}')
     if not 0 < paths['reached'] < paths['searches'] or paths['positions'] < 20 * paths['searches']:
         found.append(f'the paths are too easy or too hard: {paths}')
+    if paths['kept']:
+        found.append(f"the evaluators keep {paths['kept']} objects of their last search")
     if not 0 < sites['empty'] < sites['searches'] or not sites['asked']:
         found.append(f'the site searches are all empty or never: {sites}')
     if loads['before'] or loads['wrong'] or not loads['again'] or not loads['wanted']:

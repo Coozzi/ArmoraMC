@@ -1,0 +1,7 @@
+name: ChunkPacketProbe
+version: 1
+main: org.mcserver.test.ChunkPacketProbe
+api-version: '26.3'
+commands:
+  packetprobe:
+    description: Build the packets of a square of chunks and read them back
