@@ -57,6 +57,19 @@ An ARM64 KVM guest ran the usual load in eight rounds with the old and the new b
 
 The complete build passed all unit tests on the ARM64 guest: 10,270 ran, none failed. Three more need Mojang's server, which the test unit there cannot reach. They passed on Windows, where 10,273 ran. [unloading.py](../integration-tests/unloading.py) passed with the same build on the guest.
 
+## Pause of an empty server
+
+2026-12-26 · patch 0077 · ARM64 KVM guest
+
+`pause-when-empty-seconds` in `server.properties` pauses a server without players. Paper sets it to -1, so the pause is off until somebody turns it on. It works in Purpur 2662 and ArmoraMC as long as nobody changes the setting while the server runs. A plugin or the management API can do that, and then Paper made two mistakes, which 0077 corrects:
+
+- If the setting became -1 during a pause, the server ran again but `Server.isPaused()` still said that it was paused.
+- After such a change the next pause began at once instead of after the set time. It was missing in the log, and the worlds were not saved.
+
+[pause.py](../integration-tests/pause.py) starts a server and changes the setting five times. It checks when each pause begins, its line in the log, the saved worlds, the game time and the tasks of plugins, and that a ping does not end a pause but a player does. The build before 0077 fails with six faults, the build with it passes. The class was compiled alone for this test. A complete build with all unit tests follows with the next candidate.
+
+A pause stops the game time, but not the tasks of plugins. In an empty world without loaded chunks it saves little: the server thread needed about 4 ms of CPU per second during a pause and about 6 ms while running (three turns each).
+
 ## v1.1.0-alpha candidate
 
 The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
