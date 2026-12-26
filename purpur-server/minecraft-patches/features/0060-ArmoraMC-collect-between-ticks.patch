@@ -1,0 +1,17 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 10:00:00 +0900
+Subject: [PATCH] Collect between ticks
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1435,6 +1435,7 @@
+ 
+                 try (Profiler.Scope ignored = Profiler.use(this.createProfiler())) {
+                     this.processPacketsAndTick(sprinting);
++                    if (org.mcserver.acceleration.GapCollections.ENABLED) org.mcserver.acceleration.GapCollections.afterTick(this.nextTickTimeNanos); // ArmoraMC - start a cleanup that is due soon between two ticks
+                     ProfilerFiller profiler = Profiler.get();
+                     profiler.push("nextTickWait");
+                     this.mayHaveDelayedTasks = true;
