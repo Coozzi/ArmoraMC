@@ -1,7 +1,11 @@
 package org.mcserver.test;
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -41,7 +45,7 @@ import org.bukkit.potion.PotionEffectType;
  */
 public final class GameplayProbe extends JavaPlugin implements Listener {
     static final int HALF = 28, LANE = 9, FLOOR = 110;
-    private final List<long[]> ticks = new ArrayList<>(); // duration, interval
+    private final List<long[]> ticks = new ArrayList<>(); // duration, interval, and since the last tick: CPU time, time spent waiting for a CPU
     private final List<Integer> ahead = new ArrayList<>();
     private final List<int[]> population = new ArrayList<>();
     private final List<Item> items = new ArrayList<>();
@@ -49,6 +53,9 @@ public final class GameplayProbe extends JavaPlugin implements Listener {
     private boolean ready;
     private long lastEnd, gcStart, gcLast;
     private Map<String, long[]> cpuStart;
+    private RandomAccessFile schedule;
+    private final byte[] scheduleText = new byte[96];
+    private long[] scheduleLast = new long[2];
 
     @Override public void onEnable() {
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -79,6 +86,32 @@ public final class GameplayProbe extends JavaPlugin implements Listener {
         return out;
     }
 
+    /**
+     * CPU time of the server thread and the time it waited for a CPU, in ns, or zeros on other systems than Linux. The kernel
+     * writes the file anew for every read from its start.
+     */
+    private long[] schedule() {
+        if (schedule == null) return new long[2];
+        try {
+            schedule.seek(0);
+            String[] parts = new String(scheduleText, 0, schedule.read(scheduleText), StandardCharsets.US_ASCII).split(" ");
+            return new long[] {Long.parseLong(parts[0]), Long.parseLong(parts[1])};
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Must run on the server thread, because the file belongs to the thread that opens it. */
+    private void openSchedule() {
+        File file = new File("/proc/thread-self/schedstat");
+        try {
+            if (schedule == null && file.canRead()) schedule = new RandomAccessFile(file, "r");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        scheduleLast = schedule();
+    }
+
     private static double lane(int resident) {
         return -HALF + 2 + resident * LANE + 0.5;
     }
@@ -98,6 +131,7 @@ public final class GameplayProbe extends JavaPlugin implements Listener {
             cpuStart = threadCpu();
             gcStart = gcLast = gcMillis();
             lastEnd = 0;
+            openSchedule();
             measure = Integer.parseInt(args[1]) * 20;
             getLogger().info("GAMEPLAY_MEASURE");
             return true;
@@ -126,7 +160,7 @@ public final class GameplayProbe extends JavaPlugin implements Listener {
             Player player = player(residents + i);
             player.setGameMode(GameMode.CREATIVE);
             player.setFlying(true);
-            if (!player.teleport(new Location(world, 0.5, 150, 0.5))) throw new IllegalStateException("teleport");
+            if (!player.teleport(new Location(world, 0.5, 280, 0.5))) throw new IllegalStateException("teleport");
         }
         band(world, 0, Material.OAK_FENCE);
         spawn(world, 0, EntityType.COW, share(40));
@@ -198,6 +232,8 @@ public final class GameplayProbe extends JavaPlugin implements Listener {
     }
 
     private void load(World world) {
+        // Without residents the explorers leave the base. Every change there would load its chunks again and stop the server until they are ready.
+        if (residents == 0) return;
         clock++;
         if (clock % 10 == 0) {
             // Switch one of the three redstone rows twice a second.
@@ -227,9 +263,12 @@ public final class GameplayProbe extends JavaPlugin implements Listener {
         long now = System.nanoTime();
         if (measure > 0) {
             long ns = Math.round(event.getTickDuration() * 1e6), gc = gcMillis();
-            ticks.add(new long[] {ns, lastEnd == 0 ? 50_000_000L : now - lastEnd});
+            long[] schedule = schedule();
+            long ran = schedule[0] - scheduleLast[0], waited = schedule[1] - scheduleLast[1];
+            scheduleLast = schedule;
+            ticks.add(new long[] {ns, lastEnd == 0 ? 50_000_000L : now - lastEnd, ran, waited});
             if (ns > 50_000_000L) getLogger().info("GAMEPLAY_SLOW {\"tick\":" + ticks.size() + ",\"ns\":" + ns
-                + ",\"gcMs\":" + (gc - gcLast) + ",\"endMs\":" + System.currentTimeMillis() + "}");
+                + ",\"gcMs\":" + (gc - gcLast) + ",\"ranMs\":" + ran / 1_000_000 + ",\"waitedMs\":" + waited / 1_000_000 + ",\"endMs\":" + System.currentTimeMillis() + "}");
             gcLast = gc;
             lastEnd = now;
             if (ticks.size() % 10 == 0) for (int i = 0; i < explorers; i++) ahead.add(ahead(player(residents + i), i));
@@ -270,7 +309,8 @@ public final class GameplayProbe extends JavaPlugin implements Listener {
         }
         logSwitchStatus();
         getLogger().info("GAMEPLAY_DONE {\"ns\":" + ticks.stream().map(t -> t[0]).toList()
-            + ",\"intervalNs\":" + ticks.stream().map(t -> t[1]).toList() + ",\"ahead\":" + ahead
+            + ",\"intervalNs\":" + ticks.stream().map(t -> t[1]).toList() + ",\"ranNs\":" + ticks.stream().map(t -> t[2]).toList()
+            + ",\"waitedNs\":" + ticks.stream().map(t -> t[3]).toList() + ",\"ahead\":" + ahead
             + ",\"population\":" + population.stream().map(Arrays::toString).toList() + ",\"gcMs\":" + (gcMillis() - gcStart)
             + ",\"threadCpuMs\":{" + cpu + "},\"processors\":" + Runtime.getRuntime().availableProcessors()
             + ",\"entities\":\"" + types + "\",\"positions\":" + moved + "}");

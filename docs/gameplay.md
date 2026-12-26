@@ -1,10 +1,10 @@
 # Ordinary play on ARM64, compared with Purpur
 
-2026-12-24 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0059 · Purpur 2662
+2026-12-25 · Linux ARM64 KVM guest (Neoverse-N1) and Galaxy A23 · OpenJDK 25 · ArmoraMC 26.3 · patches 0054 to 0072 · Purpur 2662
 
 **On the ARM64 guest, ArmoraMC with its start command had 60% fewer ticks over 50 ms than Purpur with default JVM options. When Purpur used the same options, the difference was 36%.** An earlier series with other equal options gave 22%. Every server stayed at 20 TPS. On the phone the build alone was slightly slower than Purpur.
 
-The measured JAR is a local build with the SHA-256 `b63d43eedbd0f1c7b9c2ecf55f9cee7c3001d18faa91ec637a500ae84e70b6a6`. It contains patches 0054 and 0055. The newer patches were measured later, each against the build before it. The v1.1.0-alpha JAR `95d3feb9b3351de7cbcd32ac9d5087afa9e7091f12a021634566f142a796160c` contains all of them. This JAR as a whole was not compared with Purpur again.
+The measured JAR is a local build with the SHA-256 `b63d43eedbd0f1c7b9c2ecf55f9cee7c3001d18faa91ec637a500ae84e70b6a6`. It contains patches 0054 and 0055. The newer patches were measured later, each against the build before it. The v1.1.0-alpha JAR `95d3feb9b3351de7cbcd32ac9d5087afa9e7091f12a021634566f142a796160c` contains the patches up to 0059. This JAR as a whole was not compared with Purpur again.
 
 ## The load
 
@@ -72,6 +72,83 @@ The number of monsters and entities did not change. It passed the limits fixed b
 
 One run without the patch logged `Accessing poi chunk off-main` while the server stopped, after the measured time. A worker was still generating a tree with a bee nest, and a stopped server runs such tasks on the calling thread. That code comes from upstream and is unchanged. The run is part of the table. See the [results file](results/gameplay/arm64-empty-spawns.json).
 
+### Fewer objects on the server thread
+
+Eight more pairs measured patches 0061 to 0064 together. With them the server thread creates 21% fewer new objects (66 → 52 MB per second in one recorded run each), and the whole server 7% fewer.
+
+| Median of the runs | Before | With the four patches | Median of the paired differences |
+|---|---:|---:|---|
+| Mean tick | 23.6 ms | 22.7 ms | −0.9 ms, lower in 7 of 8 pairs |
+| Tick p99 | 47.0 ms | 42.6 ms | −5.0 ms, lower in 7 of 8 |
+| Ticks over 50 ms, all runs | 230 of 28,800 | 190 | −17%, lower in 7 of 8 |
+| Longest tick | 98 ms | 88 ms | −3 ms, lower in 5 of 8 |
+| p99 time from tick to tick | 74.0 ms | 69.4 ms | −4.5 ms, lower in 7 of 8 |
+| Mean time to an answer | 57.0 ms | 55.3 ms | −1.0 ms, lower in 6 of 8 |
+| CPU of the server thread per tick | 21.6 ms | 20.6 ms | −1.1 ms, lower in 8 of 8 |
+| CPU of the whole process per tick | 84.2 ms | 82.5 ms | −1.7 ms, lower in 8 of 8 |
+| Memory | 2,574 MiB | 2,578 MiB | +4 MiB |
+
+All limits fixed before the runs held, so patches 0061 to 0063 are on by default. Patch 0064 stays opt-in for the reason [below](#what-changed). Its part is small: the iterators that it avoids were about 2% of the new objects. In the last pair other servers on the host were busy. The run with the patches then had 56 slow ticks, the longest with 418 ms. The seven pairs before it went from 208 to 134.
+
+Part of the gain comes from the scripted redstone, which runs every tenth tick: those ticks fell from 32.6 to 28.8 ms and all others from 22.4 to 21.8 ms. A server without redstone gains less. See the [results file](results/gameplay/arm64-server-thread-objects.json). The measured build had switches with other names. After a review, patch 0061 also became stricter: it now skips the search only if no movement of the tick comes near a block that can do something.
+
+### What world generation costs the ticks
+
+New terrain is generated on other threads, but these compete with the server thread for the CPU. Four pairs measured how much, with the same build on both sides. In one arm the explorers fly over terrain that an earlier run had already generated and saved.
+
+| Median of the runs | New terrain | Known terrain | Median of the paired differences |
+|---|---:|---:|---|
+| CPU of the whole process per tick | 80.4 ms | 43.7 ms | −46% |
+| Tick p99 | 51.3 ms | 46.8 ms | −5.5 ms, lower in 3 of 4 pairs |
+| Ticks over 50 ms, all runs | 334 of 14,400 | 106 | −68%, lower in 3 of 4 |
+| p99 time from tick to tick | 77.5 ms | 70.5 ms | −7.0 ms, lower in 4 of 4 |
+| Mean tick | 23.6 ms | 23.3 ms | −0.2 ms, lower in 3 of 4 |
+
+This is a ceiling for faster generation, not a result of a patch. The first run with new terrain was disturbed by other servers and had 231 of the 334 slow ticks. The other three pairs went from 103 to 81. The runs with known terrain also had 27% more chunks loaded and 12% more entities, which costs them time. See the [results file](results/gameplay/arm64-known-terrain.json).
+
+### World generation with less work, limits missed
+
+Two series of eight pairs measured patches 0065 to 0068 together. Both missed limits that were fixed before their first run.
+
+| Change, median of the paired differences | Three explorers | Two explorers |
+|---|---:|---:|
+| Chunks sent | +12.2% | +0.0% |
+| Terrain ahead of the explorers, of 8 chunks | 5.7 → 7.3 | 8.3 → 8.3 |
+| CPU of the whole process per tick | +2.4% | −4.7%, lower in 8 of 8 pairs |
+| Mean tick | **+1.2 ms**, lower in 0 of 8 | **+0.5 ms**, lower in 2 of 8 |
+| Tick p99 | **+1.8 ms**, lower in 4 of 8 | +0.9 ms, lower in 3 of 8 |
+| Ticks over 50 ms, all runs | **286 → 320 (+12%)** | 166 → 163 (−2%) |
+| Longest tick | −19 ms | +9 ms |
+| p99 time from tick to tick | **+2.0 ms**, lower in 3 of 8 | +0.1 ms, lower in 4 of 8 |
+| Mean time to an answer | **+1.3 ms**, lower in 2 of 8 | +0.4 ms, lower in 2 of 8 |
+| Collector time | **+2.5%** | −2.3% |
+
+Bold values missed their limit.
+
+**Three explorers.** The server had one thread for terrain here, and three explorers keep it busy all the time. With the patches it makes 12% more chunks out of the same time, so the explorers see further. But then 15% more chunks are loaded, and the server thread has more to do. Per chunk the process needs 8.7% less CPU.
+
+**Two explorers.** Both versions can keep up with two, so both did the same work. The only missed limit is the mean tick, which had to be at most 0.1 ms higher. That was a badly chosen limit: from pair to pair the difference scatters by 0.9 ms, so eight pairs neither show a loss nor exclude one. It stays a miss, because it was fixed first.
+
+So the patches save CPU and bring terrain earlier when generation is the bottleneck. They do not make ticks better. See the results of [three](results/gameplay/arm64-world-generation.json) and [two](results/gameplay/arm64-world-generation-same-work.json) explorers. A [later series](#five-builds-in-one-series) with limits that respect the noise confirmed the lower CPU use and found no harm, so the patches stay.
+
+### Five builds in one series
+
+Two packages had missed limits that were tighter than what eight pairs can show: world generation (0065 to 0068) and the second step of the leaner chunks (0071). The noise of a series was then measured with 24 runs of the same server, and a new series got limits that respect it. This was their second look, and there is no third. Eight rounds with seven residents and two explorers ran five servers, each with one more change than the one before it. Every run measured four minutes, on three CPUs of the ARM64 guest.
+
+| Change, median of the paired differences | Mean tick | Tick p99 | Ticks over 50 ms, all runs | Collector time | CPU of the whole process | Limits |
+|---|---:|---:|---:|---:|---:|---|
+| World generation (0065 to 0068) | −0.2 ms | +0.6 ms | 149 → 144 of 38,400 | −3% | −5.0%, lower in 8 of 8 pairs | held |
+| Leaner chunks and the average tick rate (0070 to 0072) | −0.3 ms | −0.2 ms | 144 → 69 (−52%), lower in 8 of 8 | −40% | −2.0%, lower in 7 of 8 | held |
+| Chunks at the edge start to tick a few at a time (not in this version) | +0.1 ms | −5.8 ms, lower in 8 of 8 | 69 → 54 (−22%), lower in 3 of 8 | −1% | −0.3% | **one missed** |
+| Java 27 with cleanups between ticks | −0.3 ms | +0.1 ms | 54 → 133 (+146%) | +4% | +0.8% | **missed** |
+
+- **World generation** costs less CPU and does not change the ticks. That was its goal this time.
+- **Leaner chunks.** The usual stop for the collector fell from 43 to 26 ms, because fewer objects have to be moved. Most ticks over 50 ms contained such a stop.
+- **Chunks at the edge.** The plan asked for half the peak after a player crosses a chunk border. It fell by 42%, from 12.0 to 6.7 ms above the quiet ticks. So the limit is missed, although p99 was lower in all eight pairs, and slow ticks after a border fell from 30 to 8.
+- **Java 27** has shorter stops, but 103 of its 133 slow ticks came from one run, the longest with 539 ms. The start command stays with Java 25.
+
+Patch 0069 was not part of this series. See the [results file](results/gameplay/arm64-five-builds.json). Its servers are `old`, `gen`, `off`, `on` and `best`, in the order of the table.
+
 ### Villager and path searches, not on by default
 
 Four more rounds measured patches 0058 and 0059 together, with the two patches above on both sides and the same load. They missed one limit fixed before any code was written: p99 had to be no higher, and its median difference was +0.3 ms. So both patches stay opt-in.
@@ -94,6 +171,30 @@ The single p99 differences ranged from −7.6 to +11.0 ms, so eight pairs show n
 | Tick p99 | 29.9 ms | 25.7 ms | −2.7, −5.4, −6.4 ms |
 
 See the [results file](results/gameplay/arm64-chase.json). A server with large groups of hunting monsters or villagers can gain from the switches. Ordinary play gains little, because path searches take about 4% of the server thread there.
+
+### Memory cleanups between ticks, not on by default
+
+Four more rounds measured patch 0060 alone, with the same JAR and load on both sides. Java stops the whole server for about 42 ms when its area for new objects is full, here about every seven seconds. With the patch, most of these stops start right after a tick instead of inside one.
+
+| Median of the runs | Stops at any moment | Stops between ticks | Median of the paired differences |
+|---|---:|---:|---|
+| Mean tick | 23.9 ms | 23.6 ms | −0.05 ms, lower in 4 of 8 pairs |
+| Tick p99 | 48.0 ms | 43.8 ms | −3.9 ms, lower in 7 of 8 |
+| Ticks over 50 ms, all runs | 246 of 28,800 | 129 | −48%, lower in 7 of 8 |
+| Longest tick | 99 ms | 86 ms | −23 ms, at worst +20 ms |
+| p99 time from tick to tick | 72.7 ms | 71.7 ms | **−1.5 ms**, lower in 7 of 8 |
+| More than 100 ms from tick to tick, all runs | 58 | 16 | −72%, lower in 7 of 8 |
+| Mean time to an answer | 56.5 ms | 56.5 ms | **+0.2 ms**, lower in 3 of 8 |
+| p99 time to an answer | 102.1 ms | 102.0 ms | **+0.1 ms**, lower in 3 of 8 |
+| CPU of the whole process per tick | 84.3 ms | 84.5 ms | +0.2 ms, lower in 2 of 8 |
+
+It missed three limits fixed before any result was read: the p99 time from tick to tick had to fall by 3 ms, and both answer times had to be no higher. So the patch stays opt-in.
+
+The tick times look better than what players notice. The stop still happens, and only the part that fits into the free time before the next tick is hidden. The time from tick to tick shows what is left. There the long gaps became rare, while the usual ones hardly changed. Ticks over 50 ms with a stop in them or in the wait before them fell from 152 to 33. Those without one did not change (94 and 96). Terrain reached the explorers slightly later: 1.6% fewer chunks lay ahead of them, in 7 of 8 pairs.
+
+One run without the patch logged `Accessing poi chunk off-main` while the server stopped, from the same upstream code as [above](#no-spawn-attempts-for-absent-mobs). See the [results file](results/gameplay/arm64-gap-collections.json).
+
+A review after the series found that the measured version could clean up after every tick when the heap was nearly full. Two limits prevent that now. They are described [below](#what-changed) and would have changed at most 8 of the 265 cleanups in the series.
 
 ### Earlier series
 
@@ -144,6 +245,34 @@ ArmoraMC alone had a 3.6 ms higher p99 and 6% more slow ticks. It was lower in o
 
 **Patch 0059, path searches, opt-in.** A path search asks for the same blocks many times: once for every position around them, and once for every step of a tall or wide mob. With `-Darmoramc.walkSearch=true` each search remembers the type of a block, the danger around a position and the height of the floor until it ends. Nothing is kept for the next search, so an opened trapdoor or a new block counts immediately. This helps every mob that walks, not only villagers. Mobs that swim or fly, and mobs with their own path rules, use the original code.
 
+**Patch 0060, memory cleanups between ticks, opt-in.** With `-Darmoramc.collectBetweenTicks=true` the server looks after each tick how much room for new objects is left. If it would last for less than two ticks, the server fills it with empty arrays that nobody keeps, and the cleanup starts at once. Dead objects are not copied, so they do not make the stop longer. Filling took a median of about 22 MB and a few milliseconds each time. It never fills more than about 150 MB, and it stops trying until the next cleanup if Java enlarges the area instead. At least four fifths of the room must be used, so there are at most a quarter more cleanups. Without enough time before the next tick the server leaves the start to Java. The switch does nothing with collectors other than G1. `-Darmoramc.trackGapCollections=true` logs every start.
+
+**Patch 0061, touched blocks.** Every tick the server searches all blocks that an entity touched on its way, in case one of them is fire, water or a cobweb. Now it first looks at the few blocks in and around the way. If none of them can do anything to an entity, for no movement of the tick, the search is skipped. Players always get the original search, because entering any block can earn an advancement. `-Darmoramc.disableTouchedBlockShortcut=true` turns this off.
+
+**Patch 0062, redstone signals.** One change of a redstone wire looks up the power of dozens of blocks around it. Each lookup created a new position, and some created whole block states. They now share one movable position. The answers and the order of updates are the same. `-Darmoramc.disableSignalPositionReuse=true` brings the original lookups back.
+
+**Patch 0063, physics events.** For every block update the server created an event for plugins, also when no plugin listened. It now creates the event only for a listener. `-Darmoramc.disableUnheardEventSkipping=true` turns this off.
+
+**Patch 0064, behaviors of mobs, opt-in.** Villagers and other mobs with a brain walk through nested maps of all their behaviors twice per tick. With `-Darmoramc.flatBehaviorLists=true` the server keeps the same behaviors in arrays, in the same order, and renews the arrays when it adds or removes behaviors. A plugin that changes the private maps by reflection would go unnoticed. That is why it is off by default.
+
+**Patches 0065 to 0068, world generation.** The same seed gives the same chunks, byte for byte, so these patches have no switch.
+
+- 0065: an ore vein uses the working memory of the vein before it, instead of new memory each time.
+- 0066: the surface rules draw many single random numbers, each from a random source of its own. The number is now computed directly. The server patch 0007 does the same for bedrock.
+- 0067: caves, geodes, monster rooms and the placement of plants create fewer short-lived objects.
+- 0068: the surface rules decide for every block of stone whether it becomes grass, sand, deepslate, bedrock or an ore vein. Deep below the surface nearly none of them can apply. Each rule now tells at which height it can apply next, and the server goes straight there. This also works for rules from data packs.
+
+**Patch 0069, palette entries.** A chunk section stores its blocks as numbers and keeps a list, the palette, that says which block type each number stands for. The light engine reads sections on its own thread, without a lock, while the server thread places blocks. When a block type is new in a section, the server wrote the list entry, the length of the list and the block, but nothing kept another thread from seeing the block first. ARM64 processors reorder such writes. Then the light engine stopped with `MissingPaletteEntryException: Missing Palette entry for index`, the light changes of that chunk were lost, and the chunk stayed loaded until the next restart. Purpur has the same fault. x86 processors keep the order, so it is hard to notice there. The server now makes the entry visible before the length and the length before the block, and a reader that finds nothing looks a second time. The fix is always on.
+
+**Patches 0070 and 0071, leaner chunks.** A loaded chunk of the overworld consisted of about 1,100 objects, and Java moves every new object twice before it leaves it alone. Now about 313 are left, and a chunk needs 43 KB instead of 69 KB. The server patch 0008 belongs to them. Blocks, light, waiting ticks and saved files are the same as before, so these patches have no switch.
+
+- 0070: sections that hold a single block or biome share their data. A palette has one small table instead of two arrays. Lists of ticking blocks are created with their first entry, and so are the sections of the wrapper that a loaded chunk keeps for its neighbours.
+- 0071: a waiting tick is one reference and five numbers instead of up to four objects. Height maps are kept once instead of in two forms. A mob forgets the nodes of a path search when it is over. Empty light arrays are created only when somebody asks for them.
+
+A plugin that writes into the inner arrays of a section by reflection could reach data that sections share. Known world editors replace the whole container instead, and that works as before.
+
+**Patch 0072, average tick rate.** Before every tick Purpur checks whether the server lags. It computed four averages for that, over up to 15 minutes, and used only the one of five seconds. That read up to 25,200 recorded ticks each time, about 0.6% of the server thread after a few minutes and more after 15. Now it computes only the average that it uses. Plugins and `/tps` get the same numbers as before.
+
 **New setting, off by default.** With `mobs.villager.search-radius.acquire-poi-only-in-reach-while-riding: true` in `purpur.yml`, a villager in a boat or minecart only takes a bed, job or bell that it can use from where it sits, and searches no path to others. This changes behaviour: such a villager no longer claims a bed or workstation far away. Reach is measured from the ground below the vehicle, so over deep water a workstation beside the boat can be refused. A villager that sits in a boat can still take a bed far away for its child.
 
 **Start command.** The guides now use these options:
@@ -167,9 +296,14 @@ The last two options each missed a limit when added alone: `MaxTenuringThreshold
 | ZGC | p99 25 and 49 ms higher in two rounds |
 | `MaxGCPauseMillis=20` | Half as many ticks over 75 ms, but 14 and 70 more over 50 ms in two rounds |
 | `AlwaysPreTouch` with huge pages | Mean tick 0.6 ms higher, in all six rounds ([results](results/gameplay/arm64-collector-options.json)) |
+| Lower priority for worker and compiler threads | The server thread still waited 3.5 ms per tick for a CPU, instead of 3.6 ms, when the scripted players had a low priority as well |
+| Lower priority only for the threads that mark memory for G1 | Eight pairs: ticks over 50 ms 195 → 181 (−7%, lower in 4 of 8) instead of the required −10%, p99 0.3 ms higher, and marking took as long as before ([results](results/gameplay/arm64-marking-priority.json)) |
+| `MaxGCPauseMillis=20` or `30` together with cleanups between ticks | The p99 time from tick to tick fell by 3–6 ms, but the server thread needed up to 1 ms more CPU per tick and answers came about 2 ms later |
+| `MaxTenuringThreshold=0` | The usual stop fell from 40 to 30 ms, but every third one, which also empties older areas, rose from 50 to 54 ms. Collector time (−4 and 0%) and ticks over 50 ms (28 and 28 against 30 and 27) hardly changed in two runs each. Java also ran out of space while the server saved and stopped, with stops of 300 and 308 ms |
 | Later marking: `-XX:-G1UseAdaptiveIHOP -XX:InitiatingHeapOccupancyPercent=60` | Collector time 5% lower in all eight pairs, but ticks over 50 ms did not change (323 and 325) and p99 was 1.2 ms higher ([results](results/gameplay/arm64-packet-wakeups.json), `mark`) |
+| Java 27 together with cleanups between ticks | Eight pairs: ticks over 50 ms 54 → 133, most of them in one run, p99 unchanged. The usual stop was 2 ms shorter ([results](results/gameplay/arm64-five-builds.json)) |
 
-The runs with helper threads are in the results file for the small heap. The raw reports of the two short trials with ZGC and `MaxGCPauseMillis` are not published.
+The runs with helper threads are in the results file for the small heap. The raw reports of the two short trials with ZGC and `MaxGCPauseMillis` are not published, and neither are the short trials of two or three runs that rejected the lower priority, `MaxGCPauseMillis` with cleanups between ticks and `MaxTenuringThreshold=0`.
 
 ## Checks
 
@@ -179,6 +313,14 @@ The runs with helper threads are in the results file for the small heap. The raw
 - **Network wake-ups.** A [check](../integration-tests/native/PacketWakeupChecks.java) sends 30,346 packets of five connections to a real Netty loop. The order was the same with and without the patch, and wake-ups fell from 30,646 to 1,405. Three builds with one deliberate fault each failed it. The check covers neither the epoll transport nor the whole server.
 - **Empty spawn attempts.** The same test server tries every skipped kind of mob anyway. About 2.45 million skipped attempts at seven places all had an empty list of mobs. After a plugin had written biomes directly, 73 chunks were wrong at first and none after the next reading. Seven builds with one deliberate fault each failed.
 - **Path and site searches.** A [test server](../integration-tests/villager-search.py) searches 4,000 paths twice in the same tick, with the original code and with the patch, for 12 kinds of mobs among 53 kinds of blocks. Blocks change between the searches, some paths touch the world border, and about a fifth of them run at the bottom of the world. Paths and all 2.4 million positions they looked at were equal. So were 8,000 site searches, the chunks they load, and 26 million single answers while villagers lived on their own. Without the switches nothing is shortened. Twenty-five builds with one deliberate fault each failed the test. For some faults the test had to be extended first.
+- **Fewer objects on the server thread.** A [test server](../integration-tests/shortcuts.py) runs the same work with and without the four patches: random redstone circuits, 20,000 entities that move through random blocks, and mobs with a brain. About 360,000 physics events per seed came in the same order, all movements had the same effects, and 1.47 million redstone lookups and 9,000 lists of behaviors were equal. Two servers without the patches also agreed with each other. Ten builds with one deliberate fault each failed. Another [check](../integration-tests/native/TouchedBlockChecks.java) compares the blocks that patch 0061 looks at with those the original search visits. A plugin block whose class mentions missing classes must keep the original search.
+- **Memory cleanups between ticks.** A [check](../integration-tests/native/GapCollectionChecks.java) runs short ticks next to a busy thread and counts where the cleanups start. On the ARM64 guest with G1 it passed three times in a row. With much room in the heap it found none inside a tick and 17 to 19 between ticks. Without the switch 9 to 12 were inside. In a heap that is nearly full, the switch lowered those inside from 24–40 to 10–18. Without free time between ticks it started none, and with the Serial and Parallel collectors it does nothing. Four builds with one deliberate fault each failed. In the eight runs with players, all 265 started cleanups of the earlier version succeeded.
+- **World generation.** A [test](../integration-tests/generation.py) generates the same chunks with the build before and after the patches and compares what both save. Blocks, biomes, block entities, scheduled ticks, structures, height maps and light were equal byte for byte in all 69,249 chunks of 12 pairs of worlds. Among them were 17 rare biomes, flat bedrock and nine data packs with other surface rules: four with random rules, four with random rules for thin layers, and one with a rule for each limit at which the generator may skip blocks. Two runs of the old build also agreed with each other. Each of 24 builds with one deliberate fault failed at least one of these comparisons. Five of the faults went unnoticed at first, and the last two kinds of data packs were added for them. Two smaller checks compare the [skipping of rules](../integration-tests/native/SurfaceRuleChecks.java) with a plain walk over every block, and [200 million single numbers](../integration-tests/native/FirstNumberChecks.java) with those of a random source.
+- **Palette entries.** A [test](../integration-tests/native/PaletteVisibilityChecks.java) lets one thread add 255 block types to a section, one after the other, while two others read each new block at once. In 12 seconds on the phone (Cortex-A73), 17,191 of 11 million reads went wrong with the unmodified Purpur classes and none with the fix. Builds with only one half of the fix also failed: the writer alone 22 times, the reader alone 1,756 times in eight seconds. One of 399 server logs from the ARM64 guest contains the fault, and so does one of the 40 runs above. A read got 7% faster on the phone (13.9 to 12.9 ns per block), because it no longer reads the length. On x86 both versions pass. A [second test](../integration-tests/lost-light.py) uses whole servers. A data pack writes the same blocks into 7,168 sections while light tasks read them, so all of them must end up with the same light. On the ARM64 guest 171 and 221 light tasks failed with Purpur 2662 in two runs, and 136 and 171 sections were saved with wrong light. On the phone 4 and 1 light tasks failed. With the fix no light task failed, and all sections were equal in all four runs ([results](results/gameplay/arm64-lost-light.json)).
+- **Leaner chunks.** Random operations against the former classes gave equal answers: 14.6 million questions about [waiting ticks](../integration-tests/native/WaitingTickChecks.java), 7,020 height maps and 60,000 chunks whose light other threads read at the [same time](../integration-tests/native/ChunkPartChecks.java), [palettes](../integration-tests/native/ChunkObjectChecks.java), [containers that share data](../integration-tests/native/SectionDataChecks.java), and [counters](../integration-tests/native/SectionCountChecks.java). The same seed gave the same chunks byte for byte, also after saving, loading and generating more around them. All 53 builds with one deliberate fault failed. An independent review of each step found a tick that could get lost if two threads used one chunk at the same moment, and a palette that could give another thread a wrong block. Both are fixed, and checks with a second thread cover them.
+- **World editors.** A [test](../integration-tests/world-editors.py) edits the same terrain 25 times with WorldEdit 7.4.6 and with FastAsyncWorldEdit 2.16.3, on the build before and after the leaner chunks. After each edit a plugin reads all blocks, biomes and height maps of 49 chunks and counts the blocks of each section again. The answers of both servers were equal, all saved chunks as well, and so was the edited world after a restart. After 12 seconds with a hundred times the usual random ticks every section still knew its own numbers. One step is compared without its blocks: `//regen` of FastAsyncWorldEdit works on several threads, and even one server gave three different results in five tries.
+- **Chunk packets and anti-xray.** Paper's anti-xray hides ores in chunk packets on other threads, which read the palettes of live chunks. A [test](../integration-tests/chunk-packets.py) builds 392 packets in each of three worlds, reads them back like a client and changes blocks in the same chunks meanwhile. Without anti-xray and with engine mode 1 the packets of both builds were equal byte by byte. With the modes 2 and 3, which use random numbers, every block was the real one or one that the settings show instead of it. Three builds with one deliberate fault each failed the test.
+- **Average tick rate.** A test server compared the flag with the average of five seconds in 240 ticks, while the server was slow and after that. Two builds with one deliberate fault each failed.
 - **Unit tests.** 10,296 tests ran with no failures and 22 skipped.
 - **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 193 ms.
 - **LuckPerms and startup.** The three-stage test passed with native mode OFF and SHADOW, and so did both startup checks. All passed again with `MaxTenuringThreshold=1` and compact headers on Windows x64.
@@ -191,7 +333,7 @@ The runs with helper threads are in the results file for the small heap. The raw
 
 ## Reproduction
 
-Compile `integration-tests/gameplay/GameplayProbe.java` against the Paper API and `integration-tests/spawning/SpawnProbe.java` and `integration-tests/searches/SearchProbe.java` against the unpacked server JAR and its libraries. Package each with its `plugin.yml`. Use Linux, where the report also contains CPU waits.
+Compile `integration-tests/gameplay/GameplayProbe.java` against the Paper API and `SpawnProbe.java`, `SearchProbe.java`, `ShortcutProbe.java` and `GenerationProbe.java` from the other folders of `integration-tests` against the unpacked server JAR and its libraries. Package each with its `plugin.yml`. Use Linux, where the report also contains CPU waits.
 
 ```sh
 python3 tools/benchmark/gameplay.py cache/mojang_26.3.jar GameplayProbe.jar round1.json --heap 2G --warmup 90 --seconds 180 \
@@ -200,6 +342,19 @@ python3 tools/benchmark/gameplay_summary.py round*.json --base purpur --candidat
   --limit "p99<=-3" --limit "over50<=-25%" --limit "monsters>=-10%" --limit "max<=+50"
 python3 integration-tests/spawn-lookups.py server.jar cache/mojang_26.3.jar SpawnProbe.jar --accept-eula
 python3 integration-tests/villager-search.py server.jar cache/mojang_26.3.jar SearchProbe.jar --accept-eula
+python3 integration-tests/shortcuts.py server.jar cache/mojang_26.3.jar ShortcutProbe.jar --accept-eula
+python3 integration-tests/generation.py old.jar new.jar cache/mojang_26.3.jar GenerationProbe.jar --accept-eula
+python3 integration-tests/lost-light.py server.jar cache/mojang_26.3.jar --accept-eula
 ```
 
+The test of world generation takes other surface rules with `--random-rules 1`, `--random-rules 1 --thin-layers` or `--edge-rules`, and flat bedrock with `--flat-bedrock`. With `--restart 3` both servers start a second time and generate more terrain around the saved chunks.
+
 The tool runs the servers in the given order. Reverse the order in every second round, because the later server often finds a different machine load. Add JVM options after the JAR, as in `--server final=server.jar,-XX:+UseTransparentHugePages,-XX:MaxTenuringThreshold=1`. `TickProfile.java` splits a recording made with `--jfr` by server work.
+
+On Linux the report also holds, for every tick, how long the server thread ran and how long it waited for a CPU, and every 50 ms how busy the whole computer was. `slow_ticks.py` names the main cause of each slow tick from these numbers: work, waiting for a CPU, the collector, or something else that blocked the thread.
+
+```sh
+python3 tools/benchmark/slow_ticks.py round*.json --all
+```
+
+A tick that waited for a CPU says more about the machine than about the server. If other programs share the machine, give the test a low CPU weight, but not the idle class. Linux treats a CPU that only runs idle work as free and puts woken threads there. In a trial of 60 seconds per server, the server threads of two builds waited 3.4 and 4.1 s in the idle class, and 2.0 and 1.2 s with the weight 1.

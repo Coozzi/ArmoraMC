@@ -36,7 +36,7 @@ def resident(i, n):
 
 def explorer(i, n):
     dx, dz = DIRECTIONS[i % 4]
-    return 0.5 + dx * n * FLY, 150, 0.5 + dz * n * FLY
+    return 0.5 + dx * n * FLY, 280, 0.5 + dz * n * FLY
 
 
 def rewind(path, n, position):
@@ -76,6 +76,18 @@ def kernel_threads(pid, proc=Path('/proc'), hertz=None):
         user, system = stat.read_text().rsplit(')', 1)[1].split()[11:13]
         out[TOTAL] = [(int(user) + int(system)) * 1000 / (hertz or os.sysconf('SC_CLK_TCK')), 0]
     return out or None
+
+
+def host_load(proc=Path('/proc'), groups=Path('/sys/fs/cgroup'), hertz=None):
+    """[time in ms, CPU ms of the whole computer, CPU ms of the control group of this test], to see later whether other programs
+    needed the CPUs while a tick was slow. Time that a hypervisor took away counts for the computer. None without control groups."""
+    try:
+        path = (proc / 'self/cgroup').read_text().rsplit('0::/', 1)[1].strip()
+        own = int(re.search(r'usage_usec (\d+)', (groups / path / 'cpu.stat').read_text())[1]) / 1000
+        user, nice, system, _, _, irq, softirq, steal = map(int, (proc / 'stat').read_text().split('\n', 1)[0].split()[1:9])
+    except (OSError, IndexError, TypeError, ValueError):
+        return None
+    return [round(time.time() * 1000), (user + nice + system + irq + softirq + steal) * 1000 // (hertz or os.sysconf('SC_CLK_TCK')), round(own)]
 
 
 def spent(before, after):
@@ -140,6 +152,7 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
             teleports = sum(c.teleports for c in clients)
             begin = time.monotonic()
             chunks = done = None
+            load = []
             paths = [partial(resident, i) if i < residents else partial(explorer, i - residents) for i in range(len(clients))]
             steps = [0] * len(clients)
             seen = [c.teleports for c in clients]
@@ -148,6 +161,8 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
                 delay = begin + n * 0.05 - time.monotonic()
                 if delay > 0:
                     time.sleep(delay)
+                if n >= warmup * 20 and (now := host_load()):
+                    load.append(now)
                 if n == warmup * 20:
                     chunks = sum(c.chunks for c in clients)
                     start = steps[:]
@@ -196,7 +211,7 @@ def run(jar, cache, probe, residents, explorers, warmup, seconds, view, heap, jv
                     log.write_text('\n'.join(server.all_lines) + '\n', encoding='utf-8')
         gc_log = root / 'gc.log'  # not here when the server runs on another device
         result, = records(server.all_lines, 'GAMEPLAY_DONE ')
-        result.update(slow=records(server.all_lines, 'GAMEPLAY_SLOW '), chunks=chunks, teleports=teleports, flown=flown,
+        result.update(hostLoad=load, slow=records(server.all_lines, 'GAMEPLAY_SLOW '), chunks=chunks, teleports=teleports, flown=flown,
                       replyMs=[round(s * 1000, 2) for c in clients for s in c.replies], unanswered=sum(len(c.waiting) for c in clients),
                       peakRssMiB=peak and round(peak / 2**20), kernelThreadMs=threads, pauses=pauses(gc_log.read_text()) if gc_log.exists() else None,
                       badLines=bad_lines(server.all_lines),
