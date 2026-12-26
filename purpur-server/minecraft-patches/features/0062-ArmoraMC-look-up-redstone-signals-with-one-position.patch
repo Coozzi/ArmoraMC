@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 14:00:00 +0900
+Subject: [PATCH] Look up redstone signals with one position
+
+
+diff --git a/net/minecraft/world/level/SignalGetter.java b/net/minecraft/world/level/SignalGetter.java
+--- a/net/minecraft/world/level/SignalGetter.java
++++ b/net/minecraft/world/level/SignalGetter.java
+@@ -16,6 +16,7 @@
+     }
+ 
+     default int getDirectSignalTo(final BlockPos pos) {
++        if (org.mcserver.acceleration.RedstoneSignals.ENABLED) return org.mcserver.acceleration.RedstoneSignals.directSignalTo(this, pos); // ArmoraMC - fewer position objects
+         int result = 0;
+         result = Math.max(result, this.getDirectSignal(pos.below(), Direction.DOWN));
+         if (result >= Redstone.SIGNAL_MAX) {
+@@ -75,6 +76,7 @@
+     }
+ 
+     default boolean hasNeighborSignal(final BlockPos blockPos) {
++        if (org.mcserver.acceleration.RedstoneSignals.ENABLED) return org.mcserver.acceleration.RedstoneSignals.hasNeighborSignal(this, blockPos); // ArmoraMC - fewer position objects
+         return this.getSignal(blockPos.below(), Direction.DOWN) > 0
+             || this.getSignal(blockPos.above(), Direction.UP) > 0
+             || this.getSignal(blockPos.north(), Direction.NORTH) > 0
+@@ -84,6 +86,7 @@
+     }
+ 
+     default int getBestNeighborSignal(final BlockPos pos) {
++        if (org.mcserver.acceleration.RedstoneSignals.ENABLED) return org.mcserver.acceleration.RedstoneSignals.bestNeighborSignal(this, pos); // ArmoraMC - fewer position objects
+         int best = Redstone.SIGNAL_MIN;
+ 
+         for (Direction direction : DIRECTIONS) {
+diff --git a/net/minecraft/world/level/block/RedstoneWireBlock.java b/net/minecraft/world/level/block/RedstoneWireBlock.java
+--- a/net/minecraft/world/level/block/RedstoneWireBlock.java
++++ b/net/minecraft/world/level/block/RedstoneWireBlock.java
+@@ -433,6 +433,7 @@
+             if (power == 0) {
+                 return Redstone.SIGNAL_MIN;
+             } else {
++                if (org.mcserver.acceleration.RedstoneSignals.ENABLED) return direction == Direction.UP || org.mcserver.acceleration.RedstoneSignals.wirePowers(level, state, pos, direction.getOpposite()) ? power : Redstone.SIGNAL_MIN; // ArmoraMC - without building the state
+                 return direction != Direction.UP
+                         && !this.getConnectionState(level, state, pos).getValue(PROPERTY_BY_DIRECTION.get(direction.getOpposite())).isConnected()
+                     ? Redstone.SIGNAL_MIN
+diff --git a/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java b/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java
+--- a/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java
++++ b/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java
+@@ -46,6 +46,7 @@
+ 
+     public int calculateTargetStrength(final Level level, final BlockPos pos) { // Paper - Optimize redstone
+         int blockSignal = this.getBlockSignal(level, pos);
++        if (org.mcserver.acceleration.RedstoneSignals.ENABLED && blockSignal != Redstone.SIGNAL_MAX) return Math.max(blockSignal, org.mcserver.acceleration.RedstoneSignals.incomingWireSignal(level, pos, this.wireBlock)); // ArmoraMC - fewer position objects
+         return blockSignal == Redstone.SIGNAL_MAX ? blockSignal : Math.max(blockSignal, this.getIncomingWireSignal(level, pos));
+     }
+ }

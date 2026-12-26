@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 14:00:00 +0900
+Subject: [PATCH] Skip the search for touched blocks where none can act
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -1871,6 +1871,18 @@
+     private void checkInsideBlocks(final List<Entity.Movement> movements, final InsideBlockEffectApplier.StepBasedCollector effectCollector) {
+         if (this.isAffectedByBlocks()) {
+             LongSet visitedBlocks = this.visitedBlocks;
++            // ArmoraMC start - skip the search if it cannot find anything
++            boolean harmless = org.mcserver.acceleration.TouchedBlocks.ENABLED && org.mcserver.acceleration.TouchedBlocks.applies(this);
++            for (int i = 0; harmless && i < movements.size(); i++) {
++                Entity.Movement movement = movements.get(i);
++                harmless = org.mcserver.acceleration.TouchedBlocks.allHarmless(this.level(), this.makeBoundingBox(movement.from()), this.makeBoundingBox(movement.to()));
++            }
++
++            if (harmless) {
++                visitedBlocks.clear();
++                return;
++            }
++            // ArmoraMC end - skip the search if it cannot find anything
+ 
+             for (Entity.Movement movement : movements) {
+                 Vec3 pos = movement.from;
+diff --git a/net/minecraft/world/level/block/state/BlockBehaviour.java b/net/minecraft/world/level/block/state/BlockBehaviour.java
+--- a/net/minecraft/world/level/block/state/BlockBehaviour.java
++++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
+@@ -619,9 +619,18 @@
+         }
+ 
+         protected boolean shapeExceedsCube = true; // Paper - moved from actual method to here
++        // ArmoraMC start - blocks that do nothing to an entity inside them
++        private boolean armora$harmless;
++
++        public final boolean armora$harmless() {
++            return this.armora$harmless;
++        }
++        // ArmoraMC end - blocks that do nothing to an entity inside them
++
+         public void initCache() {
+             this.fluidState = this.owner.getFluidState(this.asState());
+             this.isRandomlyTicking = this.owner.isRandomlyTicking(this.asState());
++            this.armora$harmless = org.mcserver.acceleration.TouchedBlocks.harmless(this.asState()); // ArmoraMC
+             if (!this.getBlock().hasDynamicShape()) {
+                 this.cache = new BlockBehaviour.BlockStateBase.Cache(this.asState());
+             }
