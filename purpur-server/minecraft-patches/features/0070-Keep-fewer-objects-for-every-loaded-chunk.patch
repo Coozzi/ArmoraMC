@@ -1,0 +1,395 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 22:00:00 +0900
+Subject: [PATCH] Keep fewer objects for every loaded chunk
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java b/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
+--- a/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
++++ b/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
+@@ -12,16 +12,17 @@
+ 
+ public final class FastHashMapPalette<T> implements Palette<T> {
+ 
+-    private final T[] valueToIdKeys;
+-    private final int[] valueToIdValues;
++    // ArmoraMC start - chunk memory
++    // The place of a hash holds the id of the value plus one, or zero if it is free.
++    // Null if the palette can never have more entries than the linear search takes.
++    private final char[] hashToId;
++    // ArmoraMC end - chunk memory
+     private final T[] idToValue;
+     private final int bits;
+     private int size;
+ 
+     private FastHashMapPalette(final int bits, final List<T> palette) {
+-        final int mapSize = 1 << (bits + 1);
+-        this.valueToIdKeys = (T[])new Object[mapSize];
+-        this.valueToIdValues = new int[mapSize];
++        this.hashToId = 1 << bits > LINEAR_THRESHOLD ? new char[1 << (bits + 1)] : null; // ArmoraMC - chunk memory
+         this.idToValue = (T[])new Object[1 << bits];
+         this.bits = bits;
+         // note: we need to be careful, palette may actually contain duplicates
+@@ -34,8 +35,7 @@
+     }
+ 
+     private FastHashMapPalette(final FastHashMapPalette<T> other) {
+-        this.valueToIdKeys = other.valueToIdKeys.clone();
+-        this.valueToIdValues = other.valueToIdValues.clone();
++        this.hashToId = other.hashToId == null ? null : other.hashToId.clone(); // ArmoraMC - chunk memory
+         this.idToValue = other.idToValue.clone();
+         this.bits = other.bits;
+         this.size = other.size;
+@@ -44,8 +44,7 @@
+     private void clear() {
+         if (this.size != 0) {
+             this.size = 0;
+-            Arrays.fill(this.valueToIdKeys, null);
+-            Arrays.fill(this.valueToIdValues, 0);
++            if (this.hashToId != null) Arrays.fill(this.hashToId, (char)0); // ArmoraMC - chunk memory
+             Arrays.fill(this.idToValue, null);
+         }
+     }
+@@ -58,23 +57,24 @@
+     // duplicate id), but at the same time it preserves the behaviour for LinearPalette (always
+     // returns the smallest duplicate id)
+     private void insertEntryIfAbsent(final T key, final int value) {
+-        final int hash = System.identityHashCode(key);
+-
+-        final T[] keys = this.valueToIdKeys;
+-        final int[] values = this.valueToIdValues;
+-
+-        for (int mask = keys.length - 1, index = hash & mask;; index = (index + 1) & mask) {
+-            final T entry;
+-            if ((entry = keys[index]) == null) {
+-                keys[index] = key;
+-                values[index] = value;
++        // ArmoraMC start - chunk memory
++        final char[] hashToId = this.hashToId;
++        if (hashToId == null) {
++            return;
++        }
++
++        for (int mask = hashToId.length - 1, index = System.identityHashCode(key) & mask;; index = (index + 1) & mask) {
++            final int id = hashToId[index] - 1;
++            if (id < 0) {
++                hashToId[index] = (char)(value + 1);
+                 return;
+             }
+-            if (entry == key) {
++            if (this.idToValue[id] == key) {
+                 // value is present
+                 return;
+             }
+         }
++        // ArmoraMC end - chunk memory
+     }
+ 
+     private static final int ENTRY_NOT_FOUND = -1;
+@@ -92,28 +92,17 @@
+             }
+             return ENTRY_NOT_FOUND;
+         } else {
+-            int index = System.identityHashCode(key);
+-
+-            final T[] keys = this.valueToIdKeys;
+-            final int[] values = this.valueToIdValues;
+-
+-            T entry;
+-            final int mask = keys.length - 1;
+-            index = index & mask;
+-
+-            if ((entry = keys[index]) == key) {
+-                return values[index];
+-            } else if (entry == null) {
+-                return ENTRY_NOT_FOUND;
+-            }
+-
+-            for (;;) {
+-                if ((entry = keys[index = (index + 1) & mask]) == key) {
+-                    return values[index];
+-                } else if (entry == null) {
+-                    return ENTRY_NOT_FOUND;
++            // ArmoraMC start - chunk memory
++            final char[] hashToId = this.hashToId;
++            final T[] idToValue = this.idToValue;
++
++            for (int mask = hashToId.length - 1, index = System.identityHashCode(key) & mask;; index = (index + 1) & mask) {
++                final int id = hashToId[index] - 1;
++                if (id == ENTRY_NOT_FOUND || idToValue[id] == key) {
++                    return id;
+                 }
+             }
++            // ArmoraMC end - chunk memory
+         }
+     }
+ 
+diff --git a/net/minecraft/util/ZeroBitStorage.java b/net/minecraft/util/ZeroBitStorage.java
+--- a/net/minecraft/util/ZeroBitStorage.java
++++ b/net/minecraft/util/ZeroBitStorage.java
+@@ -11,6 +11,15 @@
+     public ZeroBitStorage(final int size) {
+         this.size = size;
+     }
++
++    // ArmoraMC start - chunk memory - it never changes, so all sections can share it
++    private static final ZeroBitStorage BLOCKS = new ZeroBitStorage(16 * 16 * 16);
++    private static final ZeroBitStorage BIOMES = new ZeroBitStorage(4 * 4 * 4);
++
++    public static ZeroBitStorage of(final int size) {
++        return size == BLOCKS.size ? BLOCKS : size == BIOMES.size ? BIOMES : new ZeroBitStorage(size);
++    }
++    // ArmoraMC end - chunk memory
+ 
+     @Override
+     public final int getAndSet(final int index, final int value) { // Paper - Perf: Optimize SimpleBitStorage
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -175,6 +175,7 @@
+             }
+         }
+ 
++        if (!((Object)this instanceof ImposterProtoChunk)) // ArmoraMC - chunk memory - see ImposterProtoChunk
+         this.replaceMissingSections(containerFactory, this.sections); // Paper - Anti-Xray - make it a non-static method
+         // Paper start - rewrite chunk system
+         if (!((Object)this instanceof ImposterProtoChunk)) {
+@@ -188,7 +189,7 @@
+         // Paper end - get block chunk optimisation
+     }
+ 
+-    private void replaceMissingSections(final PalettedContainerFactory containerFactory, final LevelChunkSection[] sections) { // Paper - Anti-Xray - make it a non-static method
++    final void replaceMissingSections(final PalettedContainerFactory containerFactory, final LevelChunkSection[] sections) { // Paper - Anti-Xray - make it a non-static method
+         for (int i = 0; i < sections.length; i++) {
+             if (sections[i] == null) {
+                 sections[i] = new LevelChunkSection(containerFactory, this.levelHeightAccessor instanceof net.minecraft.world.level.Level ? (net.minecraft.world.level.Level) this.levelHeightAccessor : null, this.chunkPos, this.levelHeightAccessor.getSectionYFromSectionIndex(i)); // Paper - Anti-Xray - Add parameters
+diff --git a/net/minecraft/world/level/chunk/ImposterProtoChunk.java b/net/minecraft/world/level/chunk/ImposterProtoChunk.java
+--- a/net/minecraft/world/level/chunk/ImposterProtoChunk.java
++++ b/net/minecraft/world/level/chunk/ImposterProtoChunk.java
+@@ -28,14 +28,42 @@
+ import org.jspecify.annotations.Nullable;
+ 
+ public class ImposterProtoChunk extends ProtoChunk implements ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk { // Paper - rewrite chunk system
++    // ArmoraMC start - chunk memory - the methods below never use the ticks of the wrapper itself
++    private static final net.minecraft.world.ticks.ProtoChunkTicks<Block> NO_BLOCK_TICKS = new net.minecraft.world.ticks.ProtoChunkTicks<>();
++    private static final net.minecraft.world.ticks.ProtoChunkTicks<Fluid> NO_FLUID_TICKS = new net.minecraft.world.ticks.ProtoChunkTicks<>();
++    // ArmoraMC end - chunk memory
+     private final LevelChunk wrapped;
+     private final boolean allowWrites;
+ 
+     public ImposterProtoChunk(final LevelChunk wrapped, final boolean allowWrites) {
+-        super(wrapped.getPos(), UpgradeData.EMPTY, wrapped.levelHeightAccessor, wrapped.getLevel().palettedContainerFactory(), wrapped.getBlendingData());
++        super(wrapped.getPos(), UpgradeData.EMPTY, null, NO_BLOCK_TICKS, NO_FLUID_TICKS, wrapped.levelHeightAccessor, wrapped.getLevel().palettedContainerFactory(), wrapped.getBlendingData()); // ArmoraMC - chunk memory
+         this.wrapped = wrapped;
+         this.allowWrites = allowWrites;
+     }
++
++    // ArmoraMC start - chunk memory
++    // Every loaded chunk keeps one of these wrappers. All other methods use the sections of the chunk itself.
++    // So the empty sections of the wrapper are created only if somebody changes a biome in them.
++    private boolean hasSections;
++
++    @Override
++    public synchronized void collectBiomesInPalette(final java.util.Set<Holder<Biome>> output) {
++        if (this.hasSections) {
++            super.collectBiomesInPalette(output);
++        } else {
++            output.add(this.wrapped.getLevel().palettedContainerFactory().defaultBiome());
++        }
++    }
++
++    @Override
++    public synchronized void setNoiseBiome(final int quartX, final int quartY, final int quartZ, final Holder<Biome> biome) {
++        if (!this.hasSections) {
++            this.replaceMissingSections(this.wrapped.getLevel().palettedContainerFactory(), this.sections);
++            this.hasSections = true;
++        }
++        super.setNoiseBiome(quartX, quartY, quartZ, biome);
++    }
++    // ArmoraMC end - chunk memory
+ 
+     // Paper start - rewrite chunk system
+     @Override
+diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
+--- a/net/minecraft/world/level/chunk/LevelChunkSection.java
++++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
+@@ -28,9 +28,7 @@
+     private boolean isClient;
+     private static final short CLIENT_FORCED_SPECIAL_COLLIDING_BLOCKS = (short)9999;
+     private short specialCollidingBlocks;
+-    private final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks;
+-    // A save copy normally only reads palettes. Hooks can still request a private, mutable list.
+-    private ca.spottedleaf.moonrise.common.list.ShortList armora$deferredTicks;
++    private volatile ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks; // ArmoraMC - chunk memory - null until a block ticks
+ 
+     @Override
+     public final boolean moonrise$hasSpecialCollidingBlocks() {
+@@ -39,17 +37,21 @@
+ 
+     @Override
+     public final ca.spottedleaf.moonrise.common.list.ShortList moonrise$getTickingBlockList() {
+-        return this.tickingBlocks != null ? this.tickingBlocks : this.armora$snapshotTicks();
+-    }
+-
+-    private synchronized ca.spottedleaf.moonrise.common.list.ShortList armora$snapshotTicks() {
+-        if (this.armora$deferredTicks == null) this.armora$deferredTicks = new ca.spottedleaf.moonrise.common.list.ShortList();
+-        return this.armora$deferredTicks;
+-    }
++        // ArmoraMC start - chunk memory
++        final ca.spottedleaf.moonrise.common.list.ShortList list = this.tickingBlocks;
++        return list != null ? list : this.armora$createTickingBlocks();
++        // ArmoraMC end - chunk memory
++    }
++
++    // ArmoraMC start - chunk memory
++    private synchronized ca.spottedleaf.moonrise.common.list.ShortList armora$createTickingBlocks() {
++        if (this.tickingBlocks == null) this.tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
++        return this.tickingBlocks;
++    }
++    // ArmoraMC end - chunk memory
+     // Paper end - block counting
+ 
+-    private LevelChunkSection(final LevelChunkSection source, final boolean leanSnapshot) {
+-        this.tickingBlocks = leanSnapshot ? null : new ca.spottedleaf.moonrise.common.list.ShortList();
++    private LevelChunkSection(final LevelChunkSection source) {
+         this.nonEmptyBlockCount = source.nonEmptyBlockCount;
+         this.fluidCount = source.fluidCount;
+         this.tickingBlockCount = source.tickingBlockCount;
+@@ -59,7 +61,6 @@
+     }
+ 
+     public LevelChunkSection(final PalettedContainer<BlockState> states, final PalettedContainer<Holder<Biome>> biomes) { // CraftBukkit - read/write
+-        this.tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
+         this.states = states;
+         this.biomes = biomes;
+         this.recalcBlockCounts();
+@@ -71,7 +72,6 @@
+         this(containerFactory, null, null, 0);
+     }
+     public LevelChunkSection(final PalettedContainerFactory containerFactory, final net.minecraft.world.level.Level level, final net.minecraft.world.level.ChunkPos chunkPos, final int chunkSectionY) {
+-        this.tickingBlocks = new ca.spottedleaf.moonrise.common.list.ShortList();
+         this.states = containerFactory.createForBlockStates(level, chunkPos, chunkSectionY);
+         // Paper end - Anti-Xray - Add parameters
+         this.biomes = containerFactory.createForBiomes();
+@@ -207,7 +207,7 @@
+         this.tickingBlockCount = (short)0;
+         this.tickingFluidCount = (short)0;
+         this.specialCollidingBlocks = (short)0;
+-        this.moonrise$getTickingBlockList().clear();
++        if (this.tickingBlocks != null) this.tickingBlocks.clear(); // ArmoraMC - chunk memory
+ 
+         if (this.maybeHas((final BlockState state) -> !state.isAir())) {
+             final PalettedContainer.Data<BlockState> data = this.states.data;
+@@ -217,8 +217,12 @@
+ 
+             if (org.mcserver.acceleration.BlockCounting.ACTIVE && paletteSize > 1
+                 && storage instanceof net.minecraft.util.SimpleBitStorage sbs && sbs.getBits() <= 6 && sbs.getSize() == 4096) {
+-                final org.mcserver.acceleration.BlockCounting.Scratch counted = org.mcserver.acceleration.BlockCounting.recalcMixed(sbs, palette, this.moonrise$getTickingBlockList());
++                // ArmoraMC start - chunk memory
++                final ca.spottedleaf.moonrise.common.list.ShortList list = this.tickingBlocks != null ? this.tickingBlocks : new ca.spottedleaf.moonrise.common.list.ShortList();
++                final org.mcserver.acceleration.BlockCounting.Scratch counted = org.mcserver.acceleration.BlockCounting.recalcMixed(sbs, palette, list);
+                 if (counted != null) {
++                    if (list.size() != 0) this.tickingBlocks = list;
++                    // ArmoraMC end - chunk memory
+                     this.nonEmptyBlockCount = counted.nonEmpty;
+                     this.fluidCount = counted.fluid;
+                     this.tickingBlockCount = counted.tickingBlock;
+@@ -365,10 +369,10 @@
+     }
+ 
+     public LevelChunkSection copy() {
+-        return new LevelChunkSection(this, false);
++        return new LevelChunkSection(this);
+     }
+ 
+     public final LevelChunkSection armora$snapshot() {
+-        return this.getClass() == LevelChunkSection.class ? new LevelChunkSection(this, true) : this.copy();
++        return this.getClass() == LevelChunkSection.class ? new LevelChunkSection(this) : this.copy();
+     }
+ }
+diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
+--- a/net/minecraft/world/level/chunk/PalettedContainer.java
++++ b/net/minecraft/world/level/chunk/PalettedContainer.java
+@@ -88,7 +88,11 @@
+         this.presetValues = presetValues;
+         // Paper end - Anti-Xray - Add preset values
+         this.strategy = strategy;
+-        this.data = new PalettedContainer.Data<>(dataConfiguration, storage, palette);
++        // ArmoraMC start - chunk memory
++        this.data = dataConfiguration.bitsInMemory() == 0 && palette.getSize() == 1
++            ? strategy.singleValue(palette.valueFor(0))
++            : new PalettedContainer.Data<>(dataConfiguration, storage, palette);
++        // ArmoraMC end - chunk memory
+         // Paper start - Anti-Xray
+         if (presetValues != null
+             && (dataConfiguration instanceof Configuration.Simple simpleFactory && simpleFactory.factory() == Strategy.SINGLE_VALUE_PALETTE_FACTORY
+@@ -137,18 +141,17 @@
+         this.presetValues = presetValues;
+         // Paper end - Anti-Xray
+         this.strategy = strategy;
+-        this.data = this.createOrReuseData(null, 0);
+-        this.data.palette.idFor(initialValue, this);
++        this.data = strategy.singleValue(initialValue); // ArmoraMC - chunk memory
+     }
+ 
+     private PalettedContainer.Data<T> createOrReuseData(final PalettedContainer.@Nullable Data<T> oldData, final int targetBits) {
+         Configuration dataConfiguration = this.strategy.getConfigurationForBitCount(targetBits);
+-        if (oldData != null && dataConfiguration.equals(oldData.configuration())) {
++        if (oldData != null && dataConfiguration.bitsInMemory() != 0 && dataConfiguration.equals(oldData.configuration())) { // ArmoraMC - chunk memory - other containers can share data without bits
+             return oldData;
+         }
+ 
+         BitStorage storage = dataConfiguration.bitsInMemory() == 0
+-            ? new ZeroBitStorage(this.strategy.entryCount())
++            ? ZeroBitStorage.of(this.strategy.entryCount()) // ArmoraMC - chunk memory
+             : new SimpleBitStorage(dataConfiguration.bitsInMemory(), this.strategy.entryCount());
+         Palette<T> palette = dataConfiguration.createPalette(this.strategy, List.of());
+         return new PalettedContainer.Data<>(dataConfiguration, storage, palette);
+@@ -311,7 +314,7 @@
+         Palette<T> palette;
+         if (storedConfiguration.bitsInMemory() == 0) {
+             palette = storedConfiguration.createPalette(strategy, paletteEntries);
+-            storage = new ZeroBitStorage(entryCount);
++            storage = ZeroBitStorage.of(entryCount); // ArmoraMC - chunk memory
+         } else {
+             Optional<LongStream> dataOpt = discData.storage();
+             if (dataOpt.isEmpty()) {
+@@ -551,6 +554,7 @@
+         }
+ 
+         public PalettedContainer.Data<T> copy() {
++            if (this.configuration.bitsInMemory() == 0 && this.palette.getSize() == 1) return this; // ArmoraMC - chunk memory
+             return new PalettedContainer.Data<>(this.configuration, this.storage.copy(), this.palette.copy());
+         }
+     }
+diff --git a/net/minecraft/world/level/chunk/Strategy.java b/net/minecraft/world/level/chunk/Strategy.java
+--- a/net/minecraft/world/level/chunk/Strategy.java
++++ b/net/minecraft/world/level/chunk/Strategy.java
+@@ -62,6 +62,27 @@
+         };
+     }
+ 
++    // ArmoraMC start - chunk memory
++    // The palette of data with one value is full and its storage has no bits, so nothing in it can change.
++    // All containers with the same value share it.
++    private final java.util.concurrent.ConcurrentHashMap<T, PalettedContainer.Data<T>> singleValues = new java.util.concurrent.ConcurrentHashMap<>();
++
++    final PalettedContainer.Data<T> singleValue(final T value) {
++        if (value == null) {
++            return this.createSingleValue(null);
++        }
++        PalettedContainer.Data<T> data = this.singleValues.get(value);
++        if (data == null) {
++            data = this.singleValues.computeIfAbsent(value, this::createSingleValue);
++        }
++        return data.palette().valueFor(0) == value ? data : this.createSingleValue(value);
++    }
++
++    private PalettedContainer.Data<T> createSingleValue(final T value) {
++        return new PalettedContainer.Data<>(ZERO_BITS, net.minecraft.util.ZeroBitStorage.of(this.entryCount), ZERO_BITS.createPalette(this, java.util.Collections.singletonList(value)));
++    }
++    // ArmoraMC end - chunk memory
++
+     public int entryCount() {
+         return this.entryCount;
+     }

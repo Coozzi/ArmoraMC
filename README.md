@@ -8,7 +8,7 @@ Purpur handles the world, tick loop, and plugins. ArmoraMC uses Java 25's Foreig
 
 [Releases](https://github.com/Coozzi/ArmoraMC/releases) · [Installation](INSTALL.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [ARM64 results](docs/arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](docs/releases/v1.1.0-alpha.md)** · This test build does less work when mobs spawn and packets are sent, and a new start command shortens memory cleanup. These changes reduced long ticks in [scripted ordinary play](docs/gameplay.md). It also adds experiments aimed at faster path searches and shorter blocking world saves, which are off by default. Gameplay performance on a physical ARM64 server remains unverified.
+**[v1.1.0-alpha](docs/releases/v1.1.0-alpha.md)** · This test build does less work per tick, keeps less in memory and no longer loses light updates on ARM64. A new start command shortens memory cleanup. These changes reduced long ticks in [scripted ordinary play](docs/gameplay.md). It also adds experiments aimed at faster path searches and shorter blocking world saves, which are off by default. Gameplay performance on a physical ARM64 server remains unverified.
 
 Previous results · [v0.3.0-alpha](docs/benchmark-v03.md) · [v0.2.0-alpha](docs/benchmark-v02.md)
 
@@ -31,7 +31,7 @@ ArmoraMC was previously named MCServer. Run `armoramc native status` in the cons
 
 ## What the benchmarks show
 
-**Ordinary play.** Ten scripted players shared a world on an ARM64 KVM guest. With the start command above, a development build of ArmoraMC had [60% fewer ticks over 50 ms](docs/gameplay.md) than Purpur 2662 with default JVM options, and 36% fewer when Purpur used the same options. An earlier series with other equal options gave 22%. On a Galaxy A23 the build was not faster. No physical ARM64 Linux server was tested.
+**Ordinary play.** Scripted players shared a world on an ARM64 KVM guest, with the start command above on both servers. With thirty players v1.1.0-alpha had [88% fewer ticks over 50 ms](docs/gameplay.md) than Purpur 2662, and the mean tick fell from 24.7 to 20.7 ms. With nine players it had 3 such ticks instead of 33. On a Galaxy A23 an earlier build was not faster. No physical ARM64 Linux server was tested.
 
 **Native acceleration.** The first alpha tested 4,096 palette entries per batch, including FFM and buffer copies. The timing varied by device.
 
@@ -54,6 +54,6 @@ In the VM's forced-save test, total save time rose 7.4% and p99 tick time rose 7
 
 ## Upstream and license
 
-ArmoraMC is an independent fork based on [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174). [Report ArmoraMC issues here](https://github.com/Coozzi/ArmoraMC/issues). Remove credentials, player identifiers, and private addresses from logs before sharing them.
+ArmoraMC is an independent fork based on [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) and [Paper 26.3 build 278](https://github.com/PaperMC/Paper/tree/3ea487e49eb132f29170873cde9bf5816a4dfda3). [Report ArmoraMC issues here](https://github.com/Coozzi/ArmoraMC/issues). Remove credentials, player identifiers, and private addresses from logs before sharing them.
 
 See the [MIT license](LICENSE), individual patch headers, and the upstream notices for [Purpur](https://github.com/PurpurMC/Purpur), [Paper](https://github.com/PaperMC/Paper), and [paperweight](https://github.com/PaperMC/paperweight).

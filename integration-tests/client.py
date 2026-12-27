@@ -54,6 +54,8 @@ class Client:
         self.waiting = {}  # number of a question -> when it was sent
         self.replies = []  # seconds until each answer
         self.sock = socket.create_connection(('127.0.0.1', 25598), timeout=60)
+        # As the game does. Otherwise small packets wait until the server has confirmed the one before.
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.stream = self.sock.makefile('rb')
         self.send(0, number(777) + string('localhost') + struct.pack('>H', 25598) + number(2))
         self.send(0, string(name) + offline_id(name).bytes)

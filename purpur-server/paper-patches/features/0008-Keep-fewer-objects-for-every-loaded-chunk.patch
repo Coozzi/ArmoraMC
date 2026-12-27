@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 22:00:00 +0900
+Subject: [PATCH] Keep fewer objects for every loaded chunk
+
+
+diff --git a/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java b/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
+--- a/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
++++ b/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
+@@ -5,10 +5,15 @@
+ 
+ public final class ShortList {
+ 
+-    private final Short2ShortOpenHashMap map = new Short2ShortOpenHashMap(0);
+-    {
+-        this.map.defaultReturnValue(Short.MIN_VALUE);
++    // ArmoraMC start - chunk memory - most sections of a chunk have no block that ticks
++    private Short2ShortOpenHashMap map;
++
++    private Short2ShortOpenHashMap createMap() {
++        final Short2ShortOpenHashMap map = new Short2ShortOpenHashMap(0);
++        map.defaultReturnValue(Short.MIN_VALUE);
++        return this.map = map;
+     }
++    // ArmoraMC end - chunk memory
+ 
+     private static final short[] EMPTY_LIST = new short[0];
+ 
+@@ -31,12 +36,12 @@
+         if (byIndex.length < len) {
+             this.byIndex = Arrays.copyOf(byIndex, len);
+         }
+-        this.map.ensureCapacity(len);
++        (this.map == null ? this.createMap() : this.map).ensureCapacity(len); // ArmoraMC - chunk memory
+     }
+ 
+     public boolean add(final short value) {
+         final int count = (int)this.count;
+-        final short currIndex = this.map.putIfAbsent(value, (short)count);
++        final short currIndex = (this.map == null ? this.createMap() : this.map).putIfAbsent(value, (short)count); // ArmoraMC - chunk memory
+ 
+         if (currIndex != Short.MIN_VALUE) {
+             return false; // already in this list
+@@ -56,7 +61,7 @@
+     }
+ 
+     public boolean remove(final short value) {
+-        final short index = this.map.remove(value);
++        final short index = this.map == null ? Short.MIN_VALUE : this.map.remove(value); // ArmoraMC - chunk memory
+         if (index == Short.MIN_VALUE) {
+             return false;
+         }
+@@ -76,6 +81,6 @@
+ 
+     public void clear() {
+         this.count = (short)0;
+-        this.map.clear();
++        if (this.map != null) this.map.clear(); // ArmoraMC - chunk memory
+     }
+ }

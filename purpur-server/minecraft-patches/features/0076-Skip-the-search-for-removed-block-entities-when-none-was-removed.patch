@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Eduard <rivaavir3@gmail.com>
+Date: Tue, 22 Dec 2026 22:21:50 +0900
+Subject: [PATCH] Skip the search for removed block entities when none was removed
+
+The server went through the list of all ticking block entities at the end of every tick.
+Taken from https://github.com/PaperMC/Paper/commit/54df8c55305b1d79c785e30ae657845b6e5814e1
+Remove this patch when the Paper version below it has the change.
+
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -1548,8 +1548,7 @@
+ 
+         int tickedEntities = 0; // Paper - rewrite chunk system
+         // Paper start - Fix MC-117075 use removeAll
+-        final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<@Nullable TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
+-        toRemove.add(null);
++        final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<@Nullable TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(); // ArmoraMC - nothing in it unless a block entity was removed
+         for (int tickerIndex = 0; tickerIndex < this.blockEntityTickers.size(); tickerIndex++) {
+             final TickingBlockEntity ticker = this.blockEntityTickers.get(tickerIndex);
+         // Paper end - Fix MC-117075 use removeAll
+@@ -1565,7 +1564,7 @@
+             }
+         }
+ 
+-        this.blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075 use removeAll
++        if (!toRemove.isEmpty()) this.blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075 use removeAll // ArmoraMC - not without a removed block entity, Paper 54df8c55
+         this.tickingBlockEntities = false;
+     }
+ 

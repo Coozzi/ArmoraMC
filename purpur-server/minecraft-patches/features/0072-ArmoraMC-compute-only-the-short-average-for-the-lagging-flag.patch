@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Fri, 25 Dec 2026 04:20:00 +0900
+Subject: [PATCH] ArmoraMC: compute only the short average for the lagging flag
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -408,6 +408,16 @@
+         }
+     }
+ 
++    // ArmoraMC start - lagging flag without the long averages
++    /** The first value of {@link #getTPS()}. The averages over 1, 5 and 15 minutes read up to 25,200 recorded ticks, and only somebody who asks for them needs them. */
++    private double armora$shortTPS() {
++        synchronized (this.statsLock) {
++            final double @Nullable [] tps = this.tps;
++            return tps == null ? getTPS(this.tickTimes5s, this.tickRateManager().nanosecondsPerTick()) : tps[0];
++        }
++    }
++    // ArmoraMC end - lagging flag without the long averages
++
+     public ca.spottedleaf.common.time.TickData.@Nullable MSPTData getMSPTData5s() {
+         synchronized (this.statsLock) {
+             if (this.msptData5s == null) {
+@@ -1405,7 +1415,7 @@
+                         org.purpurmc.purpur.PurpurConfig.tpsCatchup ? io.papermc.paper.configuration.GlobalConfiguration.get().misc.catchupTicks.or(5) : 1 // Purpur - Configurable TPS Catchup
+                     );
+ 
+-                    lagging = getTPS()[0] < org.purpurmc.purpur.PurpurConfig.laggingThreshold; // Purpur - Lagging threshold
++                    lagging = this.armora$shortTPS() < org.purpurmc.purpur.PurpurConfig.laggingThreshold; // Purpur - Lagging threshold // ArmoraMC - lagging flag without the long averages
+ 
+                     // adjust ticksBehind so that it is not greater-than catchup
+                     if (ticksBehind - catchup > 0L) {

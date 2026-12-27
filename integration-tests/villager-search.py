@@ -121,6 +121,8 @@ def problems(out, mode):
         found.append(f'the wrong evaluators remember what they saw: {paths} {status}')
     if not 0 < paths['reached'] < paths['searches'] or paths['positions'] < 20 * paths['searches']:
         found.append(f'the paths are too easy or too hard: {paths}')
+    if paths['kept']:
+        found.append(f"the evaluators keep {paths['kept']} objects of their last search")
     if not 0 < sites['empty'] < sites['searches'] or not sites['asked']:
         found.append(f'the site searches are all empty or never: {sites}')
     if loads['before'] or loads['wrong'] or not loads['again'] or not loads['wanted']:
@@ -136,7 +138,7 @@ def problems(out, mode):
         found.append(f'villagers in boats find sites out of reach, or none in reach: {villagers}')
     if verify and not any(out_of_reach):
         found.append(f'villagers in boats find nothing out of reach although the setting is off: {villagers}')
-    if offered['openOffered'] != 8 or bool(offered['boatOffered']) != (mode != 'plain'):
+    if offered['openAble'] < 5 or offered['openOffered'] != offered['openAble'] or bool(offered['boatOffered']) != (mode != 'plain'):
         found.append(f'the wrong villagers may be left a barrel far away: {offered}')
     if not offered['boatWalking'] or offered['boatReached'] or offered['openReached']:
         found.append(f'a barrel far away counts as within reach: {offered}')

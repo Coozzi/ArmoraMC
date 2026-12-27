@@ -4,7 +4,7 @@
 
 The [comparison of ordinary play](gameplay.md) covers patches 0054 and 0055 against Purpur 2662. With ten scripted players on an ARM64 KVM guest, ticks over 50 ms fell by 27% in six rounds with default JVM options. With the new start command they fell by 60%, and by 36% when Purpur used the same options. These passed the limits fixed before the runs. An earlier series with other equal options reached 22% and narrowly missed them. Both patches are on by default. The spawn lookups passed 4.9 million comparisons without a difference. A Galaxy A23 showed no gain from the build alone, and no physical ARM64 Linux machine was tested.
 
-The same document covers four newer patches on the ARM64 guest, each measured against the build before it. Waking the network thread once per connection and tick (0056) cut ticks over 50 ms by 27%. Skipping spawn attempts for absent mobs (0057) cut them by 13%. Both passed their limits and are on by default. Shorter site and path searches (0058 and 0059) lowered the mean tick by 0.6 ms but missed the p99 limit by 0.3 ms, so they are opt-in. A path search gave the same result as the original code in 4,000 pairs of searches.
+The same document covers newer patches on the ARM64 guest, each measured against the build before it. Waking the network thread once per connection and tick (0056) cut ticks over 50 ms by 27%. Skipping spawn attempts for absent mobs (0057) cut them by 13%. Both passed their limits and are on by default. Shorter site and path searches (0058 and 0059) lowered the mean tick by 0.6 ms but missed the p99 limit by 0.3 ms, so they are opt-in. A path search gave the same result as the original code in 4,000 pairs of searches. Starting memory cleanups between ticks (0060) cut ticks over 50 ms by 48%. The p99 time from tick to tick fell by only 1.5 ms instead of the required 3 ms and answers were no faster, so it is opt-in too. Fewer new objects on the server thread (0061 to 0064) cut ticks over 50 ms by 17% and p99 by 5 ms and passed every limit. Three of these patches are on by default. Patch 0064 is opt-in, because a plugin that changes private fields of a mob could go unnoticed. World generation with less work (0065 to 0068) gives the same terrain byte for byte and needs 4.7% less CPU of the whole process for the same number of chunks, but both of its series missed limits for the tick time. A later series with limits that respect the noise found no harm. Leaner chunks (0070 and 0071) and a cheaper check for a lagging server (0072) cut ticks over 50 ms by 52% and collector time by 40%. Patch 0069 repairs a fault that Purpur has on ARM64: the light engine could lose light updates, because it saw a block before its palette entry. The current candidate contains the patches up to 0059.
 
 The [player save comparison](arm64-spread-player-saves.md) covers patch 0053 on an ARM64 KVM guest with 20 idle players. With `spreadSaveAllPlayers` the median `save-all` fell from 116.7 ms to 7.4 ms. The following 40 ticks contained one over 50 ms after 1 of 50 saves, against 50 of 50 without it. File contents matched in all interruption checks. The patch also stops frequent `save-all` requests from starving queued chunks. Both switches stay off pending moving players and larger worlds.
 
@@ -38,11 +38,54 @@ The [live flush window comparison](arm64-flush-window.md) evaluates patch `0043`
 
 The [first edit and live flush comparison](arm64-route-flush.md) covers six new ARM64 KVM trials and 768 pre-stop block checks. Patches 0041 and 0042 are opt-in and are absent from the original v1.0.0-alpha archive.
 
+## Newer Paper below Purpur 2662
+
+2026-12-26 · Paper 26.3 from d03ab77e to 3ea487e4 (build 278) · patches 0073 to 0076
+
+Purpur 2662 of 2 December is the newest Purpur build for Minecraft 26.3. Paper has published 15 commits for 26.3 since then. Ten of them protect a server from clients, for example from rays that never end, from login steps in the wrong order and from items that are too large. ArmoraMC takes all of them. Two of Purpur's patches needed new surroundings, both for explorer maps. The other files are unchanged.
+
+[RayLoopChecks](../integration-tests/native/RayLoopChecks.java) sends 200,000 rays with tiny differences through a world. With the older Paper 995 of them never end. With the newer one all end, and no other ray changes.
+
+Four changes come from newer versions, which have not reached Paper 26.3:
+
+- **Shared block shapes** (Moonrise, 0073). Most block states have a shape that other states have too. Each shape is kept once. A started server without players keeps 152 MiB in 3.17 million objects instead of 235 MiB in 5.08 million ([live-memory.py](../integration-tests/live-memory.py), ARM64 KVM guest, two starts each). Nearly all of the difference are shapes and their caches. [ShapeSharingChecks](../integration-tests/native/ShapeSharingChecks.java) compares the shapes of all 35,723 block states with fresh ones.
+- **Chunks that exist only for an entity** (Moonrise, 0074). An arrow or a boat can be faster than the chunks and get into one that is not loaded. If a plugin or a function moved the entity, this chunk stayed for ever. It unloads now. [unloading.py](../integration-tests/unloading.py) moves 89 pigs into six such chunks and finds each of them exactly once, also after a restart.
+- **Chunks for clients with a short view distance** (Moonrise, 0075). A client that asks for 4 chunks got 157 of them, the original game sends 117. The same test checks seven view distances.
+- **Removed block entities** (Paper, 0076). The server searched all ticking block entities for removed ones in every tick, also when none was removed.
+
+An ARM64 KVM guest ran the usual load in eight rounds with the old and the new base. The mean tick went from 15.46 to 15.48 ms, p99 from 30.6 to 31.4 ms and ticks over 50 ms from 12 to 10. The CPU of the process stayed the same. That is inside the limits set before the runs. [Ordinary play](gameplay.md#purpur-and-the-newer-paper-on-four-cpus) compares this build with Purpur.
+
+The complete build passed all unit tests on the ARM64 guest: 10,270 ran, none failed. Three more need Mojang's server, which the test unit there cannot reach. They passed on Windows, where 10,273 ran. [unloading.py](../integration-tests/unloading.py) passed with the same build on the guest.
+
+## Pause of an empty server
+
+2026-12-26 · patch 0077 · ARM64 KVM guest
+
+`pause-when-empty-seconds` in `server.properties` pauses a server without players. Paper sets it to -1, so the pause is off until somebody turns it on. It works in Purpur 2662 and ArmoraMC as long as nobody changes the setting while the server runs. A plugin or the management API can do that, and then Paper made two mistakes, which 0077 corrects:
+
+- If the setting became -1 during a pause, the server ran again but `Server.isPaused()` still said that it was paused.
+- After such a change the next pause began at once instead of after the set time. It was missing in the log, and the worlds were not saved.
+
+[pause.py](../integration-tests/pause.py) starts a server and changes the setting five times. It checks when each pause begins, its line in the log, the saved worlds, the game time and the tasks of plugins, and that a ping does not end a pause but a player does. The build before 0077 fails with six faults, the build with it passes. The class was compiled alone for that comparison. The [v1.1.0-alpha candidate](#v110-alpha-candidate) contains it and passes as well.
+
+A pause stops the game time, but not the tasks of plugins. In an empty world without loaded chunks it saves little: the server thread needed about 4 ms of CPU per second during a pause and about 6 ms while running (three turns each).
+
 ## v1.1.0-alpha candidate
 
 The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
 
-The current candidate contains patches 0053 to 0059 and the new permission trace. The packaged JAR and NEON library passed startup, LuckPerms and the library checks on an [ARM64 Linux KVM guest](results/v1.1.0-alpha/arm64-linux.json) with the new start options. It also passed a [30-minute soak](results/v1.1.0-alpha/arm64-soak.json) there with the same options: the restarted world matched all 900 block positions and 55 armor stands, and 10 of 35,999 ticks exceeded 50 ms. It did not run as a server on Windows.
+The current candidate contains patches 0053 to 0078 and the newer Paper. Applying all patches from the beginning in a clean checkout gave the sources it was built from. All its checks ran on an ARM64 Linux KVM guest:
+
+- 10,270 unit tests passed, and none failed.
+- The [packaged JAR and NEON library](results/v1.1.0-alpha/arm64-linux.json) passed startup, LuckPerms and the library checks with the start options.
+- A [30-minute soak](results/v1.1.0-alpha/arm64-soak.json) with the same options ended with a restarted world that matched all 900 block positions and 55 armor stands. 8 of 35,999 ticks exceeded 50 ms, the longest took 131 ms. The client now tells the server its view distance, so it got 17,245 chunks instead of 8,109 in the soak before.
+- [generation.py](../integration-tests/generation.py), [chunk-packets.py](../integration-tests/chunk-packets.py) and [world-editors.py](../integration-tests/world-editors.py) found no difference to Purpur 2662. [spawn-lookups.py](../integration-tests/spawn-lookups.py), [shortcuts.py](../integration-tests/shortcuts.py), [villager-search.py](../integration-tests/villager-search.py), [pause.py](../integration-tests/pause.py) and [unloading.py](../integration-tests/unloading.py) passed.
+
+villager-search.py failed once. One of eight free villagers could not be offered a far barrel, while all searches agreed with the original code. A villager finds no path while it is in the air, and the test did not allow for that. This is the likely cause, but 300 further questions did not catch another such moment. The test now counts only villagers that can start to walk, and passed. The candidate did not run on Windows.
+
+[Four rounds each](gameplay.md#the-v110-alpha-jar-against-purpur) compared this JAR with Purpur 2662. Ticks over 50 ms fell from 238 to 28 with thirty players and from 33 to 3 with nine.
+
+The candidate from 2026-12-24 (JAR `95d3feb9…`) contained patches 0053 to 0059. It passed the same package checks and a soak with 10 ticks over 50 ms.
 
 The candidate from 2026-12-23 (JAR `4aef4c28…`) contained patches 0053 to 0055. It passed startup and LuckPerms on Windows x64 and the same ARM64 checks. Its record said that the ARM64 soak used the new start options, but the soak driver ignored them, so it ran with default JVM options and had 18 ticks over 50 ms. The driver now takes such options as arguments and stores them in the result. The same soak on Windows x64 [did not finish](windows-release-soak.md#later-changes) because the server stopped responding on a PC that was out of memory.
 

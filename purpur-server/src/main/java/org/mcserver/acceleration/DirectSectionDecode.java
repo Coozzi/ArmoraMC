@@ -145,7 +145,7 @@ public final class DirectSectionDecode {
                 if (TRACK) blockFallbacks.increment();
                 return null;
             }
-            storage = new ZeroBitStorage(entryCount);
+            storage = ZeroBitStorage.of(entryCount);
         } else {
             if (!(tag.get("data") instanceof LongArrayTag lat)) {
                 if (TRACK) blockFallbacks.increment();
@@ -209,7 +209,7 @@ public final class DirectSectionDecode {
                 if (TRACK) biomeFallbacks.increment();
                 return null;
             }
-            storage = new ZeroBitStorage(entryCount);
+            storage = ZeroBitStorage.of(entryCount);
         } else {
             if (!(tag.get("data") instanceof LongArrayTag lat)) {
                 if (TRACK) biomeFallbacks.increment();

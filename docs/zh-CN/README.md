@@ -8,7 +8,7 @@ Purpur 负责世界、游戏刻循环和插件。ArmoraMC 使用 Java 25 的 For
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安装](INSTALL.md) · [安全](SECURITY.md) · [参与贡献](CONTRIBUTING.md) · [ARM64 测试结果](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此测试版本减少了生成生物和发送数据包时的工作量，新的启动命令则缩短了内存清理时间。这些改动减少了[脚本模拟的日常游玩](../gameplay.md)中的长 tick。此外还包含旨在加快生物寻路、缩短世界保存期间服务器停顿时间的实验功能，默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此测试版本减少了每个 tick 的工作量和内存占用，并修复了 ARM64 上光照更新丢失的错误。新的启动命令则缩短了内存清理时间。这些改动减少了[脚本模拟的日常游玩](../gameplay.md)中的长 tick。此外还包含旨在加快生物寻路、缩短世界保存期间服务器停顿时间的实验功能，默认关闭。尚未在 ARM64 物理服务器上验证实际游戏性能。
 
 以往测试结果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -31,7 +31,7 @@ ArmoraMC 的旧名称是 MCServer。在控制台运行 `armoramc native status` 
 
 ## 基准测试结果
 
-**日常游玩。** 在 ARM64 KVM 虚拟机上，十名由脚本控制的玩家在同一个世界中游玩。使用上述启动命令的 ArmoraMC 开发版本，[超过 50 ms 的 tick](../gameplay.md) 比使用默认 JVM 选项的 Purpur 2662 少 60%；Purpur 也使用相同选项时少 36%。之前双方使用另一组相同选项的测试结果为 22%。在 Galaxy A23 上没有变快，也未在 ARM64 Linux 物理服务器上测试。
+**日常游玩。** 在 ARM64 KVM 虚拟机上，由脚本控制的玩家在同一个世界中游玩，两个服务器都使用上述启动命令。三十名玩家时，v1.1.0-alpha [超过 50 ms 的 tick](../gameplay.md) 比 Purpur 2662 少 88%，平均 tick 从 24.7 ms 降至 20.7 ms。九名玩家时，这样的 tick 从 33 个减少到 3 个。较早的版本在 Galaxy A23 上没有变快，也未在 ARM64 Linux 物理服务器上测试。
 
 **原生加速。** 首个 alpha 版本测试了每批 4,096 个调色板条目，测量范围包括 FFM 和缓冲区复制。结果因设备而异。
 
@@ -54,6 +54,6 @@ ArmoraMC 的旧名称是 MCServer。在控制台运行 `armoramc native status` 
 
 ## 上游项目与许可证
 
-ArmoraMC 是基于 [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) 的独立分支。[在此报告 ArmoraMC 问题](https://github.com/Coozzi/ArmoraMC/issues)。分享日志前，请移除凭据、玩家标识符和私人地址。
+ArmoraMC 是基于 [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) 和 [Paper 26.3 build 278](https://github.com/PaperMC/Paper/tree/3ea487e49eb132f29170873cde9bf5816a4dfda3) 的独立分支。[在此报告 ArmoraMC 问题](https://github.com/Coozzi/ArmoraMC/issues)。分享日志前，请移除凭据、玩家标识符和私人地址。
 
 请参阅 [MIT 许可证](../../LICENSE)、各补丁文件头，以及 [Purpur](https://github.com/PurpurMC/Purpur)、[Paper](https://github.com/PaperMC/Paper) 和 [paperweight](https://github.com/PaperMC/paperweight) 的上游声明。

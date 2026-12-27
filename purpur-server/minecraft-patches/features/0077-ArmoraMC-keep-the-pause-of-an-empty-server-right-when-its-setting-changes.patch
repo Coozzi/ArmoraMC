@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sat, 26 Dec 2026 12:30:00 +0900
+Subject: [PATCH] ArmoraMC: keep the pause of an empty server right when its setting changes
+
+If the time was set to -1 during a pause, the server ran again but still said that it was paused.
+The next pause then began at once, without the line in the log and without saving the worlds.
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -288,6 +288,7 @@
+     protected WorldData worldData;
+     private LevelData.RespawnData effectiveRespawnData = LevelData.RespawnData.DEFAULT;
+     private int emptyTicks;
++    private boolean armora$tickPaused; // ArmoraMC - Keep the pause right when its setting changes
+     private volatile boolean isSaving;
+     private final SuppressedExceptionCollector suppressedExceptions = new SuppressedExceptionCollector();
+     private final DiscontinuousFrame tickFrame;
+@@ -1693,7 +1694,8 @@
+ 
+             if (this.emptyTicks >= emptyTickThreshold) {
+                 this.server.spark.tickStart(); // Paper - spark
+-                if (this.emptyTicks == emptyTickThreshold) {
++                if (!this.armora$tickPaused) { // ArmoraMC - Keep the pause right when its setting changes
++                    this.armora$tickPaused = true; // ArmoraMC - Keep the pause right when its setting changes
+                     LOGGER.info("Server empty for {} seconds, pausing", this.pauseWhenEmptySeconds());
+                     this.autoSave();
+                 }
+@@ -1714,7 +1716,12 @@
+                 this.server.spark.tickEnd(((double)(System.nanoTime() - this.currentTickStart) / 1000000D)); // Paper - spark
+                 return;
+             }
++        // ArmoraMC start - Keep the pause right when its setting changes
++        } else {
++            this.emptyTicks = 0;
+         }
++        this.armora$tickPaused = false;
++        // ArmoraMC end - Keep the pause right when its setting changes
+ 
+         this.server.spark.tickStart(); // Paper - spark
+         new com.destroystokyo.paper.event.server.ServerTickStartEvent(this.tickCount+1).callEvent(); // Paper - Server Tick Events
+@@ -3268,7 +3275,7 @@
+ 
+     // Paper start - API to check if the server is sleeping
+     public boolean isTickPaused() {
+-        return this.emptyTicks > 0 && this.emptyTicks >= this.pauseWhenEmptySeconds() * 20;
++        return this.armora$tickPaused; // ArmoraMC - Keep the pause right when its setting changes
+     }
+ 
+     public void addPluginAllowingSleep(final String pluginName, final boolean value) {

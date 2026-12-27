@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Sat, 26 Dec 2026 17:00:00 +0900
+Subject: [PATCH] ArmoraMC: write chunk packets with less work
+
+The bytes stay the same. A long array is copied in one go. Before, some starts of the server spent a call and several checks on every long.
+The packet is written once instead of being measured first, and the light of a chunk is looked up once and copied once.
+
+diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+@@ -324,6 +324,29 @@
+         return Math.max(sky, block);
+     }
+ 
++    // ArmoraMC start - write chunk packets with less work
++    /**
++     * The light of all sections of a chunk, starting with the lowest light section, or null if there is none to send. The same as
++     * getDataLayerData of the sky or block reader for each section, but looks for the chunk only once.
++     */
++    public SWMRNibbleArray[] armora$getNibbles(final int chunkX, final int chunkZ, final boolean sky) {
++        if ((sky ? this.skyReader : this.blockReader) == LayerLightEventListener.DummyLightLayerEventListener.INSTANCE) {
++            return null;
++        }
++        final ChunkAccess chunk = this.getAnyChunkNow(chunkX, chunkZ);
++        if (chunk == null) {
++            return null;
++        }
++        if (!sky) {
++            return ((StarlightChunk)chunk).starlight$getBlockNibbles();
++        }
++        if ((!this.isClientSide && !chunk.isLightCorrect()) || !chunk.getPersistedStatus().isOrAfter(ChunkStatus.LIGHT) || ((StarlightChunk)chunk).starlight$getSkyEmptinessMap() == null) {
++            return null;
++        }
++        return ((StarlightChunk)chunk).starlight$getSkyNibbles();
++    }
++    // ArmoraMC end - write chunk packets with less work
++
+     public LayerLightEventListener getSkyReader() {
+         return this.skyReader;
+     }
+diff --git a/net/minecraft/network/FriendlyByteBuf.java b/net/minecraft/network/FriendlyByteBuf.java
+--- a/net/minecraft/network/FriendlyByteBuf.java
++++ b/net/minecraft/network/FriendlyByteBuf.java
+@@ -267,6 +267,16 @@
+     }
+ 
+     public static void writeFixedSizeLongArray(final ByteBuf output, final long[] longs) {
++        // ArmoraMC start - write chunk packets with less work
++        final int bytes = longs.length * Long.BYTES;
++        output.ensureWritable(bytes); // before the next line, because a composite buffer can lose its only array when it grows
++        if (output.hasArray()) {
++            final int start = output.writerIndex();
++            java.nio.ByteBuffer.wrap(output.array(), output.arrayOffset() + start, bytes).asLongBuffer().put(longs);
++            output.writerIndex(start + bytes);
++            return;
++        }
++        // ArmoraMC end - write chunk packets with less work
+         for (long l : longs) {
+             output.writeLong(l);
+         }
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+@@ -38,6 +38,7 @@
+         p -> p.blockEntitiesData,
+         ClientboundLevelChunkPacketData::new
+     );
++    private static final ThreadLocal<ByteBuf> ARMORA_SCRATCH = ThreadLocal.withInitial(() -> Unpooled.buffer(1 << 16)); // ArmoraMC - write chunk packets with less work
+     private final Map<Heightmap.Types, long[]> heightmaps;
+     private final byte[] buffer;
+     private final List<ClientboundLevelChunkPacketData.BlockEntityInfo> blockEntitiesData;
+@@ -68,16 +69,26 @@
+     }
+     public ClientboundLevelChunkPacketData(final LevelChunk levelChunk, final io.papermc.paper.antixray.ChunkPacketInfo<net.minecraft.world.level.block.state.BlockState> chunkPacketInfo) {
+         // Paper end - Anti-Xray - Add chunk packet info
+-        this.heightmaps = levelChunk.getHeightmaps()
+-            .stream()
+-            .filter(entryx -> ((Heightmap.Types)entryx.getKey()).sendToClient())
+-            .collect(Collectors.toMap(Entry::getKey, entryx -> ((Heightmap)entryx.getValue()).getRawData())); // ArmoraMC - chunk memory - this is a new array
+-        this.buffer = new byte[calculateChunkSize(levelChunk)];
++        // ArmoraMC start - write chunk packets with less work
++        this.heightmaps = new EnumMap<>(Heightmap.Types.class);
++        for (Entry<Heightmap.Types, Heightmap> heightmap : levelChunk.getHeightmaps()) {
++            if (heightmap.getKey().sendToClient()) {
++                this.heightmaps.put(heightmap.getKey(), heightmap.getValue().getRawData()); // this is a new array
++            }
++        }
++        // The size is only known at the end, and to compute it before takes about as long as to write the palettes.
++        final ByteBuf scratch = ARMORA_SCRATCH.get().clear();
++        final FriendlyByteBuf output = new FriendlyByteBuf(scratch);
++        int chunkSectionIndex = 0;
++        for (LevelChunkSection section : levelChunk.getSections()) {
++            section.write(output, chunkPacketInfo, chunkSectionIndex++);
++        }
++        this.buffer = java.util.Arrays.copyOf(scratch.array(), scratch.writerIndex());
++        // ArmoraMC end - write chunk packets with less work
+         // Paper start - Anti-Xray - Add chunk packet info
+         if (chunkPacketInfo != null) {
+             chunkPacketInfo.setBuffer(this.buffer);
+         }
+-        extractChunkData(new FriendlyByteBuf(this.getWriteBuffer()), levelChunk, chunkPacketInfo);
+         this.blockEntitiesData = Lists.newArrayList();
+         int totalTileEntities = 0; // Paper - Handle oversized block entities in chunks
+ 
+diff --git a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+--- a/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLightUpdatePacketData.java
+@@ -41,33 +41,36 @@
+     ) {
+         this(new BitSet(), new BitSet(), new BitSet(), new BitSet(), new ArrayList<>(), new ArrayList<>());
+ 
+-        for (int sectionIndex = 0; sectionIndex < lightEngine.getLightSectionCount(); sectionIndex++) {
++        // ArmoraMC start - write chunk packets with less work
++        final ca.spottedleaf.moonrise.patches.starlight.light.StarLightInterface light = lightEngine.starlight$getLightEngine();
++        final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] sky = light.armora$getNibbles(chunkPos.x(), chunkPos.z(), true);
++        final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] block = light.armora$getNibbles(chunkPos.x(), chunkPos.z(), false);
++        // ArmoraMC end - write chunk packets with less work
++        for (int sectionIndex = 0, count = lightEngine.getLightSectionCount(); sectionIndex < count; sectionIndex++) { // ArmoraMC
+             if (skyChangedLightSectionFilter == null || skyChangedLightSectionFilter.get(sectionIndex)) {
+-                this.prepareSectionData(chunkPos, lightEngine, LightLayer.SKY, sectionIndex, this.skyYMask, this.emptySkyYMask, this.skyUpdates);
++                armora$prepareSectionData(sky, sectionIndex, this.skyYMask, this.emptySkyYMask, this.skyUpdates); // ArmoraMC
+             }
+ 
+             if (blockChangedLightSectionFilter == null || blockChangedLightSectionFilter.get(sectionIndex)) {
+-                this.prepareSectionData(chunkPos, lightEngine, LightLayer.BLOCK, sectionIndex, this.blockYMask, this.emptyBlockYMask, this.blockUpdates);
++                armora$prepareSectionData(block, sectionIndex, this.blockYMask, this.emptyBlockYMask, this.blockUpdates); // ArmoraMC
+             }
+         }
+     }
+ 
+-    private void prepareSectionData(
+-        final ChunkPos pos,
+-        final LevelLightEngine lightEngine,
+-        final LightLayer layer,
++    private static void armora$prepareSectionData( // ArmoraMC
++        final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray @Nullable [] nibbles, // ArmoraMC
+         final int sectionIndex,
+         final BitSet mask,
+         final BitSet emptyMask,
+         final List<byte[]> updates
+     ) {
+-        DataLayer data = lightEngine.getLayerListener(layer).getDataLayerData(SectionPos.of(pos, lightEngine.getMinLightSection() + sectionIndex));
++        DataLayer data = nibbles == null ? null : nibbles[sectionIndex].toVanillaNibble(); // ArmoraMC
+         if (data != null) {
+             if (data.isEmpty()) {
+                 emptyMask.set(sectionIndex);
+             } else {
+                 mask.set(sectionIndex);
+-                updates.add(data.copy().getData());
++                updates.add(data.getData()); // ArmoraMC - write chunk packets with less work - the light engine already made a copy
+             }
+         }
+     }

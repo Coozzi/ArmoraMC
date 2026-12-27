@@ -1,0 +1,7 @@
+name: EditorProbe
+version: 1
+main: org.mcserver.test.EditorProbe
+api-version: '26.3'
+commands:
+  editorprobe:
+    description: Read a square of chunks and compare what its sections count

@@ -1,0 +1,7 @@
+name: ShortcutProbe
+version: 1
+main: org.mcserver.test.ShortcutProbe
+api-version: '26.3'
+commands:
+  shortcutprobe:
+    description: Test the shortcuts for touched blocks, redstone lookups and behavior lists

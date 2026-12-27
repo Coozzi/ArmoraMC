@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 import gameplay
+import slow_ticks
 import gameplay_summary as summary
 from client import Client
 
@@ -71,6 +72,27 @@ class GameplayTests(unittest.TestCase):
             (Path(proc) / '9/stat').write_text('9 (a ) b) S 1 9 9 0 -1 4194560 1 0 0 0 250 50 0 0 20 0 40 0 1 1 1\n')
             self.assertEqual(gameplay.kernel_threads(9, Path(proc), hertz=100)[gameplay.TOTAL], [3000.0, 0])
         self.assertIsNone(gameplay.spent(None, first))
+
+    def test_load_of_the_computer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proc, groups = Path(folder, 'proc'), Path(folder, 'groups')
+            (proc / 'self').mkdir(parents=True)
+            self.assertIsNone(gameplay.host_load(proc, groups))
+            (proc / 'self/cgroup').write_text('0::/a.slice/b.service\n')
+            (proc / 'stat').write_text('cpu  10 20 30 4000 500 6 7 8 90 9\ncpu0 1 1 1 1 1 1 1 1 1 1\n')
+            self.assertIsNone(gameplay.host_load(proc, groups))
+            (groups / 'a.slice/b.service').mkdir(parents=True)
+            (groups / 'a.slice/b.service/cpu.stat').write_text('usage_usec 123456\nuser_usec 1\n')
+            # Idle time and waiting for a disk do not count. Time for guests is a part of the first two numbers.
+            self.assertEqual(gameplay.host_load(proc, groups, hertz=100)[1:], [810, 123])
+
+    def test_causes_of_slow_ticks(self):
+        load = [[1000 + 50 * i, 1000 + 150 * i, 500 + 50 * i] for i in range(10)]
+        self.assertEqual(slow_ticks.around(load, 1100, 1200), (2, 1))
+        self.assertIsNone(slow_ticks.around([], 1100, 1200))
+        run = dict(ns=[5e6, 100e6, 60e6, 70e6, 80e6], ranNs=[4e6, 8e6, 55e6, 10e6, 5e6], waitedNs=[0, 85e6, 1e6, 2e6, 4e6], hostLoad=load,
+                   slow=[dict(tick=n + 1, gcMs=gc, endMs=1200) for n, gc in ((1, 0), (2, 0), (3, 50), (4, 0))])
+        self.assertEqual([slow_ticks.cause(t) for t in slow_ticks.slow(run, 50)], ['waited for a CPU', 'work', 'collector', 'blocked'])
 
 
 class VerdictTests(unittest.TestCase):

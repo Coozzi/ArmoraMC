@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 14:00:00 +0900
+Subject: [PATCH] Walk through behaviors as arrays
+
+
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -45,6 +45,7 @@
+     private final Map<Activity, Set<MemoryModuleType<?>>> activityMemoriesToEraseWhenStopped = Maps.newHashMap();
+     private Set<Activity> coreActivities = Sets.newHashSet();
+     private final Set<Activity> activeActivities = Sets.newHashSet();
++    private org.mcserver.acceleration.BehaviorList<E> armora$list; // ArmoraMC - the content of availableBehaviorsByPriority, null after a change
+     private Activity defaultActivity = Activity.IDLE;
+     private long lastScheduleUpdate = -9999L;
+ 
+@@ -265,9 +266,33 @@
+ 
+     @Deprecated
+     @VisibleForDebug
++    // ArmoraMC start - walk through arrays instead of nested maps
++    private org.mcserver.acceleration.BehaviorList<E> armora$list() {
++        if (this.armora$list == null) {
++            this.armora$list = new org.mcserver.acceleration.BehaviorList<>(this.availableBehaviorsByPriority);
++        }
++
++        return this.armora$list;
++    }
++    // ArmoraMC end - walk through arrays instead of nested maps
++
+     public List<BehaviorControl<? super E>> getRunningBehaviors() {
+         List<BehaviorControl<? super E>> runningBehaviours = new ObjectArrayList<>();
+ 
++        // ArmoraMC start - walk through arrays instead of nested maps
++        if (org.mcserver.acceleration.BehaviorList.ENABLED) {
++            for (BehaviorControl<? super E>[] behaviors : this.armora$list().behaviors) {
++                for (BehaviorControl<? super E> behavior : behaviors) {
++                    if (behavior.getStatus() == Behavior.Status.RUNNING) {
++                        runningBehaviours.add(behavior);
++                    }
++                }
++            }
++
++            return runningBehaviours;
++        }
++        // ArmoraMC end - walk through arrays instead of nested maps
++
+         for (Map<Activity, Set<BehaviorControl<? super E>>> behavioursByActivities : this.availableBehaviorsByPriority.values()) {
+             for (Set<BehaviorControl<? super E>> behaviors : behavioursByActivities.values()) {
+                 for (BehaviorControl<? super E> behavior : behaviors) {
+@@ -370,12 +395,14 @@
+                 .computeIfAbsent(pair.getFirst(), key -> Maps.newHashMap())
+                 .computeIfAbsent(activity, key -> Sets.newLinkedHashSet())
+                 .add(behavior);
++            this.armora$list = null; // ArmoraMC
+         }
+     }
+ 
+     @VisibleForTesting
+     public void removeAllBehaviors() {
+         this.availableBehaviorsByPriority.clear();
++        this.armora$list = null; // ArmoraMC
+     }
+ 
+     public boolean isActive(final Activity activity) {
+@@ -410,6 +437,23 @@
+     private void startEachNonRunningBehavior(final ServerLevel level, final E body) {
+         long time = level.getGameTime();
+ 
++        // ArmoraMC start - walk through arrays instead of nested maps
++        if (org.mcserver.acceleration.BehaviorList.ENABLED) {
++            org.mcserver.acceleration.BehaviorList<E> list = this.armora$list();
++            for (int i = 0; i < list.activities.length; i++) {
++                if (this.activeActivities.contains(list.activities[i])) {
++                    for (BehaviorControl<? super E> behavior : list.behaviors[i]) {
++                        if (behavior.getStatus() == Behavior.Status.STOPPED) {
++                            behavior.tryStart(level, body, time);
++                        }
++                    }
++                }
++            }
++
++            return;
++        }
++        // ArmoraMC end - walk through arrays instead of nested maps
++
+         for (Map<Activity, Set<BehaviorControl<? super E>>> behavioursByActivities : this.availableBehaviorsByPriority.values()) {
+             for (Entry<Activity, Set<BehaviorControl<? super E>>> behavioursForActivity : behavioursByActivities.entrySet()) {
+                 Activity activity = behavioursForActivity.getKey();

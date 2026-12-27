@@ -1,0 +1,496 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 23:55:00 +0900
+Subject: [PATCH] ArmoraMC: keep fewer objects for waiting ticks, height maps and
+ searches
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -76,8 +76,10 @@
+ 
+         this.allEntities = new EntityCollectionBySection(this);
+         this.hardCollidingEntities = new EntityCollectionBySection(this);
+-        this.entitiesByClass = new Reference2ObjectOpenHashMap<>();
+-        this.entitiesByType = new Reference2ObjectOpenHashMap<>();
++        // ArmoraMC start - chunk memory - most chunks have no entities
++        this.entitiesByClass = new Reference2ObjectOpenHashMap<>(0);
++        this.entitiesByType = new Reference2ObjectOpenHashMap<>(0);
++        // ArmoraMC end - chunk memory
+ 
+         this.status = status;
+         this.chunkData = chunkData;
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -510,12 +510,12 @@
+     /**
+      * contains the neighbours that this chunk generation is blocking on
+      */
+-    private final ReferenceLinkedOpenHashSet<NewChunkHolder> neighboursBlockingGenTask = new ReferenceLinkedOpenHashSet<>(4);
++    private final ReferenceLinkedOpenHashSet<NewChunkHolder> neighboursBlockingGenTask = new ReferenceLinkedOpenHashSet<>(0); // ArmoraMC - chunk memory - this and the three maps below are empty most of the time
+ 
+     /**
+      * map of ChunkHolder -> Required Status for this chunk
+      */
+-    private final Reference2ObjectLinkedOpenHashMap<NewChunkHolder, ChunkStatus> neighboursWaitingForUs = new Reference2ObjectLinkedOpenHashMap<>();
++    private final Reference2ObjectLinkedOpenHashMap<NewChunkHolder, ChunkStatus> neighboursWaitingForUs = new Reference2ObjectLinkedOpenHashMap<>(0); // ArmoraMC - chunk memory
+ 
+     public void addGenerationBlockingNeighbour(final NewChunkHolder neighbour) {
+         this.neighboursBlockingGenTask.add(neighbour);
+@@ -1339,7 +1339,7 @@
+         return this.requestedGenStatus;
+     }
+ 
+-    private final Reference2ObjectOpenHashMap<ChunkStatus, List<Consumer<ChunkAccess>>> statusWaiters = new Reference2ObjectOpenHashMap<>();
++    private final Reference2ObjectOpenHashMap<ChunkStatus, List<Consumer<ChunkAccess>>> statusWaiters = new Reference2ObjectOpenHashMap<>(0); // ArmoraMC - chunk memory
+ 
+     void addStatusConsumer(final ChunkStatus status, final Consumer<ChunkAccess> consumer) {
+         this.statusWaiters.computeIfAbsent(status, (final ChunkStatus keyInMap) -> {
+@@ -1374,7 +1374,7 @@
+         }, Priority.HIGHEST);
+     }
+ 
+-    private final Reference2ObjectOpenHashMap<FullChunkStatus, List<Consumer<LevelChunk>>> fullStatusWaiters = new Reference2ObjectOpenHashMap<>();
++    private final Reference2ObjectOpenHashMap<FullChunkStatus, List<Consumer<LevelChunk>>> fullStatusWaiters = new Reference2ObjectOpenHashMap<>(0); // ArmoraMC - chunk memory
+ 
+     void addFullStatusConsumer(final FullChunkStatus status, final Consumer<LevelChunk> consumer) {
+         this.fullStatusWaiters.computeIfAbsent(status, (final FullChunkStatus keyInMap) -> {
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+@@ -71,7 +71,7 @@
+         this.heightmaps = levelChunk.getHeightmaps()
+             .stream()
+             .filter(entryx -> ((Heightmap.Types)entryx.getKey()).sendToClient())
+-            .collect(Collectors.toMap(Entry::getKey, entryx -> (long[])((Heightmap)entryx.getValue()).getRawData().clone()));
++            .collect(Collectors.toMap(Entry::getKey, entryx -> ((Heightmap)entryx.getValue()).getRawData())); // ArmoraMC - chunk memory - this is a new array
+         this.buffer = new byte[calculateChunkSize(levelChunk)];
+         // Paper start - Anti-Xray - Add chunk packet info
+         if (chunkPacketInfo != null) {
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -74,7 +74,7 @@
+     private final Map<Structure, StructureStart> structureStarts = Maps.newHashMap();
+     private final Map<Structure, LongSet> structureReferences = Maps.newHashMap();
+     protected final Map<BlockPos, CompoundTag> pendingBlockEntities = Maps.newHashMap();
+-    public final Map<BlockPos, BlockEntity> blockEntities = new Object2ObjectOpenHashMap<>();
++    public final Map<BlockPos, BlockEntity> blockEntities = (Object)this instanceof ImposterProtoChunk ? new Object2ObjectOpenHashMap<>(0) : new Object2ObjectOpenHashMap<>(); // ArmoraMC - chunk memory - the wrapper uses those of its chunk
+     protected final LevelHeightAccessor levelHeightAccessor;
+     protected final LevelChunkSection[] sections;
+     // CraftBukkit start - SPIGOT-6814: move to ChunkAccess to account for 1.17 to 1.18 chunk upgrading.
+@@ -88,9 +88,25 @@
+     private volatile boolean[] skyEmptinessMap;
+     private volatile boolean[] blockEmptinessMap;
+ 
++    // ArmoraMC start - chunk memory
++    // The light engine replaces both arrays when it lights the chunk, and a loaded chunk gets those that were saved. So the empty ones are created only
++    // if somebody asks for them before that, and they never replace the ones of the light engine.
++    private static final java.lang.invoke.VarHandle BLOCK_NIBBLES = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(ChunkAccess.class, "blockNibbles", ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[].class);
++    private static final java.lang.invoke.VarHandle SKY_NIBBLES = ca.spottedleaf.concurrentutil.util.ConcurrentUtil.getVarHandle(ChunkAccess.class, "skyNibbles", ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[].class);
++
++    private ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] armora$createNibbles(final java.lang.invoke.VarHandle field) {
++        final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] created = ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getFilledEmptyLight(this.levelHeightAccessor);
++        final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] present = (ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[])field.compareAndExchange(this, (ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[])null, created);
++        return present == null ? created : present;
++    }
++    // ArmoraMC end - chunk memory
++
+     @Override
+     public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getBlockNibbles() {
+-        return this.blockNibbles;
++        // ArmoraMC start - chunk memory
++        final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles = this.blockNibbles;
++        return nibbles != null ? nibbles : this.armora$createNibbles(BLOCK_NIBBLES);
++        // ArmoraMC end - chunk memory
+     }
+ 
+     @Override
+@@ -100,7 +116,10 @@
+ 
+     @Override
+     public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getSkyNibbles() {
+-        return this.skyNibbles;
++        // ArmoraMC start - chunk memory
++        final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles = this.skyNibbles;
++        return nibbles != null ? nibbles : this.armora$createNibbles(SKY_NIBBLES);
++        // ArmoraMC end - chunk memory
+     }
+ 
+     @Override
+@@ -177,12 +196,7 @@
+ 
+         if (!((Object)this instanceof ImposterProtoChunk)) // ArmoraMC - chunk memory - see ImposterProtoChunk
+         this.replaceMissingSections(containerFactory, this.sections); // Paper - Anti-Xray - make it a non-static method
+-        // Paper start - rewrite chunk system
+-        if (!((Object)this instanceof ImposterProtoChunk)) {
+-            this.starlight$setBlockNibbles(ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getFilledEmptyLight(levelHeightAccessor));
+-            this.starlight$setSkyNibbles(ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getFilledEmptyLight(levelHeightAccessor));
+-        }
+-        // Paper end - rewrite chunk system
++        // ArmoraMC - chunk memory - see armora$createNibbles
+         // Paper start - get block chunk optimisation
+         this.minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection(levelHeightAccessor);
+         this.maxSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMaxSection(levelHeightAccessor);
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -163,7 +163,7 @@
+     ) {
+         super(pos, upgradeData, level, PalettedContainerFactory.create(net.minecraft.server.MinecraftServer.getServer().registryAccess()), inhabitedTime, sections, blendingData); // Paper - Anti-Xray - The world isn't ready yet, use server singleton for registry
+         this.level = (ServerLevel) level; // CraftBukkit - type
+-        this.gameEventListenerRegistrySections = new Int2ObjectOpenHashMap<>();
++        this.gameEventListenerRegistrySections = new Int2ObjectOpenHashMap<>(0); // ArmoraMC - chunk memory
+ 
+         for (Heightmap.Types type : Heightmap.Types.values()) {
+             if (ChunkStatus.FULL.heightmapsAfter().contains(type)) {
+diff --git a/net/minecraft/world/level/chunk/ProtoChunk.java b/net/minecraft/world/level/chunk/ProtoChunk.java
+--- a/net/minecraft/world/level/chunk/ProtoChunk.java
++++ b/net/minecraft/world/level/chunk/ProtoChunk.java
+@@ -351,7 +351,7 @@
+     }
+ 
+     private static <T> LevelChunkTicks<T> unpackTicks(final ProtoChunkTicks<T> ticks) {
+-        return new LevelChunkTicks<>(ticks.scheduledTicks());
++        return ticks.armora$unpack(); // ArmoraMC - chunk memory
+     }
+ 
+     public LevelChunkTicks<Block> unpackBlockTicks() {
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -496,7 +496,7 @@
+         for (Entry<Heightmap.Types, long[]> entry : this.heightmaps.entrySet()) {
+             if (cleanDiskLoad != null && cleanDiskLoad[0]) {
+                 Heightmap existing = chunk.heightmaps.get(entry.getKey());
+-                if (existing == null || existing.getRawData().length != entry.getValue().length) {
++                if (existing == null || existing.armora$rawLength() != entry.getValue().length) {
+                     cleanDiskLoad[0] = false;
+                 }
+             }
+@@ -623,8 +623,7 @@
+         Map<Heightmap.Types, long[]> heightmaps = new EnumMap<>(Heightmap.Types.class);
+ 
+         for (Entry<Heightmap.Types, Heightmap> entry : chunk.getHeightmaps()) {
+-            long[] data = entry.getValue().getRawData();
+-            heightmaps.put(entry.getKey(), (long[])data.clone());
++            heightmaps.put(entry.getKey(), entry.getValue().getRawData()); // ArmoraMC - chunk memory - this is a new array
+         }
+ 
+         ChunkAccess.PackedTicks ticksForSerialization = chunk.getTicksForSerialization(level.getGameTime());
+diff --git a/net/minecraft/world/level/levelgen/Heightmap.java b/net/minecraft/world/level/levelgen/Heightmap.java
+--- a/net/minecraft/world/level/levelgen/Heightmap.java
++++ b/net/minecraft/world/level/levelgen/Heightmap.java
+@@ -13,10 +13,8 @@
+ import net.minecraft.network.codec.ByteBufCodecs;
+ import net.minecraft.network.codec.StreamCodec;
+ import net.minecraft.tags.BlockTags;
+-import net.minecraft.util.BitStorage;
+ import net.minecraft.util.ByIdMap;
+ import net.minecraft.util.Mth;
+-import net.minecraft.util.SimpleBitStorage;
+ import net.minecraft.util.StringRepresentable;
+ import net.minecraft.world.level.block.Blocks;
+ import net.minecraft.world.level.block.state.BlockState;
+@@ -27,14 +25,9 @@
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final Predicate<BlockState> NOT_AIR = input -> !input.isAir();
+     private static final Predicate<BlockState> MATERIAL_MOTION_BLOCKING = state -> state.is(BlockTags.BLOCKS_MOTION_IN_HEIGHTMAP);
+-    private final BitStorage data;
+     private final Predicate<BlockState> isOpaque;
+     private final ChunkAccess chunk;
+     // Paper start - optimise heightmap access
+-    private static final ThreadLocal<int[]> TEMP_ARRAY = ThreadLocal.withInitial(() -> {
+-        return new int[16*16];
+-    });
+-
+     // note: as it stands, max block height is currently 4096
+     //       this will fit inside char
+     //       additionally, for normal worlds (height = 384 or 256) the number of
+@@ -45,9 +38,19 @@
+     public Heightmap(final ChunkAccess chunk, final Heightmap.Types heightmapType) {
+         this.isOpaque = heightmapType.isOpaque();
+         this.chunk = chunk;
+-        int heightBits = Mth.ceillog2(chunk.getHeight() + 1);
+-        this.data = new SimpleBitStorage(heightBits, 256);
+-    }
++    }
++
++    // ArmoraMC start - chunk memory
++    // The heights are kept only once. The packed form is created when somebody wants to save or send it.
++    private int bits() {
++        return Mth.ceillog2(this.chunk.getHeight() + 1);
++    }
++
++    public int armora$rawLength() {
++        final int valuesPerLong = 64 / this.bits();
++        return (this.heightmapRaw.length + valuesPerLong - 1) / valuesPerLong;
++    }
++    // ArmoraMC end - chunk memory
+ 
+     public static void primeHeightmaps(final ChunkAccess chunk, final Set<Heightmap.Types> types) {
+         if (!types.isEmpty()) {
+@@ -135,31 +138,45 @@
+         // Paper start - optimise heightmap access
+         final int index = getIndex(x, z);
+         final int value = height - this.chunk.getMinY();
+-        this.data.set(index, value);
+         this.heightmapRaw[index] = (char)value;
+         // Paper end - optimise heightmap access
+     }
+ 
+     public void setRawData(final ChunkAccess chunk, final Heightmap.Types type, final long[] data) {
+-        long[] rawData = this.data.getRaw();
+-        if (rawData.length == data.length) {
+-            System.arraycopy(data, 0, rawData, 0, data.length);
+-            // Paper start - optimise heightmap access
+-            final int[] tmp = TEMP_ARRAY.get();
+-            this.data.unpack(tmp);
+-            for (int i = 0, len = tmp.length; i < len; ++i) {
+-                this.heightmapRaw[i] = (char)tmp[i];
+-            }
+-            // Paper end - optimise heightmap access
++        // ArmoraMC start - chunk memory
++        if (this.armora$rawLength() == data.length) {
++            final int bits = this.bits();
++            final int mask = (1 << bits) - 1;
++            int index = 0;
++            for (final long word : data) {
++                for (int shift = 0; shift <= 64 - bits && index < this.heightmapRaw.length; shift += bits) {
++                    this.heightmapRaw[index++] = (char)((int)(word >>> shift) & mask);
++                }
++            }
+         } else {
+-            LOGGER.warn("Ignoring heightmap data for chunk {}, size does not match; expected: {}, got: {}", chunk.getPos(), rawData.length, data.length);
++            LOGGER.warn("Ignoring heightmap data for chunk {}, size does not match; expected: {}, got: {}", chunk.getPos(), this.armora$rawLength(), data.length);
++            // ArmoraMC end - chunk memory
+             primeHeightmaps(chunk, EnumSet.of(type));
+         }
+     }
+ 
++    // ArmoraMC start - chunk memory
++    /** A new array. Changes in it do not reach this height map, use {@link #setRawData} for them. */
+     public long[] getRawData() {
+-        return this.data.getRaw();
+-    }
++        final int bits = this.bits();
++        final long mask = (1L << bits) - 1L;
++        final long[] packed = new long[this.armora$rawLength()];
++        int index = 0;
++        for (int i = 0; i < packed.length; i++) {
++            long word = 0L;
++            for (int shift = 0; shift <= 64 - bits && index < this.heightmapRaw.length; shift += bits) {
++                word |= (this.heightmapRaw[index++] & mask) << shift;
++            }
++            packed[i] = word;
++        }
++        return packed;
++    }
++    // ArmoraMC end - chunk memory
+ 
+     private static int getIndex(final int x, final int z) {
+         return x | (z << 4); // Paper - optimise heightmap access
+diff --git a/net/minecraft/world/level/pathfinder/BinaryHeap.java b/net/minecraft/world/level/pathfinder/BinaryHeap.java
+--- a/net/minecraft/world/level/pathfinder/BinaryHeap.java
++++ b/net/minecraft/world/level/pathfinder/BinaryHeap.java
+@@ -24,6 +24,7 @@
+     }
+ 
+     public void clear() {
++        Arrays.fill(this.heap, 0, this.size, null); // ArmoraMC - chunk memory
+         this.size = 0;
+     }
+ 
+diff --git a/net/minecraft/world/level/pathfinder/NodeEvaluator.java b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+--- a/net/minecraft/world/level/pathfinder/NodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+@@ -35,6 +35,7 @@
+     public void done() {
+         this.currentContext = null;
+         this.mob = null;
++        this.nodes.clear(); // ArmoraMC - chunk memory - otherwise every mob keeps all nodes of its last search
+     }
+ 
+     protected Node getNode(final BlockPos pos) {
+diff --git a/net/minecraft/world/level/pathfinder/PathFinder.java b/net/minecraft/world/level/pathfinder/PathFinder.java
+--- a/net/minecraft/world/level/pathfinder/PathFinder.java
++++ b/net/minecraft/world/level/pathfinder/PathFinder.java
+@@ -63,6 +63,10 @@
+         // Paper end - Perf: remove streams and optimize collection
+         Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+         this.nodeEvaluator.done();
++        // ArmoraMC start - chunk memory
++        this.openSet.clear();
++        java.util.Arrays.fill(this.neighbors, null);
++        // ArmoraMC end - chunk memory
+         return path;
+     }
+ 
+diff --git a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+--- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+@@ -52,6 +52,7 @@
+         this.pathTypesByPosCacheByMob.clear();
+         this.collisionCache.clear();
+         this.search = null; // ArmoraMC
++        java.util.Arrays.fill(this.reusableNeighbors, null); // ArmoraMC - chunk memory
+         super.done();
+     }
+ 
+diff --git a/net/minecraft/world/ticks/LevelChunkTicks.java b/net/minecraft/world/ticks/LevelChunkTicks.java
+--- a/net/minecraft/world/ticks/LevelChunkTicks.java
++++ b/net/minecraft/world/ticks/LevelChunkTicks.java
+@@ -7,7 +7,6 @@
+ import java.util.List;
+ import java.util.PriorityQueue;
+ import java.util.Queue;
+-import java.util.Set;
+ import java.util.function.BiConsumer;
+ import java.util.function.Predicate;
+ import java.util.stream.Stream;
+@@ -16,9 +15,11 @@
+ 
+ public class LevelChunkTicks<T> implements TickContainerAccess<T>, SerializableTickContainer<T>, ca.spottedleaf.moonrise.patches.chunk_system.ticks.ChunkSystemLevelChunkTicks { // Paper - rewrite chunk system
+     private static final Comparator<ScheduledTick<?>> SUB_TICK_ORDERING = Comparator.comparingLong(ScheduledTick::subTickOrder);
+-    private final Queue<ScheduledTick<T>> tickQueue = new PriorityQueue<>(ScheduledTick.DRAIN_ORDER);
+-    private @Nullable List<SavedTick<T>> pendingTicks;
+-    private final Set<ScheduledTick<?>> ticksPerPosition = new ObjectOpenCustomHashSet<>(ScheduledTick.UNIQUE_TICK_HASH);
++    // ArmoraMC start - chunk memory - most chunks have no ticks, and the waiting ones are asked themselves instead of being in the set
++    private final Queue<ScheduledTick<T>> tickQueue = new PriorityQueue<>(1, ScheduledTick.DRAIN_ORDER);
++    private org.mcserver.acceleration.@Nullable PendingTicks<T> pendingTicks;
++    private final ObjectOpenCustomHashSet<ScheduledTick<?>> ticksPerPosition = new ObjectOpenCustomHashSet<>(0, ScheduledTick.UNIQUE_TICK_HASH);
++    // ArmoraMC end - chunk memory
+     private @Nullable BiConsumer<LevelChunkTicks<T>, ScheduledTick<T>> onTickAdded;
+ 
+     // Paper start - rewrite chunk system
+@@ -48,13 +49,15 @@
+     public LevelChunkTicks() {
+     }
+ 
++    // ArmoraMC start - chunk memory
+     public LevelChunkTicks(final List<SavedTick<T>> pendingTicks) {
++        this(org.mcserver.acceleration.PendingTicks.of(pendingTicks));
++    }
++
++    LevelChunkTicks(final org.mcserver.acceleration.PendingTicks<T> pendingTicks) {
+         this.pendingTicks = pendingTicks;
+-
+-        for (SavedTick<T> pendingTick : pendingTicks) {
+-            this.ticksPerPosition.add(ScheduledTick.probe(pendingTick.type(), pendingTick.pos()));
+-        }
+     }
++    // ArmoraMC end - chunk memory
+ 
+     public void setOnTickAdded(final @Nullable BiConsumer<LevelChunkTicks<T>, ScheduledTick<T>> onTickAdded) {
+         this.onTickAdded = onTickAdded;
+@@ -75,7 +78,7 @@
+ 
+     @Override
+     public void schedule(final ScheduledTick<T> tick) {
+-        if (this.ticksPerPosition.add(tick)) {
++        if ((this.pendingTicks == null || !this.pendingTicks.contains(tick.type(), tick.pos())) && this.ticksPerPosition.add(tick)) { // ArmoraMC - chunk memory
+             this.scheduleUnchecked(tick); this.dirty = true; // Paper - rewrite chunk system
+         }
+     }
+@@ -89,7 +92,10 @@
+ 
+     @Override
+     public boolean hasScheduledTick(final BlockPos pos, final T type) {
+-        return this.ticksPerPosition.contains(ScheduledTick.probe(type, pos));
++        // ArmoraMC start - chunk memory
++        final org.mcserver.acceleration.PendingTicks<T> waiting = this.pendingTicks;
++        return this.ticksPerPosition.contains(ScheduledTick.probe(type, pos)) || waiting != null && waiting.contains(type, pos);
++        // ArmoraMC end - chunk memory
+     }
+ 
+     public void removeIf(final Predicate<ScheduledTick<T>> test) {
+@@ -118,7 +124,7 @@
+         this.lastSaved = currentTick; // Paper - rewrite chunk system
+         List<SavedTick<T>> ticks = new ArrayList<>(this.tickQueue.size());
+         if (this.pendingTicks != null) {
+-            ticks.addAll(this.pendingTicks);
++            ticks.addAll(this.pendingTicks.toList()); // ArmoraMC - chunk memory
+         }
+ 
+         List<ScheduledTick<T>> sortedTicks = new ArrayList<>(this.tickQueue);
+@@ -134,11 +140,16 @@
+     public void unpack(final long currentTick) {
+         if (this.pendingTicks != null) {
+             this.lastSaved = currentTick; // Paper - rewrite chunk system
+-            int subTickBase = -this.pendingTicks.size();
++            // ArmoraMC start - chunk memory
++            int size = this.pendingTicks.size();
++            this.ticksPerPosition.ensureCapacity(this.ticksPerPosition.size() + size);
+ 
+-            for (SavedTick<T> pendingTick : this.pendingTicks) {
+-                this.scheduleUnchecked(pendingTick.unpack(currentTick, subTickBase++));
++            for (int i = 0; i < size; i++) {
++                ScheduledTick<T> tick = this.pendingTicks.unpack(i, currentTick, i - size);
++                this.ticksPerPosition.add(tick);
++                this.scheduleUnchecked(tick);
+             }
++            // ArmoraMC end - chunk memory
+         }
+ 
+         this.pendingTicks = null;
+diff --git a/net/minecraft/world/ticks/ProtoChunkTicks.java b/net/minecraft/world/ticks/ProtoChunkTicks.java
+--- a/net/minecraft/world/ticks/ProtoChunkTicks.java
++++ b/net/minecraft/world/ticks/ProtoChunkTicks.java
+@@ -1,30 +1,23 @@
+ package net.minecraft.world.ticks;
+ 
+-import com.google.common.collect.Lists;
+-import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
+ import java.util.List;
+-import java.util.Set;
+ import net.minecraft.core.BlockPos;
+ 
+ public class ProtoChunkTicks<T> implements TickContainerAccess<T>, SerializableTickContainer<T> {
+-    private final List<SavedTick<T>> ticks = Lists.newArrayList();
+-    private final Set<SavedTick<?>> ticksPerPosition = new ObjectOpenCustomHashSet<>(SavedTick.UNIQUE_TICK_HASH);
++    private final org.mcserver.acceleration.PendingTicks<T> ticks = new org.mcserver.acceleration.PendingTicks<>(); // ArmoraMC - chunk memory - was a list and a set
+ 
+     @Override
+     public void schedule(final ScheduledTick<T> tick) {
+-        SavedTick<T> newTick = new SavedTick<>(tick.type(), tick.pos(), 0, tick.priority());
+-        this.schedule(newTick);
++        this.ticks.add(tick.type(), tick.pos(), 0, tick.priority()); // ArmoraMC - chunk memory
+     }
+ 
+     private void schedule(final SavedTick<T> newTick) {
+-        if (this.ticksPerPosition.add(newTick)) {
+-            this.ticks.add(newTick);
+-        }
++        this.ticks.add(newTick.type(), newTick.pos(), newTick.delay(), newTick.priority()); // ArmoraMC - chunk memory
+     }
+ 
+     @Override
+     public boolean hasScheduledTick(final BlockPos pos, final T type) {
+-        return this.ticksPerPosition.contains(SavedTick.probe(type, pos));
++        return this.ticks.contains(type, pos); // ArmoraMC - chunk memory
+     }
+ 
+     @Override
+@@ -34,11 +27,18 @@
+ 
+     @Override
+     public List<SavedTick<T>> pack(final long currentTick) {
+-        return this.ticks;
++        return this.ticks.toList(); // ArmoraMC - chunk memory
+     }
+ 
++    // ArmoraMC start - chunk memory
++    /** The same as {@code new LevelChunkTicks<>(this.scheduledTicks())}, but without an object for each tick. */
++    public LevelChunkTicks<T> armora$unpack() {
++        return new LevelChunkTicks<>(this.ticks.copy());
++    }
++    // ArmoraMC end - chunk memory
++
+     public List<SavedTick<T>> scheduledTicks() {
+-        return List.copyOf(this.ticks);
++        return List.copyOf(this.ticks.toList()); // ArmoraMC - chunk memory
+     }
+ 
+     public static <T> ProtoChunkTicks<T> load(final List<SavedTick<T>> ticks) {

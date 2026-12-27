@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Fri, 25 Dec 2026 15:00:00 +0900
+Subject: [PATCH] ArmoraMC: show other threads a palette entry before its blocks
+
+The light engine reads a chunk section on its own thread, without a lock, while
+the server thread places blocks. For a block type that is new in the section,
+the server thread writes the palette entry, the size of the palette and the
+block. Nothing kept other threads from seeing these writes in another order. An
+ARM64 processor does that, and then the light engine found a block without its
+entry and gave up its work for the chunk with a MissingPaletteEntryException.
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java b/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
+--- a/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
++++ b/ca/spottedleaf/moonrise/patches/fast_palette/FastHashMapPalette.java
+@@ -133,7 +133,11 @@
+         if (nextId < this.idToValue.length) {
+             this.idToValue[nextId] = value;
+             this.insertEntryIfAbsent(value, nextId);
+-            ++this.size;
++            // ArmoraMC start - other threads read without a lock: first the entry, then the size, then the block
++            java.lang.invoke.VarHandle.storeStoreFence();
++            this.size = nextId + 1;
++            java.lang.invoke.VarHandle.storeStoreFence();
++            // ArmoraMC end - other threads read without a lock
+             return nextId;
+         }
+ 
+@@ -144,7 +148,7 @@
+     public boolean maybeHas(final Predicate<T> predicate) {
+         final T[] values = this.idToValue;
+         for (int i = 0, len = this.size; i < len; ++i) {
+-            if (predicate.test(values[i])) {
++            if (predicate.test(values[i] != null ? values[i] : this.valueForLate(i))) { // ArmoraMC - other threads read without a lock
+                 return true;
+             }
+         }
+@@ -157,11 +161,29 @@
+ 
+     @Override
+     public T valueFor(final int id) {
++        // ArmoraMC start - other threads read without a lock
++        final T[] values = this.idToValue;
++        if (id >= 0 && id < values.length) {
++            final T value = values[id];
++            if (value != null) {
++                return value;
++            }
++        }
++        return this.valueForLate(id);
++        // ArmoraMC end - other threads read without a lock
++    }
++
++    // ArmoraMC start - other threads read without a lock
++    // The light engine reads a section while the server thread adds entries. Processors such as ARM64 can show it the
++    // new block before the entry that belongs to it. idFor orders its writes, so a second look after the fence finds it.
++    private T valueForLate(final int id) {
++        java.lang.invoke.VarHandle.loadLoadFence();
+         if (id >= 0 && id < this.size) {
+             return this.idToValue[id];
+         }
+         throw new MissingPaletteEntryException(id);
+     }
++    // ArmoraMC end - other threads read without a lock
+ 
+     // note: we need to be very careful here with read and write, as for some reason they differ in behaviour
+     //
+diff --git a/net/minecraft/world/level/chunk/LinearPalette.java b/net/minecraft/world/level/chunk/LinearPalette.java
+--- a/net/minecraft/world/level/chunk/LinearPalette.java
++++ b/net/minecraft/world/level/chunk/LinearPalette.java
+@@ -47,7 +47,11 @@
+         int index = this.size;
+         if (index < this.values.length) {
+             this.values[index] = value;
+-            this.size++;
++            // ArmoraMC start - other threads read without a lock: first the entry, then the size, then the block
++            java.lang.invoke.VarHandle.storeStoreFence();
++            this.size = index + 1;
++            java.lang.invoke.VarHandle.storeStoreFence();
++            // ArmoraMC end - other threads read without a lock
+             return index;
+         } else {
+             return resizeHandler.onResize(this.bits + 1, value);
+@@ -57,7 +61,7 @@
+     @Override
+     public boolean maybeHas(final Predicate<T> predicate) {
+         for (int i = 0; i < this.size; i++) {
+-            if (predicate.test(this.values[i])) {
++            if (predicate.test(this.valueFor(i))) { // ArmoraMC - other threads read without a lock
+                 return true;
+             }
+         }
+@@ -67,12 +71,29 @@
+ 
+     @Override
+     public T valueFor(final int index) {
+-        if (index >= 0 && index < this.size) {
+-            return this.values[index];
+-        } else {
+-            throw new MissingPaletteEntryException(index);
++        // ArmoraMC start - other threads read without a lock
++        final T[] values = this.values;
++        if (index >= 0 && index < values.length) {
++            final T value = values[index];
++            if (value != null) {
++                return value;
++            }
+         }
++        return this.valueForLate(index);
++        // ArmoraMC end - other threads read without a lock
+     }
++
++    // ArmoraMC start - other threads read without a lock
++    // The light engine reads a section while the server thread adds entries. Processors such as ARM64 can show it the
++    // new block before the entry that belongs to it. idFor orders its writes, so a second look after the fence finds it.
++    private T valueForLate(final int id) {
++        java.lang.invoke.VarHandle.loadLoadFence();
++        if (id >= 0 && id < this.size) {
++            return this.values[id];
++        }
++        throw new MissingPaletteEntryException(id);
++    }
++    // ArmoraMC end - other threads read without a lock
+ 
+     @Override
+     public void read(final FriendlyByteBuf buffer, final IdMap<T> globalMap) {
+@@ -81,6 +102,7 @@
+         for (int i = 0; i < this.size; i++) {
+             this.values[i] = globalMap.byIdOrThrow(buffer.readVarInt());
+         }
++        java.util.Arrays.fill(this.values, this.size, this.values.length, null); // ArmoraMC - valueFor takes an empty place for a missing entry
+     }
+ 
+     @Override

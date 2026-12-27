@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jason Penilla <11360596+jpenilla@users.noreply.github.com>
+Date: Tue, 08 Dec 2026 06:07:23 +0900
+Subject: [PATCH] Let chunks unload that exist only for an entity
+
+An entity can move into a chunk that is not loaded. Nothing asked afterwards whether this chunk can unload.
+Taken from https://github.com/Tuinity/Moonrise/commit/e7f2c9253a59d23341f1d34648ce263cc74e7243
+Remove this patch when the Paper version below it has the change.
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -103,6 +103,11 @@
+                 ret.setTransient(transientChunk);
+ 
+                 ((ChunkSystemServerLevel)this.world).moonrise$getEntityLookup().entitySectionLoad(this.chunkX, this.chunkZ, ret);
++                // ArmoraMC start - no entity data is loaded for such a chunk, so nothing else asks whether it can unload, Moonrise e7f2c925
++                if (transientChunk) {
++                    this.checkUnload();
++                }
++                // ArmoraMC end
+             } else {
+                 // transientChunk = false here
+                 ret = this.entityChunk;

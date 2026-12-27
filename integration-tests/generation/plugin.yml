@@ -1,0 +1,7 @@
+name: GenerationProbe
+version: 1
+main: org.mcserver.test.GenerationProbe
+api-version: '26.3'
+commands:
+  generationprobe:
+    description: Generate chunks one after another

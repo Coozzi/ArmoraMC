@@ -11,7 +11,7 @@ ArmoraMC's primary optimization goal is sustained gameplay performance on physic
 3. Report the affected operation's latency and throughput with JVM CPU time, memory and I/O. For asynchronous work, include queue age, final drain time and reload checks. Moving work outside a timing window can conceal a backlog.
 4. Prefer a repeatable gameplay gain within the resource budget, even if it costs some CPU. When results are indistinguishable, prefer lower resource use. Verify world and plugin behavior and apply the existing feature-specific activation checks before changing defaults.
 
-The [mixed play load](gameplay.md#reproduction) is the default workload for step 1. It runs several servers one after another and judges the paired differences by limits that you set in advance. Reverse the order in every second round.
+The [mixed play load](gameplay.md#reproduction) is the default workload for step 1. It runs several servers one after another and judges the paired differences by limits that you set in advance. Reverse the order in every second round. `slow_ticks.py` then says whether the slow ticks came from work, from waiting for a CPU or from the collector.
 
 ## Build a disposable seed
 

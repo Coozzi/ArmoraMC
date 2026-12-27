@@ -1,0 +1,426 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ArmoraMC <armora@localhost>
+Date: Thu, 24 Dec 2026 18:00:00 +0900
+Subject: [PATCH] Skip surface rules that cannot apply
+
+
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -157,6 +157,17 @@
+         return this.minSurfaceLevel;
+     }
+ 
++    // ArmoraMC start
++    /** Changes with every column of blocks. */
++    public long column() {
++        return this.lastUpdateXZ;
++    }
++
++    public boolean knowsSurfaceLevels() {
++        return this.preliminarySurfaceBuffer != null;
++    }
++    // ArmoraMC end
++
+     public DoubleSupplier getNoiseSampler(final ResourceKey<NormalNoise> noiseId, final boolean is3d) {
+         return is3d
+             ? this.noiseSamplers3d.computeIfAbsent(noiseId, this::createNoiseSampler3d)
+@@ -219,10 +230,27 @@
+             DensityBuffer buffer = this.allocator == null ? DensityBuffer.createUnpooled(this.expectedVolume.size()) : this.allocator.allocate(this.expectedVolume.size());
+             // Paper end - optimise chunk generation
+             sampler.sampleVolume(buffer, this.expectedVolume);
+-            return () -> {
+-                int index = this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
+-                return index == -1 ? sampler.sampleValue(this.blockX, this.blockY, this.blockZ) : buffer.get(index);
++            // ArmoraMC start - also look for the next block with a vein
++            return new MaterialRules.DensityGetter() {
++                @Override
++                public float get() {
++                    int index = MaterialRuleContext.this.expectedVolume.indexOfBlock(MaterialRuleContext.this.blockX, MaterialRuleContext.this.blockY, MaterialRuleContext.this.blockZ);
++                    return index == -1 ? sampler.sampleValue(MaterialRuleContext.this.blockX, MaterialRuleContext.this.blockY, MaterialRuleContext.this.blockZ) : buffer.get(index);
++                }
++
++                @Override
++                public int nextPositive(int blockY) {
++                    while (true) {
++                        int index = MaterialRuleContext.this.expectedVolume.indexOfBlock(MaterialRuleContext.this.blockX, blockY, MaterialRuleContext.this.blockZ);
++                        if (index == -1 || !(buffer.get(index) <= 0.0F)) {
++                            return blockY;
++                        }
++
++                        blockY--;
++                    }
++                }
+             };
++            // ArmoraMC end - also look for the next block with a vein
+         } else {
+             return () -> sampler.sampleValue(this.blockX, this.blockY, this.blockZ);
+         }
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRules.java b/net/minecraft/world/level/levelgen/material/MaterialRules.java
+--- a/net/minecraft/world/level/levelgen/material/MaterialRules.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRules.java
+@@ -176,5 +176,12 @@
+     @FunctionalInterface
+     public interface DensityGetter {
+         float get();
++
++        // ArmoraMC start
++        /** The highest block at or below a height in the current column where the density can be above zero. */
++        default int nextPositive(final int blockY) {
++            return blockY;
++        }
++        // ArmoraMC end
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialSystem.java b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+--- a/net/minecraft/world/level/levelgen/material/MaterialSystem.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+@@ -198,6 +198,14 @@
+                                 column.setBlock(y, state);
+                             }
+                         }
++
++                        // ArmoraMC start - go straight to the next block of this stone that a rule can change
++                        int next = Math.max(rule.nextBlock(y - 1), nextCeilingStoneY);
++                        if (next < y - 1) {
++                            stoneAboveDepth += y - 1 - next;
++                            y = next + 1;
++                        }
++                        // ArmoraMC end - go straight to the next block of this stone that a rule can change
+                     }
+                 }
+ 
+diff --git a/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java b/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
+--- a/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
+@@ -15,6 +15,33 @@
+ 
+     @Override
+     public ConditionEvaluator compile(final MaterialRuleContext context) {
+-        return () -> context.blockY() >= context.getMinSurfaceLevel();
++        // ArmoraMC start - never true again below the surface
++        return new ConditionEvaluator() {
++            @Override
++            public boolean test() {
++                return context.blockY() >= context.getMinSurfaceLevel();
++            }
++
++            @Override
++            public int nextTrue(final int blockY) {
++                return blockY >= context.getMinSurfaceLevel() ? blockY : NOWHERE;
++            }
++
++            @Override
++            public int nextFalse(final int blockY) {
++                return Math.min(blockY, context.getMinSurfaceLevel() - 1);
++            }
++
++            @Override
++            public boolean knowsBelow() {
++                return true;
++            }
++
++            @Override
++            public boolean settled() {
++                return context.knowsSurfaceLevels();
++            }
++        };
++        // ArmoraMC end - never true again below the surface
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
+--- a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
+@@ -25,11 +25,11 @@
+         Set<Holder<Biome>> possibleBiomes = ruleContext.possibleBiomes();
+         if (possibleBiomes != null) {
+             if (this.canNeverMatch(possibleBiomes)) {
+-                return () -> false;
++                return ConditionEvaluator.NEVER; // ArmoraMC
+             }
+ 
+             if (this.willAlwaysMatch(possibleBiomes)) {
+-                return () -> true;
++                return ConditionEvaluator.ALWAYS; // ArmoraMC
+             }
+         }
+ 
+diff --git a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+--- a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
++++ b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+@@ -3,4 +3,30 @@
+ @FunctionalInterface
+ public interface ConditionEvaluator {
+     boolean test();
++
++    // ArmoraMC start - what a condition knows about the blocks below in the same column
++    int NOWHERE = Integer.MIN_VALUE;
++    ConditionEvaluator NEVER = () -> false;
++    ConditionEvaluator ALWAYS = () -> true;
++
++    /** The highest block at or below a height where the answer can be true. The answer is false for every block above it, down from the height. */
++    default int nextTrue(final int blockY) {
++        return blockY;
++    }
++
++    /** The same for the answer false. */
++    default int nextFalse(final int blockY) {
++        return blockY;
++    }
++
++    /** Whether the two methods above can give more than the height itself. */
++    default boolean knowsBelow() {
++        return false;
++    }
++
++    /** False while the next question reads densities. This can change later answers of functions with a cache, so it must come neither earlier nor later. */
++    default boolean settled() {
++        return true;
++    }
++    // ArmoraMC end - what a condition knows about the blocks below in the same column
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
+--- a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
+@@ -17,6 +17,40 @@
+     @Override
+     public ConditionEvaluator compile(final MaterialRuleContext context) {
+         ConditionEvaluator target = this.target.compile(context);
++        // ArmoraMC start - what the target knows, the other way round
++        if (target == ConditionEvaluator.NEVER || target == ConditionEvaluator.ALWAYS) {
++            return target == ConditionEvaluator.NEVER ? ConditionEvaluator.ALWAYS : ConditionEvaluator.NEVER;
++        }
++
++        if (target.knowsBelow()) {
++            return new ConditionEvaluator() {
++                @Override
++                public boolean test() {
++                    return !target.test();
++                }
++
++                @Override
++                public int nextTrue(final int blockY) {
++                    return target.nextFalse(blockY);
++                }
++
++                @Override
++                public int nextFalse(final int blockY) {
++                    return target.nextTrue(blockY);
++                }
++
++                @Override
++                public boolean knowsBelow() {
++                    return true;
++                }
++
++                @Override
++                public boolean settled() {
++                    return target.settled();
++                }
++            };
++        }
++        // ArmoraMC end - what the target knows, the other way round
+         return () -> !target.test();
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+--- a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+@@ -43,6 +43,23 @@
+                 double probability = Mth.map(blockY, trueAtAndBelow, falseAtAndAbove, 1.0, 0.0);
+                 return randomFactory.firstFloat(this.context.blockX(), blockY, this.context.blockZ()) < probability; // ArmoraMC - no random source for a single number
+             }
++
++            // ArmoraMC start - always false above the gradient and always true below it
++            @Override
++            public int nextTrue(final int blockY) {
++                return Math.min(blockY, Math.max(trueAtAndBelow, falseAtAndAbove - 1));
++            }
++
++            @Override
++            public int nextFalse(final int blockY) {
++                return blockY > trueAtAndBelow ? blockY : NOWHERE;
++            }
++
++            @Override
++            public boolean knowsBelow() {
++                return true;
++            }
++            // ArmoraMC end - always false above the gradient and always true below it
+         };
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/YCondition.java b/net/minecraft/world/level/levelgen/material/condition/YCondition.java
+--- a/net/minecraft/world/level/levelgen/material/condition/YCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/YCondition.java
+@@ -29,6 +29,27 @@
+                 return this.context.blockY() + (YCondition.this.addStoneDepth ? this.context.stoneDepthAbove() : 0)
+                     >= this.context.resolveAnchorY(YCondition.this.anchor) + this.context.surfaceDepth() * YCondition.this.surfaceDepthMultiplier;
+             }
++
++            // ArmoraMC start - without the stone depth, the limit is the same for the whole column
++            private int limit() {
++                return this.context.resolveAnchorY(YCondition.this.anchor) + this.context.surfaceDepth() * YCondition.this.surfaceDepthMultiplier;
++            }
++
++            @Override
++            public int nextTrue(final int blockY) {
++                return YCondition.this.addStoneDepth || blockY >= this.limit() ? blockY : NOWHERE;
++            }
++
++            @Override
++            public int nextFalse(final int blockY) {
++                return YCondition.this.addStoneDepth ? blockY : Math.min(blockY, this.limit() - 1);
++            }
++
++            @Override
++            public boolean knowsBelow() {
++                return !YCondition.this.addStoneDepth;
++            }
++            // ArmoraMC end - without the stone depth, the limit is the same for the whole column
+         };
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java b/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java
+--- a/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/ConditionRule.java
+@@ -23,7 +23,43 @@
+     @Override
+     public RuleEvaluator compile(final MaterialRuleContext context) {
+         ConditionEvaluator ifTrue = this.ifTrue.compile(context);
++        // ArmoraMC start - leave out what never applies in this chunk
++        if (ifTrue == ConditionEvaluator.NEVER) {
++            this.thenRun.compile(context);
++            return RuleEvaluator.NOTHING;
++        }
++        // ArmoraMC end - leave out what never applies in this chunk
++
+         RuleEvaluator thenRun = this.thenRun.compile(context);
++        // ArmoraMC start - leave out what never applies in this chunk
++        if (ifTrue == ConditionEvaluator.ALWAYS || thenRun == RuleEvaluator.NOTHING && context.possibleBiomes() != null && ifTrue.settled()) {
++            return thenRun;
++        }
++
++        if (ifTrue.knowsBelow() || thenRun.knowsBelow()) {
++            return new RuleEvaluator() {
++                @Override
++                public net.minecraft.world.level.block.state.@org.jspecify.annotations.Nullable BlockState tryApply(final int blockX, final int blockY, final int blockZ) {
++                    return !ifTrue.test() ? null : thenRun.tryApply(blockX, blockY, blockZ);
++                }
++
++                @Override
++                public int nextBlock(final int blockY) {
++                    if (!ifTrue.settled()) {
++                        return blockY;
++                    }
++
++                    int next = ifTrue.nextTrue(blockY);
++                    return next == ConditionEvaluator.NOWHERE ? next : thenRun.nextBlock(next);
++                }
++
++                @Override
++                public boolean knowsBelow() {
++                    return true;
++                }
++            };
++        }
++        // ArmoraMC end - leave out what never applies in this chunk
+         return (blockX, blockY, blockZ) -> !ifTrue.test() ? null : thenRun.tryApply(blockX, blockY, blockZ);
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+--- a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+@@ -56,7 +56,21 @@
+         MaterialRules.DensityGetter fillerGapSampler = context.getDensitiesInChunk(this.fillerGap, false);
+         PositionalRandomFactory randomFactory = context.getOrCreateRandomFactory(Identifier.withDefaultNamespace("ore"));
+         BlockState fillerBlock = SharedConstants.DEBUG_ORE_VEINS ? Blocks.OAK_BUTTON.defaultBlockState() : this.fillerBlock;
+-        return (blockX, blockY, blockZ) -> {
++        // ArmoraMC start - blocks without a vein are known in advance
++        return new RuleEvaluator() {
++            @Override
++            public int nextBlock(final int blockY) {
++                return defaultState == null ? densitySampler.nextPositive(blockY) : blockY;
++            }
++
++            @Override
++            public boolean knowsBelow() {
++                return true;
++            }
++
++            @Override
++            public @org.jspecify.annotations.Nullable BlockState tryApply(final int blockX, final int blockY, final int blockZ) {
++            // ArmoraMC end - blocks without a vein are known in advance
+             float density = densitySampler.get();
+             if (density <= 0.0F) {
+                 return defaultState;
+@@ -67,12 +81,13 @@
+                 } else {
+                     float richness = richnessSampler.get();
+                     if (random.nextFloat() < richness && fillerGapSampler.get() < 0.0F) {
+-                        return random.nextFloat() < this.rawOreChance ? this.rawOreBlock : this.oreBlock;
++                        return random.nextFloat() < OreVeinRule.this.rawOreChance ? OreVeinRule.this.rawOreBlock : OreVeinRule.this.oreBlock;
+                     } else {
+                         return fillerBlock;
+                     }
+                 }
+             }
++            } // ArmoraMC
+         };
+     }
+ 
+diff --git a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
+--- a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
++++ b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
+@@ -6,4 +6,18 @@
+ @FunctionalInterface
+ public interface RuleEvaluator {
+     @Nullable BlockState tryApply(int blockX, int blockY, int blockZ);
++
++    // ArmoraMC start - what a rule knows about the blocks below in the same column
++    RuleEvaluator NOTHING = (blockX, blockY, blockZ) -> null;
++
++    /** The highest block at or below a height that the rule can change. It changes no block above it, down from the height. */
++    default int nextBlock(final int blockY) {
++        return blockY;
++    }
++
++    /** Whether the method above can give more than the height itself. */
++    default boolean knowsBelow() {
++        return false;
++    }
++    // ArmoraMC end - what a rule knows about the blocks below in the same column
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java b/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java
+--- a/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/SequenceRule.java
+@@ -22,11 +22,26 @@
+             return this.sequence.getFirst().compile(context);
+         }
+ 
+-        RuleEvaluator[] sequence = new RuleEvaluator[this.sequence.size()];
++        // ArmoraMC start - leave out rules that never apply in this chunk, and remember where the others can apply next
++        java.util.List<RuleEvaluator> rules = new java.util.ArrayList<>(this.sequence.size());
++        boolean knowsBelow = false;
++        for (int i = 0; i < this.sequence.size(); i++) {
++            RuleEvaluator rule = this.sequence.get(i).compile(context);
++            if (rule != RuleEvaluator.NOTHING) {
++                rules.add(rule);
++                knowsBelow |= rule.knowsBelow();
++            }
++        }
++
++        if (rules.size() <= 1) {
++            return rules.isEmpty() ? RuleEvaluator.NOTHING : rules.getFirst();
++        }
+ 
+-        for (int i = 0; i < sequence.length; i++) {
+-            sequence[i] = this.sequence.get(i).compile(context);
++        RuleEvaluator[] sequence = rules.toArray(new RuleEvaluator[0]);
++        if (knowsBelow) {
++            return new org.mcserver.acceleration.RuleSequence(context, sequence);
+         }
++        // ArmoraMC end - leave out rules that never apply in this chunk, and remember where the others can apply next
+ 
+         return (blockX, blockY, blockZ) -> {
+             for (RuleEvaluator rule : sequence) {

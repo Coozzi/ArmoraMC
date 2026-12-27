@@ -1,0 +1,7 @@
+name: PauseProbe
+version: 1
+main: org.mcserver.test.PauseProbe
+api-version: '26.3'
+commands:
+  pauseprobe:
+    description: Show whether an empty server is paused, or change the time until it pauses

@@ -8,7 +8,7 @@ Purpur がワールド、ティックループ、プラグインを処理しま�
 
 [リリース一覧](https://github.com/Coozzi/ArmoraMC/releases) · [インストール](INSTALL.md) · [セキュリティ](SECURITY.md) · [コントリビューション](CONTRIBUTING.md) · [ARM64 の結果](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · このテストビルドでは、モブのスポーンとパケット送信の処理を減らしました。新しい起動コマンドはメモリ整理の時間を短縮します。これらの変更により、[スクリプトによる通常のプレイ](../gameplay.md)で長いティックが減りました。モブの経路探索を速くし、ワールド保存中のサーバー停止時間を短縮するための実験機能も含まれ、初期設定では無効です。実機の ARM64 サーバーでのプレイ性能は未検証です。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · このテストビルドでは、ティックごとの処理とメモリ使用量を減らし、ARM64 で光の更新が失われる不具合を修正しました。新しい起動コマンドはメモリ整理の時間を短縮します。これらの変更により、[スクリプトによる通常のプレイ](../gameplay.md)で長いティックが減りました。モブの経路探索を速くし、ワールド保存中のサーバー停止時間を短縮するための実験機能も含まれ、初期設定では無効です。実機の ARM64 サーバーでのプレイ性能は未検証です。
 
 過去の測定結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -31,7 +31,7 @@ ArmoraMC は以前 MCServer という名前でした。コンソールで `armor
 
 ## ベンチマーク結果
 
-**通常のプレイ。** ARM64 の KVM 仮想マシンで、スクリプトで動く 10 人のプレイヤーが同じワールドをプレイしました。上の起動コマンドを使った ArmoraMC の開発ビルドは、[50 ms を超えるティック](../gameplay.md)が既定の JVM オプションの Purpur 2662 より 60% 少なく、Purpur にも同じオプションを使った場合は 36% 少なくなりました。別のオプションをそろえた以前の測定では 22% でした。Galaxy A23 では速くならず、物理 ARM64 Linux サーバーでは測定していません。
+**通常のプレイ。** ARM64 の KVM 仮想マシンで、スクリプトで動くプレイヤーが同じワールドをプレイしました。どちらのサーバーも上の起動コマンドを使いました。プレイヤー 30 人では、v1.1.0-alpha の [50 ms を超えるティック](../gameplay.md)は Purpur 2662 より 88% 少なく、平均ティックは 24.7 ms から 20.7 ms に下がりました。9 人では、そのようなティックが 33 回から 3 回に減りました。Galaxy A23 では以前のビルドは速くならず、物理 ARM64 Linux サーバーでは測定していません。
 
 **ネイティブ高速化。** 最初のアルファ版では、FFM とバッファーのコピーを含む 4,096 個のパレットエントリーを1バッチとして測定しました。時間はデバイスによって異なりました。
 
@@ -54,6 +54,6 @@ VM の強制保存テストでは、合計保存時間が 7.4%、p99 ティッ�
 
 ## 上流プロジェクトとライセンス
 
-ArmoraMC は [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) を基にした独立したフォークです。[ArmoraMC の問題はこちらから報告してください](https://github.com/Coozzi/ArmoraMC/issues)。ログを共有する前に、認証情報、プレイヤー識別子、非公開アドレスを削除してください。
+ArmoraMC は [Purpur build 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174) と [Paper 26.3 build 278](https://github.com/PaperMC/Paper/tree/3ea487e49eb132f29170873cde9bf5816a4dfda3) を基にした独立したフォークです。[ArmoraMC の問題はこちらから報告してください](https://github.com/Coozzi/ArmoraMC/issues)。ログを共有する前に、認証情報、プレイヤー識別子、非公開アドレスを削除してください。
 
 [MIT ライセンス](../../LICENSE)、個々のパッチヘッダー、上流プロジェクトの [Purpur](https://github.com/PurpurMC/Purpur)、[Paper](https://github.com/PaperMC/Paper)、[paperweight](https://github.com/PaperMC/paperweight) に関する告知を確認してください。
