@@ -556,11 +556,13 @@ public final class SearchProbe extends JavaPlugin implements Listener {
         final PoiType type = level.getPoiManager().getType(barrel).orElseThrow().value();
         final StringBuilder out = new StringBuilder("SEARCH_OFFERED");
         for (final String kind : List.of("boat", "open")) {
-            int offered = 0, walking = 0, reached = 0;
+            int able = 0, offered = 0, walking = 0, reached = 0;
             for (final Villager villager : world.getEntitiesByClass(Villager.class)) {
                 if (!villager.getScoreboardTags().contains(kind)) continue;
                 final Mob mob = ((CraftVillager) villager).getHandle();
                 mob.getNavigation().stop();
+                // As in the navigation: a villager that jumps, for example on a bed, finds no path until it lands.
+                if (mob.onGround() || mob.isInLiquid() || mob.isPassenger()) able++;
                 if ((boolean) canReach.invoke(null, mob, barrel, type)) offered++;
                 // On its way to the barrel, this is no site within reach.
                 final Path path = mob.getNavigation().createPath(Set.of(barrel), 1);
@@ -570,6 +572,7 @@ public final class SearchProbe extends JavaPlugin implements Listener {
                 if (near != null && near.canReach()) reached++;
                 mob.getNavigation().stop();
             }
+            out.append(' ').append(kind).append("Able=").append(able);
             out.append(' ').append(kind).append("Offered=").append(offered).append(' ').append(kind).append("Walking=").append(walking).append(' ').append(kind).append("Reached=").append(reached);
         }
         getLogger().info(out.toString());

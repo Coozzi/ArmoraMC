@@ -138,7 +138,7 @@ def problems(out, mode):
         found.append(f'villagers in boats find sites out of reach, or none in reach: {villagers}')
     if verify and not any(out_of_reach):
         found.append(f'villagers in boats find nothing out of reach although the setting is off: {villagers}')
-    if offered['openOffered'] != 8 or bool(offered['boatOffered']) != (mode != 'plain'):
+    if offered['openAble'] < 5 or offered['openOffered'] != offered['openAble'] or bool(offered['boatOffered']) != (mode != 'plain'):
         found.append(f'the wrong villagers may be left a barrel far away: {offered}')
     if not offered['boatWalking'] or offered['boatReached'] or offered['openReached']:
         found.append(f'a barrel far away counts as within reach: {offered}')

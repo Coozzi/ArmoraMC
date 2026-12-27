@@ -191,7 +191,7 @@ def run(jar, cache, probe, output, minutes, props, view, heap, keep, spark=False
             started = time.monotonic()
             server.wait(r'Done \(', 600)
             result['startupSeconds'] = round(time.monotonic() - started, 1)
-            client = Client(route=True)
+            client = Client(route=True, view=view)
             server.wait('MCTest joined')
             server.command(f'mcsoak start {seconds}')
             server.wait('SOAK_READY', 60)
