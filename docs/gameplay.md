@@ -4,9 +4,9 @@
 
 **On the ARM64 guest, ArmoraMC with its start command had 60% fewer ticks over 50 ms than Purpur with default JVM options. When Purpur used the same options, the difference was 36%.** An earlier series with other equal options gave 22%. Every server stayed at 20 TPS. On the phone the build alone was slightly slower than Purpur.
 
-**The newest build had 84% fewer ticks over 50 ms than Purpur with nine players and 78% fewer with thirty.** Both servers used the same JVM options and all four CPUs of the ARM64 guest. See [the comparison on four CPUs](#purpur-and-the-newer-paper-on-four-cpus).
+**The v1.1.0-alpha JAR had 88% fewer ticks over 50 ms than Purpur with thirty players, and 3 instead of 33 with nine.** Both servers used the same JVM options and all four CPUs of the ARM64 guest. See [the comparison of the JAR](#the-v110-alpha-jar-against-purpur).
 
-The measured JAR is a local build with the SHA-256 `b63d43eedbd0f1c7b9c2ecf55f9cee7c3001d18faa91ec637a500ae84e70b6a6`. It contains patches 0054 and 0055. The newer patches were measured later, each against the build before it. The v1.1.0-alpha JAR `95d3feb9b3351de7cbcd32ac9d5087afa9e7091f12a021634566f142a796160c` contains the patches up to 0059. This JAR as a whole was not compared with Purpur again.
+The measured JAR is a local build with the SHA-256 `b63d43eedbd0f1c7b9c2ecf55f9cee7c3001d18faa91ec637a500ae84e70b6a6`. It contains patches 0054 and 0055. The newer patches were measured later, each against the build before it. The v1.1.0-alpha JAR `30dfd61fdfaa44d43b9bc59899e0e9b69407fbde0ccd7c8fd6ffa2dba29edf13` contains all of them. It was compared with Purpur [as a whole](#the-v110-alpha-jar-against-purpur).
 
 ## The load
 
@@ -189,6 +189,26 @@ The series after that used four CPUs, 28 residents and 2 explorers in six rounds
 With thirty players the tick at the border was faster in all six rounds. All limits written before the runs were held: this tick at least 10% faster, slow ticks at least 30% fewer, and mean, p99, CPU and memory at most 3% worse. With nine players the limit was only that nothing gets worse. The mean tick and p99 stayed within 2% there, so fewer players than thirty gain little. The residents walk in step, which real players do not, so a real server sees fewer and smaller peaks of this kind. After the runs two lines changed places, for a kind of buffer that the server does not use here. The checks were repeated with the final code.
 
 Reports for [thirty](results/gameplay/arm64-chunk-packets.json) and [nine](results/gameplay/arm64-chunk-packets-nine.json) players. `up` is the build before, `send` has the patch. With thirty players there was a third server, `both`, which also starts chunks at the edge a few at a time. That was [rejected](#tried-and-rejected).
+
+### The v1.1.0-alpha JAR against Purpur
+
+2026-12-27 · The JAR of the release candidate and Purpur 2662, both with the start command, a 2 GB heap and four CPUs. Four rounds with 28 residents and 2 explorers and four with 7 residents and 2 explorers, in changing order. The table shows medians over the runs, and all runs together for ticks over 50 ms.
+
+| | Purpur, 9 players | ArmoraMC, 9 players | Purpur, 30 players | ArmoraMC, 30 players |
+|---|---:|---:|---:|---:|
+| Mean tick | 18.1 ms | 15.2 ms | 24.7 ms | 20.7 ms |
+| Tick p99 | 38.0 ms | 30.1 ms | 54.7 ms | 38.5 ms |
+| Ticks over 50 ms, of 14,400 | 33 | 3 | 238 | 28 |
+| Mean time to an answer | 44.0 ms | 41.3 ms | 53.4 ms | 48.8 ms |
+| CPU of the process per tick | 64.0 ms | 55.2 ms | 82.9 ms | 72.4 ms |
+
+Every value of the table was better in all four rounds. Peak memory was equal, because the heap has the same size. Java stopped the server for 422 ms per run instead of 749 with thirty players. Every patch had been judged before, so this series had no limits.
+
+**Rounds that do not count.** The guest shares its CPUs with real servers. In the evening people played there, and the test servers waited up to 10 ms per tick for a CPU. After three such rounds a rule was written: a round starts only when nobody plays, and counts only if the real servers need less than 5 ms per tick. All eight rounds above hold it. In the three rounds before, ArmoraMC had fewer slow ticks than Purpur with thirty players (154 against 377), but more with nine (87 against 48). The third one stopped halfway. Two more rounds with thirty players (8 against 112 and 4 against 43) do not count either, because the record of the other load was lost.
+
+**Errors in the logs.** ArmoraMC logged none. Purpur logged `Missing Palette entry` once while the players warmed up. This is the fault that [patch 0069](#what-changed) corrects. In three of the runs with nine players Purpur also logged `Accessing poi chunk off-main` while it stopped, as [above](#no-spawn-attempts-for-absent-mobs).
+
+Reports for [thirty](results/gameplay/arm64-candidate-thirty.json) and [nine](results/gameplay/arm64-candidate-nine.json) players. `rc` is ArmoraMC.
 
 ### Nobody or one player online
 
@@ -388,8 +408,8 @@ The runs with helper threads are in the results file for the small heap. The raw
 - **World editors.** A [test](../integration-tests/world-editors.py) edits the same terrain 25 times with WorldEdit 7.4.6 and with FastAsyncWorldEdit 2.16.3, on the build before and after the leaner chunks. After each edit a plugin reads all blocks, biomes and height maps of 49 chunks and counts the blocks of each section again. The answers of both servers were equal, all saved chunks as well, and so was the edited world after a restart. After 12 seconds with a hundred times the usual random ticks every section still knew its own numbers. One step is compared without its blocks: `//regen` of FastAsyncWorldEdit works on several threads, and even one server gave three different results in five tries.
 - **Chunk packets and anti-xray.** Paper's anti-xray hides ores in chunk packets on other threads, which read the palettes of live chunks. A [test](../integration-tests/chunk-packets.py) builds 392 packets in each of three worlds, reads them back like a client and changes blocks in the same chunks meanwhile. Without anti-xray and with engine mode 1 the packets of both builds were equal byte by byte. With the modes 2 and 3, which use random numbers, every block was the real one or one that the settings show instead of it. Three builds with one deliberate fault each failed the test.
 - **Average tick rate.** A test server compared the flag with the average of five seconds in 240 ticks, while the server was slow and after that. Two builds with one deliberate fault each failed.
-- **Unit tests.** 10,296 tests ran with no failures and 22 skipped.
-- **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 193 ms.
+- **Unit tests.** 10,270 tests ran on the ARM64 guest with the v1.1.0-alpha JAR, and none failed.
+- **Soak.** After 30 minutes on Windows x64 and a restart, all 900 blocks and 55 armor stands matched. The longest tick was a plain `save-all` with 854 ms. The v1.1.0-alpha JAR passed the same check on the [ARM64 guest](results/v1.1.0-alpha/arm64-soak.json), with a longest tick of 131 ms.
 - **LuckPerms and startup.** The three-stage test passed with native mode OFF and SHADOW, and so did both startup checks. All passed again with `MaxTenuringThreshold=1` and compact headers on Windows x64.
 
 ## Limits

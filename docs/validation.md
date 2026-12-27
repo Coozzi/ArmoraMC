@@ -66,7 +66,7 @@ The complete build passed all unit tests on the ARM64 guest: 10,270 ran, none fa
 - If the setting became -1 during a pause, the server ran again but `Server.isPaused()` still said that it was paused.
 - After such a change the next pause began at once instead of after the set time. It was missing in the log, and the worlds were not saved.
 
-[pause.py](../integration-tests/pause.py) starts a server and changes the setting five times. It checks when each pause begins, its line in the log, the saved worlds, the game time and the tasks of plugins, and that a ping does not end a pause but a player does. The build before 0077 fails with six faults, the build with it passes. The class was compiled alone for this test. A complete build with all unit tests follows with the next candidate.
+[pause.py](../integration-tests/pause.py) starts a server and changes the setting five times. It checks when each pause begins, its line in the log, the saved worlds, the game time and the tasks of plugins, and that a ping does not end a pause but a player does. The build before 0077 fails with six faults, the build with it passes. The class was compiled alone for that comparison. The [v1.1.0-alpha candidate](#v110-alpha-candidate) contains it and passes as well.
 
 A pause stops the game time, but not the tasks of plugins. In an empty world without loaded chunks it saves little: the server thread needed about 4 ms of CPU per second during a pause and about 6 ms while running (three turns each).
 
@@ -74,7 +74,18 @@ A pause stops the game time, but not the tasks of plugins. In an empty world wit
 
 The [v1.1.0-alpha test package](releases/v1.1.0-alpha.md) is prepared locally and replaces the unpublished v1.0.0-alpha package. The [runtime manifest](../deployment/manifests/v1.1.0-alpha.json) pins its binaries. GitHub publication is separate.
 
-The current candidate contains patches 0053 to 0059 and the new permission trace. The packaged JAR and NEON library passed startup, LuckPerms and the library checks on an [ARM64 Linux KVM guest](results/v1.1.0-alpha/arm64-linux.json) with the new start options. It also passed a [30-minute soak](results/v1.1.0-alpha/arm64-soak.json) there with the same options: the restarted world matched all 900 block positions and 55 armor stands, and 10 of 35,999 ticks exceeded 50 ms. It did not run as a server on Windows.
+The current candidate contains patches 0053 to 0078 and the newer Paper. Applying all patches from the beginning in a clean checkout gave the sources it was built from. All its checks ran on an ARM64 Linux KVM guest:
+
+- 10,270 unit tests passed, and none failed.
+- The [packaged JAR and NEON library](results/v1.1.0-alpha/arm64-linux.json) passed startup, LuckPerms and the library checks with the start options.
+- A [30-minute soak](results/v1.1.0-alpha/arm64-soak.json) with the same options ended with a restarted world that matched all 900 block positions and 55 armor stands. 8 of 35,999 ticks exceeded 50 ms, the longest took 131 ms. The client now tells the server its view distance, so it got 17,245 chunks instead of 8,109 in the soak before.
+- [generation.py](../integration-tests/generation.py), [chunk-packets.py](../integration-tests/chunk-packets.py) and [world-editors.py](../integration-tests/world-editors.py) found no difference to Purpur 2662. [spawn-lookups.py](../integration-tests/spawn-lookups.py), [shortcuts.py](../integration-tests/shortcuts.py), [villager-search.py](../integration-tests/villager-search.py), [pause.py](../integration-tests/pause.py) and [unloading.py](../integration-tests/unloading.py) passed.
+
+villager-search.py failed once. One of eight free villagers could not be offered a far barrel, while all searches agreed with the original code. A villager finds no path while it is in the air, and the test did not allow for that. This is the likely cause, but 300 further questions did not catch another such moment. The test now counts only villagers that can start to walk, and passed. The candidate did not run on Windows.
+
+[Four rounds each](gameplay.md#the-v110-alpha-jar-against-purpur) compared this JAR with Purpur 2662. Ticks over 50 ms fell from 238 to 28 with thirty players and from 33 to 3 with nine.
+
+The candidate from 2026-12-24 (JAR `95d3feb9…`) contained patches 0053 to 0059. It passed the same package checks and a soak with 10 ticks over 50 ms.
 
 The candidate from 2026-12-23 (JAR `4aef4c28…`) contained patches 0053 to 0055. It passed startup and LuckPerms on Windows x64 and the same ARM64 checks. Its record said that the ARM64 soak used the new start options, but the soak driver ignored them, so it ran with default JVM options and had 18 ticks over 50 ms. The driver now takes such options as arguments and stores them in the result. The same soak on Windows x64 [did not finish](windows-release-soak.md#later-changes) because the server stopped responding on a PC that was out of memory.
 

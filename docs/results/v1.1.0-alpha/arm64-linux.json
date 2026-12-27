@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-24",
-  "archiveSha256": "7455ab5af90e30be880b382b0f181cdc8b4fe38ed7526f4200aaeb2ac8ccea34",
+  "date": "2026-12-26",
+  "archiveSha256": "3b9640d4638f8afbb1dadd7972b7b1ffed7c2353ddd6a87c56e08c96a3ae47df",
   "archiveNote": "A preliminary archive with the same three runtime files. The release archive was packed afterwards with this record.",
   "files": {
-    "server.jar": "95d3feb9b3351de7cbcd32ac9d5087afa9e7091f12a021634566f142a796160c",
+    "server.jar": "30dfd61fdfaa44d43b9bc59899e0e9b69407fbde0ccd7c8fd6ffa2dba29edf13",
     "libmc_native.so": "6621863322384c980f7fd1e73ab09c4016af6d688fc6ada8e4005cfbd2e77026",
     "mcserver.yml": "e553e3ef66bca3dec82751f1996137afd786946a5cacec899f31089866be766e"
   },
@@ -11,7 +11,7 @@
   "java": "OpenJDK 25.0.5.1",
   "options": "-XX:+UseTransparentHugePages -XX:MaxTenuringThreshold=1 -XX:+UseCompactObjectHeaders",
   "optionsNote": "The spread-save step used default JVM options, because its driver ignores JDK_JAVA_OPTIONS.",
-  "limits": "Three CPUs at idle priority, 3 GB memory, no swap, loopback-only network namespace",
+  "limits": "Four CPUs with the lowest weight, 3 GB memory, no swap, loopback-only network namespace",
   "waitLimits": "Waiting limits in smoke, no-plugins and missing-plugin were four times the repository values.",
   "steps": [
     {
@@ -25,11 +25,6 @@
       "seconds": 2
     },
     {
-      "step": "ffm-scalar",
-      "exit": 0,
-      "seconds": 1
-    },
-    {
       "step": "count-scalar",
       "exit": 0,
       "seconds": 1
@@ -37,17 +32,22 @@
     {
       "step": "growth-scalar",
       "exit": 0,
-      "seconds": 1
+      "seconds": 2
+    },
+    {
+      "step": "ffm-scalar",
+      "exit": 0,
+      "seconds": 2
     },
     {
       "step": "ffm-neon",
       "exit": 0,
-      "seconds": 1
+      "seconds": 2
     },
     {
       "step": "count-neon",
       "exit": 0,
-      "seconds": 0
+      "seconds": 1
     },
     {
       "step": "growth-neon",
@@ -62,12 +62,12 @@
     {
       "step": "readout-SHADOW",
       "exit": 0,
-      "seconds": 2
+      "seconds": 3
     },
     {
       "step": "readout-NATIVE",
       "exit": 0,
-      "seconds": 1
+      "seconds": 2
     },
     {
       "step": "wakeups",
@@ -77,37 +77,37 @@
     {
       "step": "no-plugins",
       "exit": 0,
-      "seconds": 23
+      "seconds": 20
     },
     {
       "step": "smoke-off",
       "exit": 0,
-      "seconds": 74
+      "seconds": 68
     },
     {
       "step": "prep-shadow",
       "exit": 0,
-      "seconds": 8
+      "seconds": 6
     },
     {
       "step": "missing-plugin",
       "exit": 0,
-      "seconds": 22
+      "seconds": 20
     },
     {
       "step": "smoke-shadow",
       "exit": 0,
-      "seconds": 75
+      "seconds": 72
     },
     {
       "step": "spread-save",
       "exit": 0,
-      "seconds": 74
+      "seconds": 73
     }
   ],
   "shadowNative": {
     "kernel": "neon",
-    "calls": 228,
+    "calls": 232,
     "mismatch": 0,
     "fallback": 0
   },

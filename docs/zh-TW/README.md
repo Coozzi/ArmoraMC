@@ -8,7 +8,7 @@ Purpur 負責世界、tick 迴圈與外掛。ArmoraMC 使用 Java 25 的 Foreign
 
 [版本列表](https://github.com/Coozzi/ArmoraMC/releases) · [安裝指南](INSTALL.md) · [安全性](SECURITY.md) · [參與貢獻](CONTRIBUTING.md) · [ARM64 測試結果](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此測試版本減少了生成生物和傳送封包時的工作量，新的啟動指令則縮短了記憶體清理時間。這些改動減少了[指令碼模擬的一般遊玩](../gameplay.md)中的長 tick。此外還包含旨在加快生物尋路、縮短世界儲存期間伺服器停頓時間的實驗功能，預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 此測試版本減少了每個 tick 的工作量和記憶體用量，並修正了 ARM64 上光照更新遺失的錯誤。新的啟動指令則縮短了記憶體清理時間。這些改動減少了[指令碼模擬的一般遊玩](../gameplay.md)中的長 tick。此外還包含旨在加快生物尋路、縮短世界儲存期間伺服器停頓時間的實驗功能，預設關閉。尚未在 ARM64 實體伺服器上驗證實際遊戲效能。
 
 歷次測試結果 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -31,7 +31,7 @@ ArmoraMC 先前名為 MCServer。在主控台執行 `armoramc native status`，�
 
 ## 基準測試結果
 
-**一般遊玩。** 在 ARM64 KVM 虛擬機器上，十名由指令碼控制的玩家在同一個世界中遊玩。使用上述啟動指令的 ArmoraMC 開發版本，[超過 50 ms 的 tick](../gameplay.md) 比使用預設 JVM 選項的 Purpur 2662 少 60%；Purpur 也使用相同選項時少 36%。先前雙方使用另一組相同選項的測試結果為 22%。在 Galaxy A23 上沒有變快，也未在 ARM64 Linux 實體伺服器上測試。
+**一般遊玩。** 在 ARM64 KVM 虛擬機器上，由指令碼控制的玩家在同一個世界中遊玩，兩個伺服器都使用上述啟動指令。三十名玩家時，v1.1.0-alpha [超過 50 ms 的 tick](../gameplay.md) 比 Purpur 2662 少 88%，平均 tick 從 24.7 ms 降至 20.7 ms。九名玩家時，這樣的 tick 從 33 個減少到 3 個。較早的版本在 Galaxy A23 上沒有變快，也未在 ARM64 Linux 實體伺服器上測試。
 
 **原生加速。** 首個 alpha 版本測試每批次處理 4,096 個調色盤項目，計時包含 FFM 與緩衝區複製。不同裝置的測試時間有所差異。
 

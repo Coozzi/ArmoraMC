@@ -8,7 +8,7 @@ Purpur가 월드, 틱 루프, 플러그인을 처리합니다. ArmoraMC는 Java 
 
 [릴리스 목록](https://github.com/Coozzi/ArmoraMC/releases) · [설치 안내](INSTALL.md) · [보안](SECURITY.md) · [기여하기](CONTRIBUTING.md) · [ARM64 결과](../arm64-worker-matrix.md)
 
-**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 이 시험 빌드는 몹을 생성하고 패킷을 보낼 때 하는 작업을 줄였고, 새 시작 명령은 메모리 정리 시간을 줄입니다. 이러한 변경으로 [스크립트로 진행한 일반 플레이](../gameplay.md)에서 긴 틱이 줄었습니다. 몹의 길 찾기를 빠르게 하고 월드 저장 중 서버가 멈추는 시간을 줄이기 위한 실험 기능도 들어 있으며 기본적으로 꺼져 있습니다. 물리 ARM64 서버에서의 게임플레이 성능은 아직 검증되지 않았습니다.
+**[v1.1.0-alpha](../releases/v1.1.0-alpha.md)** · 이 시험 빌드는 틱마다 하는 작업과 메모리 사용량을 줄였고, ARM64에서 조명 변경이 사라지던 오류를 고쳤습니다. 새 시작 명령은 메모리 정리 시간을 줄입니다. 이러한 변경으로 [스크립트로 진행한 일반 플레이](../gameplay.md)에서 긴 틱이 줄었습니다. 몹의 길 찾기를 빠르게 하고 월드 저장 중 서버가 멈추는 시간을 줄이기 위한 실험 기능도 들어 있으며 기본적으로 꺼져 있습니다. 물리 ARM64 서버에서의 게임플레이 성능은 아직 검증되지 않았습니다.
 
 이전 측정 결과 · [v0.3.0-alpha](../benchmark-v03.md) · [v0.2.0-alpha](../benchmark-v02.md)
 
@@ -31,7 +31,7 @@ ArmoraMC의 이전 이름은 MCServer입니다. 콘솔에서 `armoramc native st
 
 ## 벤치마크 결과
 
-**일반 플레이.** ARM64 KVM 가상 머신에서 스크립트로 움직이는 플레이어 10명이 한 월드를 플레이했습니다. 위 시작 명령을 쓴 ArmoraMC 개발 빌드는 기본 JVM 옵션의 Purpur 2662보다 [50ms를 넘는 틱이 60% 적었고](../gameplay.md), Purpur에도 같은 옵션을 적용하면 36% 적었습니다. 다른 옵션을 똑같이 적용한 이전 측정에서는 22%였습니다. Galaxy A23에서는 더 빠르지 않았으며, 물리 ARM64 Linux 서버에서는 시험하지 않았습니다.
+**일반 플레이.** ARM64 KVM 가상 머신에서 스크립트로 움직이는 플레이어들이 한 월드를 플레이했고, 두 서버 모두 위 시작 명령을 썼습니다. 플레이어 30명일 때 v1.1.0-alpha는 Purpur 2662보다 [50ms를 넘는 틱이 88% 적었고](../gameplay.md), 평균 틱은 24.7ms에서 20.7ms로 줄었습니다. 9명일 때는 그런 틱이 33개에서 3개로 줄었습니다. Galaxy A23에서는 이전 빌드가 더 빠르지 않았으며, 물리 ARM64 Linux 서버에서는 시험하지 않았습니다.
 
 **네이티브 가속.** 첫 알파 버전에서는 FFM과 버퍼 복사를 포함해 배치당 팔레트 항목 4,096개를 시험했습니다. 측정 시간은 기기에 따라 달랐습니다.
 
@@ -54,6 +54,6 @@ VM의 강제 저장 테스트에서는 총 저장 시간이 7.4% 증가했고 p9
 
 ## 상위 프로젝트 및 라이선스
 
-ArmoraMC는 [Purpur 빌드 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174)를 기반으로 한 독립 포크입니다. [ArmoraMC 문제 제보](https://github.com/Coozzi/ArmoraMC/issues). 로그를 공유하기 전에 인증 정보, 플레이어 식별 정보, 비공개 주소를 삭제하세요.
+ArmoraMC는 [Purpur 빌드 2662](https://github.com/PurpurMC/Purpur/tree/f819952d96ff5fa5304ddcd0a15616a0bfb58174)와 [Paper 26.3 빌드 278](https://github.com/PaperMC/Paper/tree/3ea487e49eb132f29170873cde9bf5816a4dfda3)을 기반으로 한 독립 포크입니다. [ArmoraMC 문제 제보](https://github.com/Coozzi/ArmoraMC/issues). 로그를 공유하기 전에 인증 정보, 플레이어 식별 정보, 비공개 주소를 삭제하세요.
 
 [MIT 라이선스](../../LICENSE), 개별 패치 헤더, [Purpur](https://github.com/PurpurMC/Purpur), [Paper](https://github.com/PaperMC/Paper), [paperweight](https://github.com/PaperMC/paperweight)의 상위 프로젝트 고지를 확인하세요.
